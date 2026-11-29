@@ -107,6 +107,40 @@ const login = async (email) => (await call('/auth/login', { method: 'POST', body
   const pubAfter = await call('/public/claim/' + nt.data.token);
   ok(pubAfter.data.status === 'resena' && /PG test rešitev/.test(pubAfter.data.resolution || ''),
     'javna stran pokaže rešitev in odgovor');
+  // v3.12: ocena stranke po rešitvi (samo prek javne povezave)
+  const rateBad = await call('/public/claim/' + nt.data.token + '/rate', { method: 'POST', body: { rating: 9 } });
+  ok(rateBad.status === 400, 'ocena zunaj 1–5 → 400');
+  const rateOk = await call('/public/claim/' + nt.data.token + '/rate', { method: 'POST', body: { rating: 5, text: 'PG test — vse v redu.' } });
+  ok(rateOk.status === 201 && rateOk.data.rating === 5, 'stranka odda oceno (5/5)');
+  const rateAgain = await call('/public/claim/' + nt.data.token + '/rate', { method: 'POST', body: { rating: 1 } });
+  ok(rateAgain.status === 409, 'druga ocena iste prijave → 409');
+  const pubRated = await call('/public/claim/' + nt.data.token);
+  ok(Number(pubRated.data.rating) === 5 && pubRated.data.rating_text === 'PG test — vse v redu.',
+    'javna stran vrne oceno in komentar');
+  const editAfterRate = await call('/warranty_claims/' + wc.data.id, { method: 'PUT', token: rok,
+    body: { ...wcSolve.data, description: 'PG test prijava (popravljen opis).' } });
+  ok(Number(editAfterRate.data.rating) === 5, 'urejanje prijave ne zbriše ocene stranke');
+  const rateUnknown = await call('/public/claim/neobstaja-123/rate', { method: 'POST', body: { rating: 5 } });
+  ok(rateUnknown.status === 404, 'ocena z neveljavnim žetonom → 404');
+
+  // v3.12: dnevni povzetek
+  const dig = await call('/digest', { token: rok });
+  ok(dig.status === 200 && typeof dig.data.ponudbe.brezOdgovora === 'number' && Array.isArray(dig.data.terminiDanes),
+    'dnevni povzetek sestavljen (prijave ' + (dig.data.prijave ? dig.data.prijave.odprte : '—') + ')');
+  ok(dig.data.ocene && dig.data.ocene.stevilo >= 1 && dig.data.ocene.povprecje > 0,
+    'povzetek vključi ocene strank (' + (dig.data.ocene ? dig.data.ocene.povprecje : '—') + '/5)');
+  const digSend = await call('/digest/send', { method: 'POST', token: rok, body: { recipient: 'rok@roksal.si' } });
+  ok(digSend.status === 201 && /Dnevni povzetek/.test(digSend.data.body || ''), 'povzetek poslan (' + (digSend.data.delivered || '—') + ')');
+  const nDigest = (await call('/notifications', { token: rok })).data.filter((n) => n.template === 'dnevni_povzetek');
+  ok(nDigest.length > 0 && nDigest[0].recipient === 'rok@roksal.si', 'povzetek zabeležen v obvestilih');
+  const digBad = await call('/digest/send', { method: 'POST', token: rok, body: { recipient: 'ni-prav' } });
+  ok(digBad.status === 400, 'neveljaven naslov povzetka → 400');
+  ok((await call('/digest', { token: igor })).status === 403, 'monter ne vidi povzetka (403)');
+  ok((await call('/digest', { token: petra })).status === 200, 'računovodstvo vidi povzetek (200)');
+  ok((await call('/digest/send', { method: 'POST', token: petra, body: { recipient: 'petra@roksal.si' } })).status === 403,
+    'računovodstvo ne pošilja obvestil (403)');
+  if (nDigest[0]) await call('/notifications/' + nDigest[0].id, { method: 'DELETE', token: rok });
+
   await call('/warranty_claims/' + wc.data.id, { method: 'DELETE', token: rok });
 
   // štoparica

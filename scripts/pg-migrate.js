@@ -38,6 +38,9 @@ const STATEMENTS = [
   `ALTER TABLE warranty_claims ADD COLUMN IF NOT EXISTS reminder_count integer DEFAULT 0`,
   `ALTER TABLE quotes ADD COLUMN IF NOT EXISTS reminded_at text DEFAULT ''`,
   `ALTER TABLE quotes ADD COLUMN IF NOT EXISTS reminder_count integer DEFAULT 0`,
+  `ALTER TABLE warranty_claims ADD COLUMN IF NOT EXISTS rating integer DEFAULT 0`,
+  `ALTER TABLE warranty_claims ADD COLUMN IF NOT EXISTS rating_text text DEFAULT ''`,
+  `ALTER TABLE warranty_claims ADD COLUMN IF NOT EXISTS rated_at text DEFAULT ''`,
 ];
 
 (async () => {

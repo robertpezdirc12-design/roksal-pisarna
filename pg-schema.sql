@@ -230,7 +230,10 @@ CREATE TABLE IF NOT EXISTS quotes (
   sent_at text,
   sent_to text,
   reminded_at text DEFAULT '',
-  reminder_count integer DEFAULT 0
+  reminder_count integer DEFAULT 0,
+  rating integer DEFAULT 0,
+  rating_text text DEFAULT '',
+  rated_at text DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS schedule (

@@ -259,6 +259,113 @@ app.get('/api/dashboard', auth, async (req, res) => {
   res.json({ stats, pipeline, upcoming, lowStock, recentProjects, activity, fieldMessages });
 });
 
+// ── v3.12: dnevni povzetek za pisarno ───────────────────────────────────────
+async function digestPayload() {
+  const today = new Date().toISOString().slice(0, 10);
+  const [claims, quotes, returns, invoices, msgs, todaySchedule, ratings] = await Promise.all([
+    dbq.all("SELECT id, number, date, status, reminded_at FROM warranty_claims WHERE status IN ('nova','v_obdelavi')"),
+    dbq.all("SELECT id, number, group_no, status, created_at, sent_at, reminded_at FROM quotes WHERE status='poslano'"),
+    dbq.all("SELECT COUNT(*) c FROM material_returns WHERE status='za_knjizenje'"),
+    dbq.all("SELECT COUNT(*) c, COALESCE(SUM(amount),0) s FROM invoices WHERE status='zapadel'"),
+    dbq.all("SELECT COUNT(*) c FROM field_messages WHERE status<>'reseno'"),
+    dbq.all(`SELECT s.id, s.title, s.date, s.time, s.type, s.crew, p.address
+      FROM schedule s LEFT JOIN projects p ON p.id=s.project_id WHERE s.date=? ORDER BY s.time`, today),
+    dbq.all("SELECT rating FROM warranty_claims WHERE rating > 0"),
+  ]);
+  const groups = new Map();
+  for (const r of quotes) {
+    const key = r.group_no || r.number;
+    const cur = groups.get(key);
+    if (!cur) { groups.set(key, { ...r }); continue; }
+    if (Number(r.id) > Number(cur.id)) cur.id = r.id;
+    if (String(r.reminded_at || '') > String(cur.reminded_at || '')) cur.reminded_at = r.reminded_at;
+    if (!cur.sent_at) cur.sent_at = r.sent_at;
+  }
+  const qList = [...groups.values()];
+  const ratingSum = ratings.reduce((a, r) => a + Number(r.rating || 0), 0);
+  return {
+    date: today,
+    ponudbe: {
+      brezOdgovora: qList.filter((r) => quoteNeedsReminder(r)).length,
+      najstarejsa: qList.reduce((m, r) => Math.max(m, daysSince(r.sent_at || r.created_at)), 0),
+    },
+    prijave: {
+      odprte: claims.length,
+      opomnik: claims.filter((r) => claimNeedsReminder(r)).length,
+      najstarejsa: claims.reduce((m, r) => Math.max(m, openClaimDays(r)), 0),
+    },
+    vracilaCakajo: returns[0].c,
+    zapadliRacuni: invoices[0].c,
+    zapadliZnesek: invoices[0].s,
+    odprtaSporocila: msgs[0].c,
+    terminiDanes: todaySchedule,
+    ocene: {
+      stevilo: ratings.length,
+      povprecje: ratings.length ? Math.round((ratingSum / ratings.length) * 10) / 10 : 0,
+    },
+  };
+}
+
+const DIGEST_ROLES = ['admin', 'prodaja', 'racunovodja'];
+app.get('/api/digest', auth, async (req, res) => {
+  if (!DIGEST_ROLES.includes(req.user.role)) return res.status(403).json({ error: 'Za to vlogo ni dovoljenja.' });
+  res.json(await digestPayload());
+});
+
+// 4210.5 → '4.210,50'
+function slMoney(n) {
+  const v = Number(n) || 0;
+  const [i, f] = v.toFixed(2).split('.');
+  return `${i.replace(/\B(?=(\d{3})+(?!\d))/g, '.')},${f}`;
+}
+
+// 1 → 'odprta', 2 → 'odprti', 3–4 → 'odprti', 5+ → 'odprtih'
+function slPlural(n, one, two, many) {
+  const v = Math.abs(Math.round(Number(n) || 0));
+  const t = v % 100;
+  if (t === 1) return one;          // 1, 101, 1001
+  if (t === 2) return two;          // 2, 102
+  if (t === 3 || t === 4) return two; // 3–4, 103–104
+  return many;                      // 0, 5+, 11–14
+}
+
+function digestText(d) {
+  const date = new Date(`${d.date}T00:00:00Z`).toLocaleDateString('sl-SI', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const lines = [
+    `Dnevni povzetek — ${date}`,
+    '',
+    `Ponudbe brez odgovora: ${d.ponudbe.brezOdgovora}${d.ponudbe.brezOdgovora ? ` (najstarejša ${d.ponudbe.najstarejsa} dni)` : ''}`,
+    `Garancijske prijave: ${d.prijave.odprte} ${slPlural(d.prijave.odprte, 'odprta', 'odprti', 'odprtih')}${d.prijave.opomnik ? `, ${d.prijave.opomnik} brez odgovora 7+ dni` : ''}`,
+    `Vračila materiala za knjiženje: ${d.vracilaCakajo}`,
+    `Zapadli računi: ${d.zapadliRacuni}${d.zapadliRacuni ? ` (${slMoney(d.zapadliZnesek)} €)` : ''}`,
+    `Sporočila s terena brez odgovora: ${d.odprtaSporocila}`,
+    d.terminiDanes.length
+      ? `Danes na terenu: ${d.terminiDanes.length} (${d.terminiDanes.slice(0, 3).map((t) => `${t.time || ''} ${t.title}`).join(' · ')})`
+      : 'Danes ni terminov na terenu.',
+    d.ocene.stevilo ? `Ocene strank: ${String(d.ocene.povprecje).replace('.', ',')}/5 (${d.ocene.stevilo})` : '',
+    '',
+    'Roksal d.o.o.',
+  ].filter((l) => l !== '');
+  return { subject: `Dnevni povzetek — ${date}`, body: lines.join('\n') };
+}
+
+app.post('/api/digest/send', auth, guard('notifications', 'write'), async (req, res) => {
+  const d = await digestPayload();
+  const { subject, body } = digestText(d);
+  const recipient = String((req.body || {}).recipient || (req.user && req.user.email) || '').trim();
+  if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(recipient)) return res.status(400).json({ error: 'Vnesite veljaven e-poštni naslov.' });
+  const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
+  const info = await dbq.run(`INSERT INTO notifications (schedule_id, project_id, client_id, channel, template, recipient,
+      subject, body, status, error, sent_at, sent_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+    null, null, null, 'email', 'dnevni_povzetek', recipient, subject, body, 'demo', '', now, req.user?.name || '');
+  const rec = await dbq.get('SELECT * FROM notifications WHERE id=?', info.lastInsertRowid);
+  const result = await deliverNotification(rec);
+  await dbq.run('UPDATE notifications SET status=?, error=? WHERE id=?', result.status, result.error || '', rec.id);
+  await logActivity(req.user, `pošlje dnevni povzetek na ${recipient}${result.status === 'poslano' ? '' : ' — zabeleženo'}`);
+  res.status(201).json({ ok: true, recipient, subject, body, delivered: result.status, channel: mailChannel(),
+    error: result.error || '', digest: d, notification: await dbq.get('SELECT * FROM notifications WHERE id=?', rec.id) });
+});
+
 // ── v3.10: opomniki prijav ──────────────────────────────────────────────────
 const CLAIM_REMIND_DAYS = Number(process.env.CLAIM_REMIND_DAYS || 7);
 const openClaimDays = (row) => {
@@ -449,8 +556,9 @@ const RESOURCES = {
   // v3.8: garancijske prijave — številka GP-letnik-zaporedna, vezana na GL- številko lista
   warranty_claims: {
     table: 'warranty_claims',
-    // notify_token / notified_at / reminded_at / reminder_count nastavlja strežnik sam (obvestilo, opomnik)
-    // in niso med polji, ki jih urejanje prepiše — sicer bi vsak popravek prijave zbrisal povezavo stranke.
+    // notify_token / notified_at / reminded_at / reminder_count nastavlja strežnik sam (obvestilo, opomnik),
+    // rating / rating_text / rated_at pa samo javna stran s ključem povezave. Nobeno od teh ni med polji,
+    // ki jih urejanje prepiše — sicer bi vsak popravek prijave zbrisal povezavo ali oceno stranke.
     fields: ['project_id', 'client_id', 'number', 'gl_number', 'date', 'kind', 'description',
       'photos', 'status', 'resolution', 'resolved_at', 'resolved_by', 'created_by', 'created_at'],
     required: ['description'],
@@ -804,6 +912,9 @@ async function publicClaimPayload(c) {
     resolved_at: c.resolved_at,
     resolved_by: c.resolved_by,
     notified_at: c.notified_at,
+    rating: Number(c.rating || 0),
+    rating_text: c.rating_text || '',
+    rated_at: c.rated_at || '',
     photos,
     client_name: client ? client.name : '',
     project_title: project ? project.title : '',
@@ -821,6 +932,29 @@ app.get('/api/public/claim/:token', async (req, res) => {
   const c = await claimByToken(req.params.token);
   if (!c) return res.status(404).json({ error: 'Prijava ne obstaja ali je povezava preklicana.' });
   res.json(await publicClaimPayload(c));
+});
+
+// ── v3.12: ocena stranke po rešitvi (javno, prek žetona) ────────────────────
+app.post('/api/public/claim/:token/rate', async (req, res) => {
+  const c = await claimByToken(req.params.token);
+  if (!c) return res.status(404).json({ error: 'Prijava ne obstaja ali je povezava preklicana.' });
+  if (!['resena', 'zavrnjena'].includes(c.status)) {
+    return res.status(409).json({ error: 'Prijava še ni zaključena — oceno lahko oddate, ko dobite odgovor.' });
+  }
+  const b = req.body || {};
+  const rating = Math.round(Number(b.rating));
+  if (!Number.isFinite(rating) || rating < 1 || rating > 5) {
+    return res.status(400).json({ error: 'Izberite oceno od 1 do 5 zvezdic.' });
+  }
+  const text = String(b.text || '').slice(0, 800);
+  const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
+  if (Number(c.rating || 0) > 0) {
+    return res.status(409).json({ error: 'Ocena je že oddana — hvala!', rating: Number(c.rating), rated_at: c.rated_at });
+  }
+  await dbq.run('UPDATE warranty_claims SET rating=?, rating_text=?, rated_at=? WHERE id=?', rating, text, now, c.id);
+  await dbq.run(`INSERT INTO activity (user_name, text, created_at) VALUES (?,?,?)`,
+    'Stranka', `oceni rešitev prijave ${c.number} z ${rating}/5`, now);
+  res.status(201).json({ ok: true, rating, rated_at: now, text });
 });
 
 // ── obvestilo stranki o prijavi (pisarna) ───────────────────────────────────

@@ -30,6 +30,13 @@ const NAV = {
     const txt = await p.textContent('#view');
     assert(/Moj dan|Danes|Jutri/i.test(txt), 'samostojna različica: Moj dan se izriše');
     assert(!(await p.isVisible('#offline-bar')), 'samostojna različica: brez opozorila o povezavi');
+    await p.evaluate(() => { location.hash = '#/garancije'; });
+    await p.waitForTimeout(1500);
+    const ocene = await p.$$eval('.cl-stars-row', (n) => n.map((x) => x.innerText.replace(/\n/g, ' ')));
+    assert(ocene.length === 2 && ocene.some((t) => t.indexOf('5/5') > 0), 'samostojna različica: ocene strank na seznamu (' + ocene.length + ')');
+    await p.evaluate(() => { location.hash = '#/dashboard'; });
+    await p.waitForTimeout(1200);
+    assert(await p.isVisible('.digest-card'), 'samostojna različica: dnevni povzetek na nadzorni plošči');
     assert(errs.length === 0, 'samostojna različica: brez napak (' + errs.length + ')');
     await ctx.close();
   }

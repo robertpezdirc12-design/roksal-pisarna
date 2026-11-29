@@ -123,7 +123,18 @@ async function renderGarancije() {
       <div class="mz-kpi"><span>Rešene</span><b>${c('resena')}</b><i>v celotni zgodovini</i></div>
       <div class="mz-kpi"><span>Zavrnjene</span><b>${c('zavrnjena')}</b><i>izven garancije</i></div>
       <div class="mz-kpi"><span>Skupaj</span><b>${all.length}</b><i>prijav v evidenci</i></div>
+      ${ratedKpi(all)}
     </div>`;
+  };
+
+  const ratedKpi = (all) => {
+    const rated = all.filter((x) => Number(x.rating) > 0);
+    if (!rated.length) return `<div class="mz-kpi"><span>Ocena strank</span><b>—</b><i>še brez ocen</i></div>`;
+    const avg = Math.round((rated.reduce((a, x) => a + Number(x.rating), 0) / rated.length) * 10) / 10;
+    const good = rated.filter((x) => Number(x.rating) >= 4).length;
+    return `<div class="mz-kpi kpi-rating"><span>Ocena strank</span>
+      <b>${String(avg).replace('.', ',')}<small>/5</small></b>
+      <i>${rated.length} ${rated.length === 1 ? 'ocena' : rated.length === 2 ? 'oceni' : rated.length < 5 ? 'ocene' : 'ocen'} · ${good} × 4–5</i></div>`;
   };
 
   const draw = async () => {
@@ -164,7 +175,8 @@ async function renderGarancije() {
                   <div class="sub">${esc(CLAIM_KIND[r.kind] || r.kind || '')}</div></td>
               <td>${fmtDate(r.date)}
                 ${['nova', 'v_obdelavi'].includes(r.status) && claimOpenDays(r) ? `<div class="sub ${claimNeedsReminder(r) ? 'cl-remind' : ''}">${claimOpenDays(r)} dni odprta${claimNeedsReminder(r) ? ' · opomnik' : ''}</div>` : ''}</td>
-              <td><span class="badge ${st.cls}">${esc(st.label)}</span></td>
+              <td><span class="badge ${st.cls}">${esc(st.label)}</span>
+                ${Number(r.rating) > 0 ? `<div class="cl-stars-row">${starsText(r.rating)}<span>${Number(r.rating)}/5</span></div>` : ''}</td>
               <td class="actions"><div class="row-actions">
                 <button class="btn btn-ghost btn-sm" data-cl-open="${r.id}" title="Odpri">${icon('file', 14)}</button>
                 ${can('warranty_claims', 'update') ? `<button class="btn btn-ghost btn-sm" data-cl-resolve="${r.id}" title="Reši">${icon('check', 14)}</button>` : ''}
@@ -279,6 +291,13 @@ async function openClaimForm(prefillProject, prefillGl, done) {
 }
 
 /* ── odpri prijavo (pogled + tisk) ────────────────────────────────────────── */
+/* ─── v3.12: ocena stranke po rešitvi ─────────────────────────────────────── */
+const RATE_LBL = { 1: 'Slabo', 2: 'Pomanjkljivo', 3: 'Dobro', 4: 'Zelo dobro', 5: 'Odlično' };
+function starsText(n) {
+  const v = Math.max(0, Math.min(5, Math.round(Number(n) || 0)));
+  return `<span class="cl-stars" title="${v}/5${RATE_LBL[v] ? ' — ' + RATE_LBL[v] : ''}">${'★'.repeat(v)}${'☆'.repeat(5 - v)}</span>`;
+}
+
 async function openClaimView(id, done) {
   const c = claimsAll().find((x) => Number(x.id) === Number(id));
   if (!c) return;
@@ -302,6 +321,12 @@ async function openClaimView(id, done) {
         <div class="claim-block"><h4>Opis</h4><p>${esc(c.description || '—')}</p></div>
         ${c.resolution ? `<div class="claim-block"><h4>Rešitev</h4><p>${esc(c.resolution)}</p>
           <div class="sub">${esc(c.resolved_by || '')} · ${fmtDate(c.resolved_at)}</div></div>` : ''}
+        ${Number(c.rating) > 0 ? `<div class="claim-block claim-rating"><h4>Ocena stranke</h4>
+          <div class="cl-stars-big">${starsText(c.rating)}<b>${Number(c.rating)}/5</b>
+            <span class="sub">${esc(RATE_LBL[Number(c.rating)] || '')}${c.rated_at ? ` · ${fmtDate(c.rated_at)}` : ''}</span></div>
+          ${c.rating_text ? `<p class="claim-quote">„${esc(c.rating_text)}“</p>` : ''}</div>`
+        : (['resena', 'zavrnjena'].includes(c.status) ? `<div class="claim-block"><h4>Ocena stranke</h4>
+          <p class="sub">Stranka še ni ocenila rešitve — oceno odda na javni povezavi prijave.</p></div>` : '')}
         ${c.notified_at ? `<div class="claim-block"><h4>Stranka obveščena</h4>
           <p>${fmtDate(c.notified_at)} — stranka je prejela povezavo do prijave.</p></div>` : ''}
         ${Number(c.reminder_count || 0) > 0 ? `<div class="claim-block"><h4>Opomniki</h4>

@@ -1343,6 +1343,12 @@ body.touch-big .day-outbox { font-size: 15px; padding: 14px 16px; }
 .pulse-card .pulse-n { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--muted); }
 .pulse-card .pulse-row.on .pulse-n { color: #92400e; }
 
+/* ─── Dnevni povzetek (v3.12) ─────────────────────────────────────────────── */
+.digest-card .pulse-row { grid-template-columns: 1fr auto; }
+.digest-card .pulse-row .pulse-n { font-size: 17px; }
+.digest-terms { padding: 2px 14px 6px; border-top: 1px dashed var(--line); margin-top: 4px; }
+.digest-terms .sub { font-size: 12.5px; color: var(--muted); }
+
 .cl-analysis .cl-bars { display: grid; gap: 8px; }
 .cl-bar { display: grid; grid-template-columns: 120px 1fr 32px; gap: 10px; align-items: center; font-size: 13px; }
 .cl-bar-l { color: var(--ink-soft); }
@@ -1362,6 +1368,18 @@ body.touch-big .day-outbox { font-size: 15px; padding: 14px 16px; }
 .claim-block.cl-warn { border-left: 3px solid #b45309; background: #fff8ed; padding: 10px 12px; border-radius: 8px; }
 .claim-block.cl-warn h4 { color: #92400e; }
 .cl-num { white-space: nowrap; }
+
+/* ─── Ocena stranke (v3.12) ───────────────────────────────────────────────── */
+.cl-stars { color: #c2740f; letter-spacing: 1px; font-size: 13px; }
+.cl-stars-row { display: flex; align-items: center; gap: 4px; margin-top: 3px; }
+.cl-stars-row span:last-child { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.cl-stars-big { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.cl-stars-big .cl-stars { font-size: 22px; letter-spacing: 2px; }
+.cl-stars-big b { font-size: 15px; }
+.claim-rating h4 { color: #92400e; }
+.claim-quote { margin: 6px 0 0; font-style: italic; color: var(--ink-soft); }
+.mz-kpi b small { font-size: 13px; font-weight: 600; color: var(--muted); margin-left: 2px; }
+.mz-kpi.kpi-rating b { color: #92400e; }
 
 /* v3.11: obvestila */
 .nt-hist-row { }

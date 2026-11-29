@@ -41,7 +41,15 @@
   .step { display:flex; gap:10px; align-items:flex-start; font-size:14px; }
   .dot { width:10px; height:10px; border-radius:50%; border:2px solid var(--line); margin-top:5px; flex:none; }
   .step.on .dot { background:var(--acc); border-color:var(--acc); }
-  .err { color:#b91c1c; }
+    .err { color:#b91c1c; }
+  .stars { display:flex; gap:4px; margin:10px 0 2px; }
+  .stars .star { border:0; background:none; padding:2px; line-height:0; color:#d6cec3; border-radius:6px;
+    transition: color .12s ease, transform .12s ease; }
+  .stars .star:hover { transform: translateY(-1px); }
+  .stars .star.on { color: #c2740f; }
+  .stars.readonly { pointer-events:none; }
+  .stars.readonly .star { padding:0; cursor:default; }
+  .stars .star:focus-visible { outline:2px solid var(--acc); outline-offset:2px; }
   footer { text-align:center; color:var(--mut); font-size:12.5px; margin-top:22px; line-height:1.7; }
   @media print {
     body { background:#fff; }
@@ -62,6 +70,6 @@
       <div class="card"><p class="muted">Nalagam prijavo …</p></div>
     </div>
   </div>
-  <script src="prijava.js?v=1"></script>
+  <script src="prijava.js?v=2"></script>
 </body>
 </html>

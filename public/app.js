@@ -12,7 +12,7 @@ const store = {
 };
 
 // ── stanje ───────────────────────────────────────────────────────────────────
-const APP_VERSION = 'v3.11.0';
+const APP_VERSION = 'v3.12.0';
 
 const S = {
   token: store.get('roksal_token') || null,
@@ -1494,6 +1494,9 @@ async function renderDashboard() {
   view.innerHTML = skeletonDashboard();
   const d = await loadDashboard(true);
   if (d.role === 'monter' || (S.user && S.user.role === 'monter')) return renderMonterDashboard(d);
+  // v3.12: dnevni povzetek (kaj danes čaka pisarno)
+  let digest = null;
+  try { digest = await api('/digest'); } catch (e) { digest = null; }
   const st = d.stats;
   const hour = new Date().getHours();
   const greet = hour < 11 ? 'Dobro jutro' : hour < 18 ? 'Dober dan' : 'Dober večer';
@@ -1582,6 +1585,7 @@ async function renderDashboard() {
 
       <div class="stack">
         ${typeof fieldPulseCard === 'function' ? fieldPulseCard(st) : ''}
+        ${digestCard(digest)}
 
         <div class="card">
           <div class="card-head"><div><h3>Prodajni lijak</h3><p class="sub">Naročila po statusu</p></div></div>
@@ -1640,6 +1644,7 @@ async function renderDashboard() {
   document.getElementById('dash-new-project').addEventListener('click', () => openForm(PROJECT_CFG));
   document.getElementById('dash-new-client').addEventListener('click', () => openForm(CLIENT_CFG));
   document.getElementById('dash-add-term')?.addEventListener('click', () => openForm(SCHEDULE_CFG));
+  document.getElementById('dg-send')?.addEventListener('click', () => openDigestSend());
   if (typeof bindFieldInbox === 'function') bindFieldInbox(document.getElementById('view'));
 }
 
@@ -3017,6 +3022,77 @@ async function quoteSendReminder(id) {
         catch (e) { document.getElementById('qr-sms')?.select(); toast('Označi in kopiraj ročno.', 'err'); }
       });
       if (currentRoute() === 'quotes') await renderListPage(QUOTE_CFG);
+    } catch (e) {
+      toast(e.message, 'err');
+      btn.disabled = false;
+    }
+  });
+}
+
+
+/* ─── v3.12: dnevni povzetek pisarni ─────────────────────────────────────── */
+
+function digestCard(d) {
+  if (!d) return '';
+  const rows = [
+    { n: d.ponudbe.brezOdgovora, t: 'Ponudbe brez odgovora', s: d.ponudbe.brezOdgovora ? `najstarejša ${d.ponudbe.najstarejsa} dni` : 'vse odgovorjene', href: '#/quotes' },
+    { n: d.prijave.odprte, t: 'Garancijske prijave', s: `${d.prijave.opomnik} brez odgovora 7+ dni`, href: '#/garancije' },
+    { n: d.vracilaCakajo, t: 'Vračila za knjiženje', s: 'skladišče', href: '#/materials' },
+    { n: d.zapadliRacuni, t: 'Zapadli računi', s: `${num(Math.round(Number(d.zapadliZnesek || 0)))} €`, href: '#/invoices' },
+    { n: d.odprtaSporocila, t: 'Sporočila s terena', s: 'čakajo odgovor', href: '#/dan' },
+  ].filter((r) => r.n > 0);
+  const dateLbl = fmtDate(d.date);
+  return `<div class="card pulse-card digest-card">
+    <div class="card-head"><div><h3>Dnevni povzetek</h3>
+      <p class="sub">${dateLbl}${d.ocene && d.ocene.stevilo ? ` · ocene strank ${String(d.ocene.povprecje).replace('.', ',')}/5 (${d.ocene.stevilo})` : ''}</p></div>
+      ${can('notifications', 'write') ? `<div class="right"><button class="btn btn-ghost btn-sm" id="dg-send">${icon('mail', 14)} Pošlji</button></div>` : ''}</div>
+    <div class="card-body tight">
+      ${rows.length ? rows.map((r) => `<a class="pulse-row on" href="${r.href}">
+        <span class="pulse-main"><b>${esc(r.t)}</b><i>${esc(r.s)}</i></span>
+        <span class="pulse-n">${r.n}</span></a>`).join('')
+      : `<div class="pulse-row"><span class="pulse-main"><b>Vse je urejeno</b><i>nobena postavka ne čaka pisarne</i></span>
+          <span class="pulse-n" style="color:#15803d">✓</span></div>`}
+      ${d.terminiDanes && d.terminiDanes.length ? `<div class="digest-terms">
+        <div class="sub" style="margin:10px 0 4px">Danes na terenu (${d.terminiDanes.length})</div>
+        ${d.terminiDanes.slice(0, 3).map((t) => `<div class="sub">· ${esc(t.time || '')} ${esc(t.title || '')}${t.crew ? ' — ' + esc(t.crew) : ''}</div>`).join('')}
+      </div>` : ''}
+    </div>
+  </div>`;
+}
+
+async function openDigestSend() {
+  const d = await api('/digest').catch(() => null);
+  if (!d) return toast('Povzetka ni mogoče sestaviti.', 'err');
+  const m = openModal({
+    title: 'Dnevni povzetek na e-pošto',
+    subtitle: fmtDate(d.date),
+    size: 'lg',
+    body: `<div class="field"><label for="dg-to">Prejemnik</label>
+        <input class="input" id="dg-to" value="${esc((S.user && S.user.email) || '')}" placeholder="ime@roksal.si" /></div>
+      <div class="hint">Povzetek sestavi aplikacija iz trenutnega stanja: ponudbe brez odgovora, prijave, vračila, zapadli računi, sporočila s terena in današnji termini.</div>`,
+    footer: `<button class="btn btn-ghost" data-close>Prekliči</button>
+             <button class="btn btn-primary" id="dg-go">${icon('mail', 15)} Pošlji povzetek</button>`,
+  });
+  m.querySelector('#dg-go').addEventListener('click', async () => {
+    const btn = m.querySelector('#dg-go');
+    btn.disabled = true;
+    try {
+      const res = await api('/digest/send', { method: 'POST', body: { recipient: m.querySelector('#dg-to').value.trim() } });
+      closeModal();
+      toast(res.delivered === 'poslano' ? `Povzetek poslan na ${res.recipient}.`
+        : `Povzetek pripravljen (${res.delivered}) — najdete ga v Obvestilih.`);
+      openModal({
+        title: 'Povzetek pripravljen',
+        subtitle: res.recipient,
+        body: `<div class="claim-block"><h4>Besedilo</h4><pre class="nt-body">${esc(res.body)}</pre></div>
+          <p class="hint">${res.delivered === 'poslano' ? 'Poslano po e-pošti.' : `Poštni strežnik ni nastavljen (${esc(res.channel || 'demo')}) — besedilo lahko kopirate.`}</p>`,
+        footer: `<button class="btn btn-ghost" id="dg-copy">${icon('file', 15)} Kopiraj</button>
+                 <button class="btn btn-primary" data-close>Zapri</button>`,
+      });
+      document.getElementById('dg-copy')?.addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(res.body); toast('Povzetek je kopiran.'); }
+        catch (e) { toast('Kopiranje ni dovoljeno — označi besedilo ročno.', 'err'); }
+      });
     } catch (e) {
       toast(e.message, 'err');
       btn.disabled = false;

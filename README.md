@@ -89,10 +89,16 @@ Ponudba, ki ostane brez odgovora 7 dni, dobi v seznamu stolpec **Odgovor** in gu
 (povezava do ponudbe + besedilo za SMS); vsa sporočila so na strani **Obvestila**, kjer jih lahko
 znova pošlješ (glej v3.11).
 
+**Ocena stranke** — ko je prijava rešena, stranka na svoji povezavi odda oceno 1–5 zvezdic in
+neobvezen komentar; pisarna vidi zvezdice na seznamu, v podrobnostih in v KPI kartici *Ocena strank*
+(glej v3.12).
+
 **Planer** — tedenski pregled montaž po ekipah s povleci-in-spusti (glej v2.4).
 
 **Nadzorna plošča** — aktivna naročila, odprte ponudbe z vrednostjo, mesečni prihodki, zapadli računi,
 prihajajoče dobave in montaže, prodajni lijak po statusih, opozorila o nizki zalogi in kronologija aktivnosti.
+Kartica **Dnevni povzetek** na enem mestu pokaže, kaj danes čaka pisarno (ponudbe, prijave, vračila,
+zapadli računi, sporočila s terena, termini, ocene) in ga zna poslati po e-pošti (glej v3.12).
 
 **Naročila** — celoten prodajni tok (povpraševanje → ponudba poslana → naročeno → dobava/montaža →
 zaključeno), kupec, vrsta izdelka (terasa, ograja, fasada, pregradna stena, napušč), naslov, termin in vrednost.

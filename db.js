@@ -331,7 +331,10 @@ CREATE TABLE IF NOT EXISTS warranty_claims (
   notify_token TEXT DEFAULT '',
   notified_at TEXT DEFAULT '',
   reminded_at TEXT DEFAULT '',
-  reminder_count INTEGER DEFAULT 0
+  reminder_count INTEGER DEFAULT 0,
+  rating INTEGER DEFAULT 0,
+  rating_text TEXT DEFAULT '',
+  rated_at TEXT DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS activity (
@@ -364,7 +367,8 @@ try {
 try {
   const wcols = db.prepare('PRAGMA table_info(warranty_claims)').all().map((c) => c.name);
   [['notify_token', "TEXT DEFAULT ''"], ['notified_at', "TEXT DEFAULT ''"],
-   ['reminded_at', "TEXT DEFAULT ''"], ['reminder_count', 'INTEGER DEFAULT 0']].forEach(([name, type]) => {
+   ['reminded_at', "TEXT DEFAULT ''"], ['reminder_count', 'INTEGER DEFAULT 0'],
+   ['rating', 'INTEGER DEFAULT 0'], ['rating_text', "TEXT DEFAULT ''"], ['rated_at', "TEXT DEFAULT ''"]].forEach(([name, type]) => {
     if (!wcols.includes(name)) db.exec(`ALTER TABLE warranty_claims ADD COLUMN ${name} ${type}`);
   });
 } catch (e) { console.error('migracija warranty_claims:', e.message); }
@@ -1014,6 +1018,20 @@ function seedClaims() {
         'Pritrditev ob stebru je bila obnovljena in ograja poravnana. Stranka je bila obveščena po e-pošti.',
         day(9), 'Rok Sal', '-14 days');
     }
+    // 3) rešena in ocenjena: zamenjana deska na fasadi (ocena 3/5 — stranka je čakala na dobavo)
+    const p3 = db.prepare("SELECT * FROM projects WHERE status='zakljuceno' AND kind='fasada' ORDER BY id DESC LIMIT 1").get()
+      || db.prepare("SELECT * FROM projects WHERE status='zakljuceno' ORDER BY id DESC LIMIT 1").get();
+    if (p3) {
+      ins.run(p3.id, p3.client_id, `GP-${year}-003`, `GL-${year}-003`, day(46), 'material',
+        'Na fasadi se je ob oknu odluščil zaključni profil — prosimo za pregled.',
+        '[]', 'resena',
+        'Profil je bil zamenjan in zatesnjen. Dobava nadomestnega profila je vzela 10 dni.',
+        day(30), 'Rok Sal', '-46 days');
+    }
+    // v3.12: ocene strank (oddane na javni povezavi prijave)
+    const rate = db.prepare('UPDATE warranty_claims SET rating=?, rating_text=?, rated_at=? WHERE number=?');
+    rate.run(5, 'Ekipa je prišla v dveh dneh, ograja je kot nova. Hvala!', day(8), `GP-${year}-002`);
+    rate.run(3, 'Rešitev je dobra, le na nadomestni profil smo čakali predolgo.', day(29), `GP-${year}-003`);
     if (db.prepare('SELECT COUNT(*) c FROM warranty_claims').get().c > 0) console.log('✓ Demo garancijske prijave');
   } catch (e) { console.warn('demo garancijske prijave:', e.message); }
 }

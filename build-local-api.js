@@ -116,6 +116,20 @@ const js = `/* Vgrajeno demo zaledje — posnema REST API aplikacije Roksal.
     return out;
   });
 
+  // poslane ponudbe, ena vrstica na skupino (group_no) — najstarejši datum pošiljanja
+  function groupQuotes() {
+    const map = new Map();
+    for (const q of DB.quotes) {
+      if (q.status !== 'poslano') continue;
+      const key = q.group_no || q.number;
+      const cur = map.get(key);
+      if (!cur) { map.set(key, { ...q }); continue; }
+      if (String(q.reminded_at || '') > String(cur.reminded_at || '')) cur.reminded_at = q.reminded_at;
+      if (q.sent_at && (!cur.sent_at || q.sent_at < cur.sent_at)) cur.sent_at = q.sent_at;
+    }
+    return [...map.values()];
+  }
+
   function dashboard() {
     const stats = {
       aktivniProjekti: DB.projects.filter((p) => ['povprasevanje', 'ponudba', 'narocilo', 'dobava'].includes(p.status)).length,
@@ -136,8 +150,9 @@ const js = `/* Vgrajeno demo zaledje — posnema REST API aplikacije Roksal.
       prijaveNove: DB.warranty_claims.filter((c) => c.status === 'nova').length,
       prijaveOpomnik: DB.warranty_claims.filter((c) => ['nova', 'v_obdelavi'].indexOf(c.status) >= 0 && (demoOpenDays(c.date) >= 7) && (!c.reminded_at || demoOpenDays(c.reminded_at) >= 7)).length,
       prijaveNajstarejsa: DB.warranty_claims.filter((c) => ['nova', 'v_obdelavi'].indexOf(c.status) >= 0).reduce((m, c) => Math.max(m, demoOpenDays(c.date)), 0),
-      ponudbeBrezOdgovora: DB.quotes.filter((q) => q.status === 'poslano' && demoOpenDays(q.sent_at || q.created_at) >= 7 && (!q.reminded_at || demoOpenDays(q.reminded_at) >= 7)).length,
-      ponudbeNajstarejsa: DB.quotes.filter((q) => q.status === 'poslano').reduce((m, q) => Math.max(m, demoOpenDays(q.sent_at || q.created_at)), 0),
+      // različice iste ponudbe (A/B/C) štejejo enkrat — ključ je group_no
+      ponudbeBrezOdgovora: groupQuotes().filter((q) => demoOpenDays(q.sent_at || q.created_at) >= 7 && (!q.reminded_at || demoOpenDays(q.reminded_at) >= 7)).length,
+      ponudbeNajstarejsa: groupQuotes().reduce((m, q) => Math.max(m, demoOpenDays(q.sent_at || q.created_at)), 0),
     };
     const order = ['povprasevanje', 'ponudba', 'narocilo', 'dobava', 'zakljuceno'];
     const pipeline = order.map((status) => ({ status, c: DB.projects.filter((p) => p.status === status).length })).filter((x) => x.c);
@@ -149,6 +164,64 @@ const js = `/* Vgrajeno demo zaledje — posnema REST API aplikacije Roksal.
     const recentProjects = [...DB.projects].sort((a, b) => b.id - a.id).slice(0, 5).map((p) => ({ ...p, client_name: clientName(p.client_id) }));
     const fieldMessages = DB.field_messages.filter((m) => m.status !== 'reseno').slice(0, 6);
     return { stats, pipeline, upcoming, lowStock, recentProjects, activity: DB.activity.slice(0, 8), fieldMessages };
+  }
+
+  // ── v3.12: dnevni povzetek (zrcalo strežnika) ─────────────────────────────
+  function demoDigest() {
+    const st = dashboard();
+    const today = new Date().toISOString().slice(0, 10);
+    const termini = DB.schedule.filter((s) => s.date === today)
+      .sort((a, b) => String(a.time || '').localeCompare(String(b.time || '')))
+      .map((s) => ({ id: s.id, title: s.title, date: s.date, time: s.time, type: s.type, crew: s.crew, address: (DB.projects.find((p) => p.id === Number(s.project_id)) || {}).address || '' }));
+    const rated = DB.warranty_claims.filter((c) => Number(c.rating) > 0);
+    const sum = rated.reduce((a, c) => a + Number(c.rating), 0);
+    return {
+      date: today,
+      ponudbe: { brezOdgovora: st.stats.ponudbeBrezOdgovora, najstarejsa: st.stats.ponudbeNajstarejsa },
+      prijave: { odprte: st.stats.prijaveOdprte, opomnik: st.stats.prijaveOpomnik, najstarejsa: st.stats.prijaveNajstarejsa },
+      vracilaCakajo: st.stats.vracilaCakajo,
+      zapadliRacuni: st.stats.zapadliRacuni,
+      zapadliZnesek: st.stats.zapadliZnesek,
+      odprtaSporocila: st.stats.odprtaSporocila,
+      terminiDanes: termini,
+      ocene: { stevilo: rated.length, povprecje: rated.length ? Math.round((sum / rated.length) * 10) / 10 : 0 },
+    };
+  }
+
+  const slMoney = (n) => {
+    const v = Math.abs(Number(n) || 0);
+    const parts = v.toFixed(2).split('.');
+    const i = parts[0];
+    let out = '';
+    for (let k = 0; k < i.length; k++) {
+      out += i[k];
+      const rest = i.length - k - 1;
+      if (rest > 0 && rest % 3 === 0) out += '.';
+    }
+    return out + ',' + parts[1];
+  };
+  const slPlural = (n, one, two, many) => {
+    const t = Math.abs(Math.round(Number(n) || 0)) % 100;
+    if (t === 1) return one;
+    if (t === 2 || t === 3 || t === 4) return two;
+    return many;
+  };
+
+  function demoDigestText(d) {
+    const dt = new Date(d.date + 'T00:00:00Z');
+    const date = dt.toLocaleDateString('sl-SI', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+    const lines = ['Dnevni povzetek — ' + date, '',
+      'Ponudbe brez odgovora: ' + d.ponudbe.brezOdgovora + (d.ponudbe.brezOdgovora ? ' (najstarejša ' + d.ponudbe.najstarejsa + ' dni)' : ''),
+      'Garancijske prijave: ' + d.prijave.odprte + ' ' + slPlural(d.prijave.odprte, 'odprta', 'odprti', 'odprtih') + (d.prijave.opomnik ? ', ' + d.prijave.opomnik + ' brez odgovora 7+ dni' : ''),
+      'Vračila materiala za knjiženje: ' + d.vracilaCakajo,
+      'Zapadli računi: ' + d.zapadliRacuni + (d.zapadliRacuni ? ' (' + slMoney(d.zapadliZnesek) + ' €)' : ''),
+      'Sporočila s terena brez odgovora: ' + d.odprtaSporocila,
+      d.terminiDanes.length
+        ? 'Danes na terenu: ' + d.terminiDanes.length + ' (' + d.terminiDanes.slice(0, 3).map((t) => (t.time || '') + ' ' + t.title).join(' · ') + ')'
+        : 'Danes ni terminov na terenu.',
+      d.ocene.stevilo ? 'Ocene strank: ' + String(d.ocene.povprecje).replace('.', ',') + '/5 (' + d.ocene.stevilo + ')' : '',
+      '', 'Roksal d.o.o.'];
+    return { subject: 'Dnevni povzetek — ' + date, body: lines.filter((l) => l !== '').join('\\n') };
   }
 
   // ── pravice po vlogah (zrcalo strežnika) ────────────────────────────────
@@ -257,6 +330,21 @@ const js = `/* Vgrajeno demo zaledje — posnema REST API aplikacije Roksal.
       }
       return [200, dashboard()];
     }
+    if (parts[0] === 'digest' && !parts[1]) return [200, demoDigest()];
+    if (parts[0] === 'digest' && parts[1] === 'send') {
+      if (!can('notifications', 'write')) return [403, { error: 'Za to vlogo ni dovoljenja.' }];
+      const d = demoDigest();
+      const t = demoDigestText(d);
+      const recipient = String(b.recipient || USER.email || '').trim();
+      if (!/^[^@ ]+@[^@ ]+[.][a-z]{2,}$/i.test(recipient)) return [400, { error: 'Vnesite veljaven e-poštni naslov.' }];
+      const now2 = now();
+      DB.notifications.unshift({ id: nextId++, schedule_id: null, project_id: null, client_id: null, channel: 'email',
+        template: 'dnevni_povzetek', recipient, subject: t.subject, body: t.body, status: 'demo', error: '',
+        sent_at: now2, sent_by: USER.name, created_at: now2 });
+      log('pošlje dnevni povzetek na ' + recipient);
+      return [201, { ok: true, recipient, subject: t.subject, body: t.body, delivered: 'demo', channel: 'demo', error: '', digest: d,
+        notification: DB.notifications[0] }];
+    }
     if (parts[0] === 'search') {
       const q = (u.searchParams.get('q') || '').toLowerCase();
       const has = (v) => String(v || '').toLowerCase().includes(q);
@@ -272,7 +360,7 @@ const js = `/* Vgrajeno demo zaledje — posnema REST API aplikacije Roksal.
       if (!q) return [404, { error: 'Ponudba ni najdena.' }];
       const client = DB.clients.find((c) => c.id === Number(q.client_id)) || {};
       const recipient = String(b.recipient || client.email || '').trim();
-      if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(recipient)) return [400, { error: 'Vnesite veljaven e-poštni naslov prejemnika.' }];
+      if (!/^[^@ ]+@[^@ ]+[.][a-z]{2,}$/i.test(recipient)) return [400, { error: 'Vnesite veljaven e-poštni naslov prejemnika.' }];
       if (!q.accept_token) q.accept_token = token();
       const now2 = now();
       DB.notifications.unshift({ id: nextId++, schedule_id: null, project_id: q.project_id || null, client_id: q.client_id || null,

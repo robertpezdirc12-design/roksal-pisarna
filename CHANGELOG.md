@@ -5,6 +5,48 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.12.0 — 29. 11. 2026
+
+**Tema:** zanka se sklene. Ko pisarna prijavo reši, lahko **stranka sama oceni rešitev**
+(1–5 zvezdic + komentar), pisarna pa si z enim klikom pripravi **dnevni povzetek** — kaj danes
+čaka ekipo, v enem sporočilu.
+
+### Nove zmogljivosti
+
+* **Ocena stranke po rešitvi** — na javni strani prijave (`prijava.html?t=…`) se po statusu
+  *rešena* oz. *zavrnjena* pokaže blok **„Kako smo rešili vašo prijavo?“**: 5 zvezdic, neobvezen
+  komentar (do 800 znakov) in gumb **Pošlji oceno**. Po oddaji se prikaže zahvala z lastno oceno,
+  datumom in besedilom. Ena ocena na prijavo — druga oddaja vrne **409**, ocena pred rešitvijo
+  **409**, vrednost zunaj 1–5 **400**, neveljaven žeton **404**.
+* **Ocena v pisarni** — na seznamu prijav pod statusom zvezdice z oceno; v podrobnostih blok
+  **Ocena stranke** (zvezdice, ocena, komentar, datum); v KPI vrstici kartica **Ocena strank**
+  (povprečje + število ocen + koliko jih je 4–5).
+* **Dnevni povzetek** — nova kartica na nadzorni plošči: ponudbe brez odgovora, odprte prijave,
+  vračila za knjiženje, zapadli računi, sporočila s terena, današnji termini in povprečna ocena.
+  Gumb **Pošlji** pripravi e-poštno sporočilo (prejemnik privzeto prijavljeni uporabnik),
+  pošlje skozi isti kanal kot ostala obvestila in ga zabeleži v **Obvestila** (vrsta
+  *dnevni_povzetek*). Brez poštnega ključa se sporočilo pripravi in zabeleži (demo) ter ga je
+  mogoče **kopirati**.
+
+### API
+
+* `POST /api/public/claim/:token/rate` `{ rating: 1–5, text? }` → `201 { ok, rating, rated_at, text }`.
+* `GET /api/digest` (admin, prodaja, računovodstvo) — števci + današnji termini + ocene.
+* `POST /api/digest/send` `{ recipient }` (admin, prodaja) → `201 { ok, recipient, subject, body, delivered, digest }`.
+
+### Podatki
+
+* `warranty_claims` dobi `rating`, `rating_text`, `rated_at` (SQLite + PostgreSQL migracija).
+  Polja nastavlja **samo javna stran s ključem povezave** — urejanje prijave v pisarni jih
+  (tako kot `notify_token`) ne prepiše.
+
+### Demo
+
+* Dve ocenjeni prijavi (5/5 in 3/5) in ena rešena brez ocene, da je na javni strani videti oba
+  stanja; demo zaledje pozna `/digest`, `/digest/send` in ocenjevanje.
+
+---
+
 ## v3.11.0 — 29. 11. 2026
 
 **Tema:** nobeno sporočilo ne izgine. Nova stran **Obvestila** pokaže, kaj je stranka prejela in

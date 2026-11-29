@@ -416,7 +416,7 @@ async function api(path, opts = {}) {
     throw new Error('Seja je potekla. Prijavite se znova.');
   }
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) { const error = new Error(data.error || 'Nekaj je šlo narobe.'); error.status = res.status; throw error; }
+  if (!res.ok) { const error = new Error(data.error || 'Nekaj je šlo narobe.'); error.status = res.status; error.code = data.code; throw error; }
   return data;
 }
 

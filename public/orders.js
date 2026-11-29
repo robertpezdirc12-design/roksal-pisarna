@@ -138,7 +138,9 @@
       } catch (e) {
         var definite = [400, 403, 404, 409].indexOf(e.status) >= 0;
         closeModal();
-        showPurchaseBatch(batch, definite ? 'Zahteva je bila zavrnjena: ' + e.message + ' Že potrjene naročilnice ostanejo shranjene.' : 'Izid ni potrjen. Ne ustvarjajte novih naročilnic; nadaljujte z istimi podatki.', definite);
+        var busy = e.status === 503 && e.code === 'PURCHASE_CREATE_BUSY';
+        var message = busy ? 'Trenutni poskus ni prišel na vrsto, ker je sistem zaseden. Počakajte nekaj sekund in nadaljujte z istimi podatki; če je prejšnji poskus uspel, ga bomo preverili.' : definite ? 'Zahteva je bila zavrnjena: ' + e.message + ' Že potrjene naročilnice ostanejo shranjene.' : 'Izid ni potrjen. Ne ustvarjajte novih naročilnic; nadaljujte z istimi podatki.';
+        showPurchaseBatch(batch, message, definite);
       }
     });
   }

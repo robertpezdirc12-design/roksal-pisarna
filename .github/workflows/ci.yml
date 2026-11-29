@@ -25,6 +25,7 @@ jobs:
         run: |
           node --check server.js
           node --check db.js
+          node --check admission.js
           node --check build-local-api.js
           node --check build-standalone.js
 
@@ -54,6 +55,10 @@ jobs:
           node tests/garancija-content.test.js
           node tests/vracila-claims.test.js
           node tests/returns-transaction.test.js
+          node tests/admission.test.js
+          node tests/purchase-busy-api.test.js
+          node tests/purchase-busy-ui.test.js
+          node tests/purchase-admission.test.js
           node tests/purchase-create.test.js
           node tests/purchase-create-ui.test.js
           node tests/purchase-receipt.test.js

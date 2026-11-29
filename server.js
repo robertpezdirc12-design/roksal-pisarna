@@ -1675,6 +1675,8 @@ app.get('/api/purchase_orders/:id', auth, guard('purchase_orders', 'read'), asyn
   res.json(await poWithItems(row));
 });
 
+const admitPurchaseCreate = require('./admission')();
+
 app.post('/api/purchase_orders', auth, guard('purchase_orders', 'write'), async (req, res) => {
   const b = req.body || {}, key = b.request_key;
   if (typeof key !== 'string' || !/^[A-Za-z0-9_-]{16,100}$/.test(key))
@@ -1695,7 +1697,7 @@ app.post('/api/purchase_orders', auth, guard('purchase_orders', 'write'), async 
   const hash = crypto.createHash('sha256').update(JSON.stringify(data)).digest('hex');
   const fail = (status, message) => Object.assign(new Error(message), { status });
   try {
-    const response = await db.transactionSteps(function* () {
+    const response = await admitPurchaseCreate(() => db.transactionSteps(function* () {
       const inserted = yield { sql: 'INSERT INTO purchase_creation_requests (request_key,request_hash) VALUES (?,?) ON CONFLICT (request_key) DO NOTHING', args: [key, hash], method: 'run' };
       if (!inserted.changes) {
         const prior = yield { sql: 'SELECT * FROM purchase_creation_requests WHERE request_key=?', args: [key] };
@@ -1742,9 +1744,9 @@ app.post('/api/purchase_orders', auth, guard('purchase_orders', 'write'), async 
       const snapshot = poWithGivenItems(row, items);
       yield { sql: 'UPDATE purchase_creation_requests SET response_json=? WHERE request_key=?', args: [JSON.stringify(snapshot), key], method: 'run' };
       return snapshot;
-    });
+    }));
     res.status(201).json(response);
-  } catch (err) { if (err.status) return res.status(err.status).json({ error: err.message }); throw err; }
+  } catch (err) { if (err.status) { if (err.code === 'PURCHASE_CREATE_BUSY') { res.set('Retry-After', '2'); return res.status(503).json({ error: err.message, code: err.code }); } return res.status(err.status).json({ error: err.message }); } throw err; }
 });
 
 // Vsa dejanja nad obstoječo naročilnico uporabljajo isto zaklenitev glave.

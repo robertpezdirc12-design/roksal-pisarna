@@ -89,8 +89,10 @@ const BASE = process.env.BASE || 'http://127.0.0.1:3000';
   // ── čiščenje: reši sporočilo in izbriši testno evidenco ───────────────────
   await p2.evaluate(async () => {
     const rows = await api('/field_messages');
-    const m = rows.find((r) => /Manjka en nosilec/.test(r.message));
-    if (m) await api('/field_messages/' + m.id, { method: 'PUT', body: { ...m, status: 'reseno', resolved_by: 'Rok Sal' } });
+    // testno sporočilo se izbriše (v oblaku ostane baza čista za pravo delo)
+    for (const m of rows.filter((r) => /Manjka en nosilec/.test(r.message))) {
+      await api('/field_messages/' + m.id, { method: 'DELETE' });
+    }
     const reps = await api('/field_reports');
     for (const r of reps.filter((x) => x.notes === 'test brez signala')) await api('/field_reports/' + r.id, { method: 'DELETE' });
   });

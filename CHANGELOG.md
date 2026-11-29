@@ -5,6 +5,12 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.9.1 — 29. 11. 2026
+
+**Popravki k v3.9.0.** Samostojna različica (datoteka brez strežnika) je ob zagonu javila napako
+in se ni naložila; obvestilo stranki zdaj v samostojni različici pove, da povezava v celoti deluje
+le na strežniku. Demo podatki so očiščeni (brez sledi preizkusov) in pripravljeni za predstavitev.
+
 ## v3.9.0 — 29. 11. 2026
 
 **Tema:** stranka dobi svoj odgovor. Ko pisarna reši garancijsko prijavo, stranki pošlje

@@ -278,6 +278,27 @@ const js = `/* Vgrajeno demo zaledje — posnema REST API aplikacije Roksal.
         accepted_ip: q.accepted_ip || '', viewed_at: q.viewed_at || '', has_sig: !!q.accepted_sig,
       }];
     }
+    // v3.9: obvestilo stranki iz garancijske prijave (samostojna različica — brez pošte)
+    if (parts[0] === 'warranty_claims' && parts[1] && parts[2] === 'notify') {
+      if (!can('warranty_claims', 'update')) return [403, { error: 'Za to vlogo ni dovoljenja.' }];
+      const c = DB.warranty_claims.find((x) => x.id === Number(parts[1]));
+      if (!c) return [404, { error: 'Prijava ni najdena.' }];
+      const client = DB.clients.find((x) => x.id === Number(c.client_id)) || {};
+      const recipient = String(b.recipient || client.email || '').trim();
+      if (!recipient) return [400, { error: 'Stranka nima e-pošte — vnesite naslov.' }];
+      if (!c.notify_token) c.notify_token = token();
+      const path = '/prijava.html?t=' + c.notify_token;
+      const subject = String(b.subject || ('Garancijska prijava ' + c.number + ' – Roksal'));
+      const body2 = String(b.body || '').split('[TU-BO-POVEZAVA]').join(path);
+      const now2 = now();
+      c.notified_at = now2;
+      DB.notifications.unshift({ id: nextId++, schedule_id: null, project_id: c.project_id || null, client_id: c.client_id || null,
+        channel: 'email', template: 'garancija', recipient, subject, body: body2, status: 'demo', error: '',
+        sent_at: now2, sent_by: USER.name, created_at: now2 });
+      log('pošlje obvestilo o prijavi ' + c.number + ' na ' + recipient);
+      return [201, { ok: true, token: c.notify_token, url: path, path, recipient, subject, body: body2,
+        delivered: 'demo', error: '', notified_at: now2 }];
+    }
     if (parts[0] === 'purchase_orders') {
       if (!can('purchase_orders', method === 'GET' ? 'read' : 'write')) return [403, { error: 'Za to vlogo ni dovoljenja.' }];
       const poItems = (id) => DB.purchase_order_items.filter((i) => i.po_id === Number(id));

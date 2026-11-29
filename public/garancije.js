@@ -355,7 +355,7 @@ async function openClaimNotify(claim, done) {
             <input class="input" id="nt-link" value="${esc(res.url)}" readonly /></div>
           <p class="hint" style="margin-top:2px">${delivered
             ? 'Povezava je bila poslana stranki v e-pošti.'
-            : 'Poštni strežnik ni nastavljen (demo) — povezavo lahko pošljete sami.'}</p>`,
+            : 'Poštni strežnik ni nastavljen (demo) — povezavo lahko pošljete sami.'}${/^https?:\/\//.test(res.url || '') ? '' : ' Samostojna različica (brez strežnika) povezave ne more odpreti — na strežniku je povezava polna.'}</p>`,
         footer: `<button class="btn btn-ghost" id="nt-copy">${icon('file', 15)} Kopiraj povezavo</button>
                  <button class="btn btn-primary" data-close>Zapri</button>`,
       });

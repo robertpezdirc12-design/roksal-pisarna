@@ -1,0 +1,340 @@
+/* ─── Roksal · Garancijske prijave (v3.8) ───────────────────────────────────
+   Stranka pokliče »deska se je dvignila« — prej je to ostalo v e-pošti ali na
+   listku. Zdaj je prijava zapis s številko `GP-letnik-zaporedna`, vezan na
+   naročilo in na `GL-` številko garancijskega lista, ki ga je stranka prejela
+   ob prevzemu (v3.7). Monter jo odda s terena s fotografijami, pisarna jo
+   vzame v obdelavo in zapiše rešitev; vse skupaj se natisne kot zapisnik A4.
+   ─────────────────────────────────────────────────────────────────────────── */
+
+const CLAIM_STATUS = {
+  nova: { label: 'Nova', cls: 'b-amber' },
+  v_obdelavi: { label: 'V obdelavi', cls: 'b-blue' },
+  resena: { label: 'Rešena', cls: 'b-green' },
+  zavrnjena: { label: 'Zavrnjena', cls: 'b-gray' },
+};
+const CLAIM_KIND = {
+  material: 'Material (deska, profil)',
+  montaza: 'Montaža (lega, pritrditev)',
+  drugo: 'Drugo',
+};
+
+function claimStatus(s) {
+  return CLAIM_STATUS[s] || { label: s || '—', cls: 'b-gray' };
+}
+function claimsAll() {
+  return (S.data.warranty_claims || []).slice();
+}
+
+async function renderGarancije() {
+  const view = document.getElementById('view');
+  view.innerHTML = skeletonPage();
+  await loadResource('warranty_claims');
+  for (const p of ['projects', 'clients']) { try { await loadResource(p); } catch (e) { /* brez */ } }
+  if (!S.ui.claims) S.ui.claims = { filter: '', q: '' };
+  const ui = S.ui.claims;
+
+  const kpi = () => {
+    const all = claimsAll();
+    const c = (s) => all.filter((x) => (x.status || 'nova') === s).length;
+    return `<div class="cl-kpis">
+      <div class="mz-kpi"><span>Odprte</span><b>${c('nova') + c('v_obdelavi')}</b><i>${c('nova')} novih · ${c('v_obdelavi')} v obdelavi</i></div>
+      <div class="mz-kpi"><span>Rešene</span><b>${c('resena')}</b><i>v celotni zgodovini</i></div>
+      <div class="mz-kpi"><span>Zavrnjene</span><b>${c('zavrnjena')}</b><i>izven garancije</i></div>
+      <div class="mz-kpi"><span>Skupaj</span><b>${all.length}</b><i>prijav v evidenci</i></div>
+    </div>`;
+  };
+
+  const draw = async () => {
+    if (!S.data.warranty_claims) { try { await loadResource('warranty_claims'); } catch (e) { /* brez */ } }
+    const all = claimsAll();
+    let rows = all.filter((r) => !ui.filter || (r.status || 'nova') === ui.filter);
+    const q = (ui.q || '').toLowerCase().trim();
+    if (q) {
+      rows = rows.filter((r) => ['number', 'gl_number', 'client_name', 'project_title', 'project_address', 'description']
+        .some((f) => String(r[f] ?? '').toLowerCase().includes(q)));
+    }
+    const chips = [['', 'Vse'], ['nova', 'Nove'], ['v_obdelavi', 'V obdelavi'], ['resena', 'Rešene'], ['zavrnjena', 'Zavrnjene']];
+    view.innerHTML = `
+      <div class="page-head">
+        <div><h2>Garancijske prijave</h2>
+          <p>Prijave strank z garancijskega lista (<b>GL-</b> številka) — kdo, kaj, kdaj in kako je rešeno.</p></div>
+        <div class="page-actions">
+          <button class="btn btn-primary" id="cl-new">${icon('plus', 15)} Nova prijava</button>
+        </div>
+      </div>
+      ${kpi()}
+      <div class="card">
+        <div class="toolbar">
+          <div class="search">${icon('search')}<input id="cl-q" type="search" placeholder="Iskanje po številki, kupcu, opisu …" value="${esc(ui.q)}" /></div>
+          <div class="chips" id="cl-filters">${chips.map(([v, l]) =>
+            `<button class="chip-btn ${ui.filter === v ? 'active' : ''}" data-f="${v}">${l}</button>`).join('')}</div>
+          <span class="count-info">${rows.length} od ${all.length}</span>
+        </div>
+        <div class="table-wrap">${rows.length ? `<table class="tbl">
+          <thead><tr><th>Prijava</th><th>Stranka / objekt</th><th>Kaj</th><th>Datum</th><th>Status</th><th></th></tr></thead>
+          <tbody>${rows.map((r) => {
+            const st = claimStatus(r.status);
+            return `<tr data-cl="${r.id}">
+              <td><div class="strong">${esc(r.number || '—')}</div><div class="sub">${esc(r.gl_number ? 'list ' + r.gl_number : 'brez GL')}</div></td>
+              <td><div class="strong">${esc(r.client_name || '—')}</div><div class="sub">${esc(r.project_title || r.project_address || '')}</div></td>
+              <td><div class="cl-desc">${esc(String(r.description || '').slice(0, 90))}</div>
+                  <div class="sub">${esc(CLAIM_KIND[r.kind] || r.kind || '')}</div></td>
+              <td>${fmtDate(r.date)}</td>
+              <td><span class="badge ${st.cls}">${esc(st.label)}</span></td>
+              <td class="actions"><div class="row-actions">
+                <button class="btn btn-ghost btn-sm" data-cl-open="${r.id}" title="Odpri">${icon('file', 14)}</button>
+                ${can('warranty_claims', 'update') ? `<button class="btn btn-ghost btn-sm" data-cl-resolve="${r.id}" title="Reši">${icon('check', 14)}</button>` : ''}
+              </div></td>
+            </tr>`;
+          }).join('')}</tbody></table>`
+        : `<div class="empty"><div class="ico-wrap">${icon('check', 24)}</div><h4>Ni prijav</h4>
+           <p>Ko stranka javi napako na prevzetem objektu, prijavo vpišeš tukaj — s fotografijami in GL- številko lista.</p>
+           <button class="btn btn-primary" id="cl-new-empty">${icon('plus', 15)} Nova prijava</button></div>`}</div>
+      </div>`;
+
+    view.querySelector('#cl-new')?.addEventListener('click', () => openClaimForm(null, null, draw));
+    view.querySelector('#cl-new-empty')?.addEventListener('click', () => openClaimForm(null, null, draw));
+    view.querySelector('#cl-q')?.addEventListener('input', (e) => { ui.q = e.target.value; draw(); });
+    view.querySelectorAll('#cl-filters .chip-btn').forEach((b) => b.addEventListener('click', () => { ui.filter = b.dataset.f; draw(); }));
+    view.querySelectorAll('[data-cl-open]').forEach((b) => b.addEventListener('click', () => openClaimView(Number(b.dataset.clOpen), draw)));
+    view.querySelectorAll('[data-cl-resolve]').forEach((b) => b.addEventListener('click', () => openClaimResolve(Number(b.dataset.clResolve), draw)));
+  };
+  await draw();
+}
+
+/* ── nova prijava ─────────────────────────────────────────────────────────── */
+async function openClaimForm(prefillProject, prefillGl, done) {
+  for (const p of ['projects', 'clients']) { try { await loadResource(p); } catch (e) { /* brez */ } }
+  const projects = S.data.projects || [];
+  let photos = [];
+
+  const m = openModal({
+    title: 'Nova garancijska prijava',
+    subtitle: 'Kaj je narobe in na katerem objektu',
+    size: 'lg',
+    body: `
+      <div class="form-grid">
+        <div class="field span-full"><label for="cl-project">Naročilo / objekt</label>
+          <select class="input" id="cl-project">
+            <option value="">— brez naročila —</option>
+            ${projects.map((p) => `<option value="${p.id}" ${String(prefillProject) === String(p.id) ? 'selected' : ''}>${esc(p.title || '')} · ${esc(p.address || '')}</option>`).join('')}
+          </select></div>
+        <div class="field"><label for="cl-gl">GL- številka lista</label>
+          <input class="input" id="cl-gl" value="${esc(prefillGl || '')}" placeholder="GL-2026-003" /></div>
+        <div class="field"><label for="cl-date">Datum prijave</label>
+          <input class="input" id="cl-date" type="date" value="${new Date().toISOString().slice(0, 10)}" /></div>
+        <div class="field span-full"><label for="cl-kind">Kaj javlja stranka</label>
+          <select class="input" id="cl-kind">
+            ${Object.entries(CLAIM_KIND).map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')}
+          </select></div>
+        <div class="field span-full"><label for="cl-desc">Opis</label>
+          <textarea class="input" id="cl-desc" placeholder="npr. dve deski sta se dvignili ob robu terase, špranja 8 mm"></textarea></div>
+        <div class="field span-full"><label>Fotografije</label>
+          <div class="cl-photos" id="cl-photos"></div>
+          <input type="file" id="cl-file" accept="image/*" multiple style="display:none" />
+          <button class="btn btn-ghost btn-sm" id="cl-add-photo" style="margin-top:8px">${icon('camera', 14)} Dodaj fotografijo</button></div>
+      </div>`,
+    footer: `<button class="btn btn-ghost" data-close>Prekliči</button>
+             <button class="btn btn-primary" id="cl-save">${icon('check', 15)} Shrani prijavo</button>`,
+  });
+
+  const drawPhotos = () => {
+    const box = m.querySelector('#cl-photos');
+    box.innerHTML = photos.map((p, i) => `<div class="cl-thumb"><img src="${p}" alt="fotografija ${i + 1}" />
+      <button class="cl-x" data-i="${i}" title="Odstrani">✕</button></div>`).join('');
+    box.querySelectorAll('.cl-x').forEach((b) => b.addEventListener('click', () => {
+      photos.splice(Number(b.dataset.i), 1); drawPhotos();
+    }));
+  };
+  drawPhotos();
+  m.querySelector('#cl-add-photo').addEventListener('click', () => m.querySelector('#cl-file').click());
+  m.querySelector('#cl-file').addEventListener('change', async (e) => {
+    for (const f of [...e.target.files].slice(0, 4 - photos.length)) {
+      try {
+        const url = typeof dayPhotoDataUrl === 'function' ? await dayPhotoDataUrl(f)
+          : await new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(f); });
+        photos.push(url);
+      } catch (err) { toast('Fotografije ni bilo mogoče prebrati.', 'err'); }
+    }
+    e.target.value = '';
+    drawPhotos();
+  });
+
+  m.querySelector('#cl-save').addEventListener('click', async () => {
+    const desc = m.querySelector('#cl-desc').value.trim();
+    if (!desc) return toast('Vpiši, kaj je narobe.', 'err');
+    const projectId = m.querySelector('#cl-project').value;
+    const project = projects.find((p) => String(p.id) === String(projectId));
+    const btn = m.querySelector('#cl-save');
+    btn.disabled = true;
+    try {
+      const saved = await api('/warranty_claims', {
+        method: 'POST',
+        offlineLabel: 'Garancijska prijava',
+        body: {
+          project_id: projectId || '',
+          client_id: project ? project.client_id : '',
+          gl_number: m.querySelector('#cl-gl').value.trim(),
+          date: m.querySelector('#cl-date').value,
+          kind: m.querySelector('#cl-kind').value,
+          description: desc,
+          photos: JSON.stringify(photos),
+        },
+      });
+      S.data.warranty_claims = null;
+      closeModal();
+      toast(saved && saved.queued ? 'Prijava je shranjena v telefonu — gre v pisarno, ko pride signal.'
+        : `Prijava ${saved.number || ''} je vpisana.`);
+      if (typeof updateOutboxUI === 'function') updateOutboxUI();
+      if (typeof done === 'function') await done();
+    } catch (e) {
+      toast(e.message, 'err');
+      btn.disabled = false;
+    }
+  });
+}
+
+/* ── odpri prijavo (pogled + tisk) ────────────────────────────────────────── */
+async function openClaimView(id, done) {
+  const c = claimsAll().find((x) => Number(x.id) === Number(id));
+  if (!c) return;
+  let photos = [];
+  if (Array.isArray(c.photos)) photos = c.photos;
+  else { try { photos = JSON.parse(c.photos || '[]'); } catch (e) { photos = []; } }
+  const st = claimStatus(c.status);
+
+  const m = openModal({
+    title: `Prijava ${c.number || ''}`,
+    subtitle: `${c.client_name || ''}${c.project_address ? ' · ' + c.project_address : ''}`,
+    size: 'full',
+    body: `<div class="claim-view">
+        <div class="claim-meta">
+          <div><span class="lbl">Status</span><span class="badge ${st.cls}">${esc(st.label)}</span></div>
+          <div><span class="lbl">GL- list</span><b>${esc(c.gl_number || '—')}</b></div>
+          <div><span class="lbl">Datum prijave</span><b>${fmtDate(c.date)}</b></div>
+          <div><span class="lbl">Kaj</span><b>${esc(CLAIM_KIND[c.kind] || c.kind || '—')}</b></div>
+          <div><span class="lbl">Vpisal</span><b>${esc(c.created_by || '—')}</b></div>
+        </div>
+        <div class="claim-block"><h4>Opis</h4><p>${esc(c.description || '—')}</p></div>
+        ${c.resolution ? `<div class="claim-block"><h4>Rešitev</h4><p>${esc(c.resolution)}</p>
+          <div class="sub">${esc(c.resolved_by || '')} · ${fmtDate(c.resolved_at)}</div></div>` : ''}
+        ${photos.length ? `<div class="claim-photos">${photos.map((p, i) =>
+          `<img src="${p}" alt="fotografija ${i + 1}" />`).join('')}</div>` : ''}
+      </div>`,
+    footer: `<button class="btn btn-ghost" data-close>Zapri</button>
+             <button class="btn btn-ghost" id="cl-print">${icon('printer', 15)} Natisni zapisnik</button>
+             ${can('warranty_claims', 'update') ? `<button class="btn btn-primary" id="cl-res">${icon('check', 15)} Reši prijavo</button>` : ''}`,
+  });
+  m.querySelector('#cl-print').addEventListener('click', () => printSvg(claimSvg(c, photos), `Prijava ${c.number || ''}`));
+  m.querySelector('#cl-res')?.addEventListener('click', () => openClaimResolve(id, done));
+}
+
+/* ── reševanje prijave (pisarna) ──────────────────────────────────────────── */
+function openClaimResolve(id, done) {
+  const c = claimsAll().find((x) => Number(x.id) === Number(id));
+  if (!c) return;
+  const m = openModal({
+    title: `Reši prijavo ${c.number || ''}`,
+    subtitle: `${c.client_name || ''} · ${c.project_address || ''}`,
+    body: `<div class="field"><label for="rs-status">Status</label>
+        <select class="input" id="rs-status">
+          ${Object.entries(CLAIM_STATUS).map(([k, v]) => `<option value="${k}" ${c.status === k ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}
+        </select></div>
+      <div class="field"><label for="rs-text">Kaj je bilo narejeno / odgovor stranki</label>
+        <textarea class="input" id="rs-text" placeholder="npr. zamenjani 2 deski, pritrditev popravljena 12. 3. 2027">${esc(c.resolution || '')}</textarea></div>
+      <div class="hint">Status in rešitev se zapišeta v evidenco; zapisnik lahko natisneš stranki.</div>`,
+    footer: `<button class="btn btn-ghost" data-close>Prekliči</button>
+             <button class="btn btn-primary" id="rs-save">${icon('check', 15)} Shrani</button>`,
+  });
+  m.querySelector('#rs-save').addEventListener('click', async () => {
+    const status = m.querySelector('#rs-status').value;
+    const btn = m.querySelector('#rs-save');
+    btn.disabled = true;
+    try {
+      const stamp = new Date().toISOString().slice(0, 19).replace('T', ' ');
+      await api(`/warranty_claims/${c.id}`, {
+        method: 'PUT',
+        body: {
+          ...c,
+          status,
+          resolution: m.querySelector('#rs-text').value.trim(),
+          resolved_at: status === 'resena' || status === 'zavrnjena' ? stamp : '',
+          resolved_by: (S.user || {}).name || '',
+        },
+      });
+      S.data.warranty_claims = null;
+      closeModal();
+      toast('Prijava je posodobljena.');
+      if (typeof done === 'function') await done();
+    } catch (e) { toast(e.message, 'err'); btn.disabled = false; }
+  });
+}
+
+/* ── zapisnik A4 ──────────────────────────────────────────────────────────── */
+function claimSvg(c, photos) {
+  const W = 794, H = 1123;
+  const st = claimStatus(c.status);
+  let e = '';
+  e += fpRect(16, 16, W - 32, H - 32, 'none', FP_LINE, 0, 1.2);
+  e += fpText(34, 52, 'ROKSAL', 20, '700');
+  e += fpText(34, 68, 'WPC WOODCORE · KRANJ', 7.5, '600', 'start', FP_ACC, 'letter-spacing="1.2"');
+  e += fpText(W - 34, 46, 'ZAPISNIK O GARANCIJSKI PRIJAVI', 14, '700', 'end');
+  e += fpText(W - 34, 64, `${c.number || ''} · ${fmtDate(c.date)}`, 9, '600', 'end', FP_MUT);
+  e += fpLine(16, 82, W - 16, 82);
+
+  const rows = [
+    ['Stranka', c.client_name || '—'],
+    ['Objekt', c.project_address || c.project_title || '—'],
+    ['Garancijski list', c.gl_number || '—'],
+    ['Vrsta prijave', CLAIM_KIND[c.kind] || c.kind || '—'],
+    ['Status', st.label],
+    ['Vpisal', c.created_by || '—'],
+  ];
+  e += fpRect(30, 96, 734, 92, '#fcfbf9');
+  rows.forEach(([k, v], i) => {
+    const cx = 44 + (i % 3) * 245;
+    const cy = 118 + Math.floor(i / 3) * 42;
+    e += fpText(cx, cy, k, 7.2, '600', 'start', FP_MUT);
+    e += fpText(cx, cy + 14, String(v).slice(0, 30), 9.2, '600');
+  });
+
+  e += fpText(34, 214, 'OPIS PRIJAVE', 8.5, '700', 'start', FP_MUT);
+  e += fpRect(30, 224, 734, 92, '#fff');
+  const desc = wrapText(c.description || '—', 104).slice(0, 6);
+  desc.forEach((l, i) => e += fpText(42, 244 + i * 14, l, 9));
+
+  let y = 332;
+  const pics = (photos || []).slice(0, 3);
+  if (pics.length) {
+    e += fpText(34, y, 'FOTOGRAFIJE', 8.5, '700', 'start', FP_MUT);
+    pics.forEach((p, i) => {
+      const bx = 42 + i * 240;
+      e += `<image x="${bx}" y="${y + 10}" width="224" height="150" preserveAspectRatio="xMidYMid slice" href="${p}"/>`;
+      e += fpRect(bx, y + 10, 224, 150, 'none', FP_LINE, 3);
+    });
+    y += 186;
+  }
+
+  e += fpText(34, y, 'REŠITEV / ODGOVOR STRANKI', 8.5, '700', 'start', FP_MUT);
+  e += fpRect(30, y + 10, 734, 84, '#fff');
+  wrapText(c.resolution || 'v obdelavi', 104).slice(0, 5).forEach((l, i) => e += fpText(42, y + 30 + i * 14, l, 9));
+  if (c.resolved_by) e += fpText(42, y + 84, `${c.resolved_by} · ${fmtDate(c.resolved_at)}`, 8, '400', 'start', FP_MUT);
+
+  const sy = y + 140;
+  e += fpLine(42, sy + 40, 330, sy + 40, FP_MUT, 0.9);
+  e += fpText(42, sy + 54, 'Stranka / naročnik', 8, '600', 'start', FP_MUT);
+  e += fpLine(430, sy + 40, 742, sy + 40, FP_MUT, 0.9);
+  e += fpText(430, sy + 54, 'Roksal d.o.o.', 8, '600', 'start', FP_MUT);
+
+  e += fpLine(16, 1044, W - 16, 1044);
+  e += fpText(34, 1062, 'Roksal d.o.o. · Ljubljanska cesta 24, 4000 Kranj · 04 201 55 20 · info@roksal.com', 7, '400', 'start', FP_MUT);
+  e += fpText(W - 34, 1062, `prijava ${c.number || ''} · zapisnik 1/1`, 7, '400', 'end', FP_MUT);
+  return `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Zapisnik o garancijski prijavi">
+    <rect width="${W}" height="${H}" fill="#fff"/>${e}</svg>`;
+}
+
+/* Povezava z garancijskega lista: »Prijavi napako« za isti objekt. */
+function openClaimForProject(projectId, glNumber) {
+  if (typeof openClaimForm === 'function') return openClaimForm(projectId, glNumber, null);
+  toast('Obrazec za prijavo ni na voljo.', 'err');
+}

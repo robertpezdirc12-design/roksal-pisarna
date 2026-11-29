@@ -5,6 +5,44 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.8.0 — 29. 11. 2026
+
+**Tema:** kar se zgubi med terenom in pisarno — ostanek materiala, ki ga monter pripelje nazaj,
+in napake, ki jih stranka javi po prevzemu. Oboje ima zdaj številko, status in sled.
+
+### Nove zmogljivosti
+
+* **Vračilo materiala s terena** — v **Evidenci montaže** kartica *Ostanek materiala*: monter izbere
+  material s seznama (ali vpiše svojega), doda količino/enoto in več vrstic; zapis gre v
+  `material_returns` s statusom **za knjiženje** (deluje tudi brez signala).
+  Na strani **Skladišče** kartica **Vračila s terena** z gumbom **Knjiži**: zaloga se poveča za vrnjeno
+  količino, zapis dobi kdo/kdaj. Monter vračila ne more knjižiti sam (403).
+* **Garancijske prijave** — nova stran `#/garancije`: prijava z **GL- številko** garancijskega lista,
+  vrsto (material/montaža/drugo), opisom in do 4 fotografijami; **številka `GP-letnik-zaporedna`**
+  se dodeli na strežniku. Števci (odprte/rešene/zavrnjene), filtri, iskanje, pogled prijave,
+  **reševanje** (status + rešitev + kdo/kdaj, pisarna) in **A4 zapisnik** za stranko.
+  Gumb **Prijavi napako** na strani *Garancijski list* odpre prijavo za isti objekt z GL- številko.
+* **Fotografije izvedbe na garancijskem listu** — potrditveno polje *Priloži fotografije izvedbe (3. stran)*
+  vzame do 6 fotografij iz najnovejše zaključene evidence (najprej »po«, nato »pred«); tisk da **3 strani A4**
+  s podpisom prevzema. Brez fotografij v evidenci je polje onemogočeno z obrazložitvijo.
+
+### Podatki in pravice
+
+* Novi tabeli `material_returns` in `warranty_claims` (SQLite ob zagonu, PostgreSQL prek
+  `scripts/pg-migrate.js`, pognano na Neonu — 22 tabel).
+* `POLICY`/`NARROW` na strežniku in v odjemalcu: monter piše vračila in prijave, **pisarna** knjiži
+  in rešuje. Monter vidi le vračila/prijave svojih objektov.
+* `beforeCreate` sme biti asinhron (številčenje prijav bere bazo).
+
+### Testi
+
+* `tests/vracila-claims.test.js` (nov) — cel tok prek API-ja: vračilo → 403 za monterja → prijava s
+  številko → 403 za reševanje → pisarna reši → knjiženje poveča zalogo → čiščenje za sabo.
+* `tests/demo-vloge.test.js` — rok 19, nina 19, petra 10, igor 10 strani.
+* `tests/garancija-content.test.js` — nespremenjeno (19 točk) + 3. stran preverjena v brskalniku.
+
+---
+
 ## v3.7.0 — 29. 11. 2026
 
 **Tema:** stranka ob prevzemu dobi papir, ki ga lahko obesi na oglasno desko — garancijski list

@@ -34,7 +34,8 @@ const login = async (email) => (await call('/auth/login', { method: 'POST', body
 
   for (const res of ['clients', 'projects', 'quotes', 'materials', 'schedule', 'invoices', 'measurements',
                      'field_reports', 'field_messages', 'time_entries', 'suppliers', 'purchase_orders',
-                     'notifications', 'crew_rates', 'project_costs', 'sketches', 'drawings']) {
+                     'notifications', 'crew_rates', 'project_costs', 'sketches', 'drawings',
+                     'material_returns', 'warranty_claims']) {
     const r = await call('/' + res, { token: rok });
     ok(r.status === 200 && Array.isArray(r.data), 'seznam ' + res + ' (' + (r.data ? r.data.length : '—') + ')');
   }
@@ -58,6 +59,23 @@ const login = async (email) => (await call('/auth/login', { method: 'POST', body
   const resolved = await call('/field_messages/' + fm.data.id, { method: 'PUT', token: rok, body: { ...fm.data, status: 'reseno', resolved_by: 'Rok Sal' } });
   ok(resolved.data.status === 'reseno', 'pisarna označi rešeno');
   await call('/field_messages/' + fm.data.id, { method: 'DELETE', token: rok });
+
+  // v3.8: monter vpiše vračilo materiala in garancijsko prijavo; pisarna ju zapre
+  const vr = await call('/material_returns', { method: 'POST', token: igor,
+    body: { project_id: 3, name: 'PG test — distančnik', qty: 2, unit: 'kos' } });
+  ok(vr.status === 201 && vr.data.status === 'za_knjizenje', 'monter vpiše vračilo materiala');
+  const vrBook = await call('/material_returns/' + vr.data.id, { method: 'PUT', token: rok,
+    body: { ...vr.data, status: 'knjizeno', booked_by: 'Rok Sal' } });
+  ok(vrBook.data.status === 'knjizeno', 'pisarna knjiži vračilo');
+  await call('/material_returns/' + vr.data.id, { method: 'DELETE', token: rok });
+
+  const wc = await call('/warranty_claims', { method: 'POST', token: igor,
+    body: { project_id: 3, gl_number: 'GL-PG-TEST', description: 'PG test — prijava.' } });
+  ok(wc.status === 201 && /^GP-/.test(wc.data.number || ''), 'monter odda garancijsko prijavo (' + (wc.data.number || '—') + ')');
+  const wcSolve = await call('/warranty_claims/' + wc.data.id, { method: 'PUT', token: rok,
+    body: { ...wc.data, status: 'resena', resolution: 'PG test rešitev.' } });
+  ok(wcSolve.data.status === 'resena', 'pisarna reši prijavo');
+  await call('/warranty_claims/' + wc.data.id, { method: 'DELETE', token: rok });
 
   // štoparica
   const before = await call('/schedule/2', { token: igor });

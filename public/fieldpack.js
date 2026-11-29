@@ -466,6 +466,9 @@ async function openFieldReport(scheduleId) {
             <div class="hint" style="margin-top:6px">Zaključek označi termin kot opravljen; če so vse montaže naročila opravljene, se naročilo zaključi.</div>
           </div>
         </div>
+
+        <!-- v3.8: ostanek materiala — pisarna ga knjiži nazaj v zalogo -->
+        <div class="card" id="fr-vracila"><div class="card-body"><p class="sub" style="margin:0">Nalagam ostanek materiala …</p></div></div>
       </div>
     </div>`;
 
@@ -480,6 +483,14 @@ async function openFieldReport(scheduleId) {
              <button class="btn btn-ghost" id="fr-save">Shrani osnutek</button>
              <button class="btn btn-primary" id="fr-finish">${icon('check', 15)} Zaključi montažo</button>`,
   });
+
+  // v3.8: vračilo materiala (kartica se napolni, ko so vira naloženi)
+  if (typeof mountVracilaBox === 'function') {
+    mountVracilaBox(m.querySelector('#fr-vracila'), schedule.project_id).catch(() => {});
+  } else {
+    const host = m.querySelector('#fr-vracila');
+    if (host) host.remove();
+  }
 
   // ── checklista
   const checksBox = m.querySelector('#fr-checks');

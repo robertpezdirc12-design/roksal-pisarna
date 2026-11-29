@@ -6,10 +6,10 @@ const path = require('path');
 const STANDALONE = 'file://' + path.resolve(__dirname, '..', 'standalone', 'Roksal-demo.html');
 
 const NAV = {
-  'rok@roksal.si': ['dashboard','clients','projects','quotes','measure','workshop','schedule','planer','margins','materials','orders','invoices','capture','sketch','forms','montaza','garancija','dan'],
-  'nina@roksal.si': ['dashboard','clients','projects','quotes','measure','workshop','schedule','planer','margins','materials','orders','invoices','capture','sketch','forms','montaza','garancija','dan'],
+  'rok@roksal.si': ['dashboard','clients','projects','quotes','measure','workshop','schedule','planer','margins','materials','orders','invoices','capture','sketch','forms','montaza','garancija','garancije','dan'],
+  'nina@roksal.si': ['dashboard','clients','projects','quotes','measure','workshop','schedule','planer','margins','materials','orders','invoices','capture','sketch','forms','montaza','garancija','garancije','dan'],
   'petra@roksal.si': ['dashboard','clients','projects','invoices','margins','materials','orders','schedule','planer','dan'],
-  'igor@roksal.si': ['dan','capture','sketch','forms','montaza','garancija','schedule','planer','materials'],
+  'igor@roksal.si': ['dan','capture','sketch','forms','montaza','garancija','garancije','schedule','planer','materials'],
 };
 
 (async () => {

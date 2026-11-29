@@ -291,6 +291,41 @@ CREATE TABLE IF NOT EXISTS project_costs (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+
+CREATE TABLE IF NOT EXISTS material_returns (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  report_id INTEGER REFERENCES field_reports(id) ON DELETE CASCADE,
+  project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
+  material_id INTEGER REFERENCES materials(id) ON DELETE SET NULL,
+  name TEXT DEFAULT '',
+  qty REAL NOT NULL DEFAULT 0,
+  unit TEXT DEFAULT 'kos',
+  status TEXT DEFAULT 'za_knjizenje',
+  note TEXT DEFAULT '',
+  created_by TEXT DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  booked_at TEXT DEFAULT '',
+  booked_by TEXT DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS warranty_claims (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
+  client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL,
+  number TEXT NOT NULL DEFAULT '',
+  gl_number TEXT DEFAULT '',
+  date TEXT DEFAULT '',
+  kind TEXT DEFAULT 'material',
+  description TEXT DEFAULT '',
+  photos TEXT NOT NULL DEFAULT '[]',
+  status TEXT DEFAULT 'nova',
+  resolution TEXT DEFAULT '',
+  resolved_at TEXT DEFAULT '',
+  resolved_by TEXT DEFAULT '',
+  created_by TEXT DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE TABLE IF NOT EXISTS activity (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_name TEXT DEFAULT '',

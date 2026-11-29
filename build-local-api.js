@@ -6,7 +6,7 @@ const Database = require('better-sqlite3');
 
 const root = __dirname;
 const dbPath = path.join(root, 'data', 'roksal.db');
-let seed = { clients: [], projects: [], quotes: [], schedule: [], materials: [], invoices: [], measurements: [], field_reports: [], field_messages: [], drawings: [], sketches: [], notifications: [], time_entries: [], crew_rates: [], project_costs: [], suppliers: [], purchase_orders: [], purchase_order_items: [], activity: [] };
+let seed = { clients: [], projects: [], quotes: [], schedule: [], materials: [], invoices: [], measurements: [], field_reports: [], field_messages: [], drawings: [], sketches: [], notifications: [], time_entries: [], crew_rates: [], project_costs: [], suppliers: [], purchase_orders: [], purchase_order_items: [], activity: [], material_returns: [], warranty_claims: [] };
 
 if (fs.existsSync(dbPath)) {
   const db = new Database(dbPath, { readonly: true });
@@ -31,6 +31,8 @@ if (fs.existsSync(dbPath)) {
     purchase_orders: all('purchase_orders'),
     purchase_order_items: all('purchase_order_items'),
     activity: all('activity'),
+    material_returns: all('material_returns'),
+    warranty_claims: all('warranty_claims').map((w) => ({ ...w, photos: JSON.parse(w.photos || '[]') })),
   };
   db.close();
 }
@@ -66,6 +68,8 @@ const js = `/* Vgrajeno demo zaledje — posnema REST API aplikacije Roksal.
     crew_rates: { fields: ['name', 'rate', 'active'], required: ['name'], label: 'urno postavko' },
     project_costs: { fields: ['project_id', 'kind', 'label', 'amount', 'date'], required: ['label'], label: 'strošek' },
     suppliers: { fields: ['name', 'contact', 'email', 'phone', 'address', 'city', 'tax_no', 'lead_days', 'notes'], required: ['name'], label: 'dobavitelja' },
+    material_returns: { fields: ['report_id', 'project_id', 'material_id', 'name', 'qty', 'unit', 'status', 'note', 'created_by', 'created_at', 'booked_at', 'booked_by'], required: ['name'], label: 'vračilo materiala' },
+    warranty_claims: { fields: ['project_id', 'client_id', 'number', 'gl_number', 'date', 'kind', 'description', 'photos', 'status', 'resolution', 'resolved_at', 'resolved_by', 'created_by', 'created_at'], required: ['description'], label: 'garancijsko prijavo' },
   };
   const clientName = (id) => (DB.clients.find((c) => c.id === Number(id)) || {}).name || null;
   const token = () => Math.random().toString(16).slice(2, 10) + Math.random().toString(16).slice(2, 10);
@@ -144,6 +148,8 @@ const js = `/* Vgrajeno demo zaledje — posnema REST API aplikacije Roksal.
     drawings: { read: ['admin', 'prodaja'], write: ['admin', 'prodaja'] },
     field_reports: { read: ['admin', 'prodaja', 'monter'], write: ['admin', 'prodaja', 'monter'] },
     field_messages: { read: ['admin', 'prodaja', 'monter'], write: ['admin', 'prodaja', 'monter'] },
+    material_returns: { read: ['admin', 'prodaja', 'racunovodja', 'monter'], write: ['admin', 'prodaja', 'monter'] },
+    warranty_claims: { read: ['admin', 'prodaja', 'racunovodja', 'monter'], write: ['admin', 'prodaja', 'monter'] },
     notifications: { read: ['admin', 'prodaja'], write: ['admin', 'prodaja'] },
     time_entries: { read: ['admin', 'prodaja', 'racunovodja', 'monter'], write: ['admin', 'prodaja', 'monter'] },
     crew_rates: { read: ['admin', 'prodaja', 'racunovodja'], write: ['admin', 'prodaja'] },
@@ -157,6 +163,9 @@ const js = `/* Vgrajeno demo zaledje — posnema REST API aplikacije Roksal.
   materials: { create: ['admin', 'prodaja'], update: ['admin', 'prodaja'], delete: ['admin', 'prodaja'] },
   // računovodstvo račune izda in popravi, briše pa jih le administrator (revizijska sled)
   invoices: { delete: ['admin'] },
+  // monter vračilo vpiše, knjiži pa pisarna; prijavo vpiše, rešuje pa pisarna
+  material_returns: { update: ['admin', 'prodaja'], delete: ['admin', 'prodaja'] },
+  warranty_claims: { update: ['admin', 'prodaja'], delete: ['admin', 'prodaja'] },
 };
   const can = (res, act) => {
     if (USER.role === 'admin') return true;
@@ -449,6 +458,25 @@ const js = `/* Vgrajeno demo zaledje — posnema REST API aplikacije Roksal.
       const row = { id: nextId++, created_at: now(), rev: 'A' };
       cfg.fields.forEach((f) => { row[f] = normalize(f, b[f]); });
       if (parts[0] === 'quotes') row.group_no = row.number;
+      // v3.8: številka garancijske prijave in začetno stanje (kot na strežniku)
+      if (parts[0] === 'warranty_claims') {
+        const year = new Date().getFullYear();
+        if (!row.number) {
+          const nums = DB.warranty_claims.map((w) => Number(String(w.number || '').split('-').pop())).filter((n) => Number.isFinite(n));
+          row.number = 'GP-' + year + '-' + String((nums.length ? Math.max(...nums) : 0) + 1).padStart(3, '0');
+        }
+        row.status = 'nova';
+        row.date = row.date || new Date().toISOString().slice(0, 10);
+        row.created_by = USER.name || '';
+        row.resolved_at = '';
+        row.resolved_by = '';
+      }
+      if (parts[0] === 'material_returns') {
+        row.status = 'za_knjizenje';
+        row.created_by = USER.name || '';
+        row.booked_at = '';
+        row.booked_by = '';
+      }
       list.unshift(row);
       log('doda ' + cfg.label + ' »' + (row.title || row.name || row.number) + '«');
       return [201, decorate(parts[0], [row])[0]];

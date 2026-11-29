@@ -70,6 +70,12 @@ ki jih narekujejo uradna navodila (5° rez, alu cev, 3 cm od roba); rezultat se 
 WPC deske, pogoji, kaj krije in česa ne, podpisa) in navodila za vzdrževanje (čiščenje, filci, praske,
 zima, QR na uradna navodila); natisneš iz pisarne ali s terena, podatki se potegnejo iz naročila (glej v3.7).
 
+**Vračilo materiala** — monter ob zaključku vpiše ostanek (material, količina), pisarna ga na strani
+Skladišče s klikom *Knjiži* doda nazaj v zalogo (glej v3.8).
+
+**Garancijske prijave** — prijava stranke z GL- številko lista, fotografijami, številko `GP-letnik-zaporedna`,
+statusom in rešitvijo; A4 zapisnik za stranko (glej v3.8).
+
 **Meritveni listi** — natisljivi A4 listi za **fasado, ograjo in teraso** za monterja brez telefona:
 mere, skica v mreži 5 mm, kontrolni seznam in podpis; izpolnjen list se vnese v zajem ali skico (glej v3.2).
 

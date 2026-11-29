@@ -19,6 +19,7 @@ const GAR = {
   date: '',
   signedBy: '',
   note: '',
+  photos: false,
 };
 
 const GAR_PRODUCTS = {
@@ -77,7 +78,21 @@ function garContext() {
   const client = project ? clients.find((c) => Number(c.id) === Number(project.client_id)) : null;
   const number = 'GL-' + String(GAR.date || new Date().toISOString().slice(0, 10)).replace(/-/g, '').slice(0, 4) +
     '-' + String(GAR.projectId || 0).padStart(3, '0');
-  return { project, client, number, productLabel: GAR_PRODUCTS[GAR.product] || GAR.product };
+  // v3.8: fotografije izvedbe iz evidence montaže (pred/po) — za 3. stran lista
+  const reports = (S.data.field_reports || [])
+    .filter((r) => Number(r.project_id) === Number(GAR.projectId) && r.finished_at)
+    .sort((a, b) => String(b.finished_at).localeCompare(String(a.finished_at)));
+  const report = reports[0] || null;
+  let photos = [];
+  if (report) {
+    // strežnik vrne fotografije že razčlenjene (tabela field_reports)
+    const grab = (raw) => {
+      if (Array.isArray(raw)) return raw;
+      try { return JSON.parse(raw || '[]'); } catch (e) { return []; }
+    };
+    photos = [...grab(report.photos_after), ...grab(report.photos_before)].slice(0, 6);
+  }
+  return { project, client, number, productLabel: GAR_PRODUCTS[GAR.product] || GAR.product, report, photos };
 }
 
 /* ── 1. stran: garancijski list ────────────────────────────────────────────── */
@@ -298,10 +313,67 @@ function garSheetB(ctx) {
     <rect width="${W}" height="${H}" fill="#fff"/>${e}</svg>`;
 }
 
+/* ── 3. stran (neobvezna): fotografije izvedbe ───────────────────────────── */
+function garSheetC(ctx) {
+  const W = 794, H = 1123;
+  let e = '';
+  e += fpRect(16, 16, W - 32, H - 32, 'none', FP_LINE, 0, 1.2);
+  e += fpText(34, 52, 'ROKSAL', 20, '700');
+  e += fpText(34, 68, 'WPC WOODCORE · KRANJ', 7.5, '600', 'start', FP_ACC, 'letter-spacing="1.2"');
+  e += fpText(W - 34, 46, 'FOTOGRAFIJE IZVEDBE', 15, '700', 'end');
+  e += fpText(W - 34, 64, `${ctx.number} · ${fmtDate(GAR.date)}`, 9, '600', 'end', FP_MUT);
+  e += fpLine(16, 82, W - 16, 82);
+
+  e += fpText(34, 108, 'Stanje objekta ob predaji — priloga h garancijskemu listu.', 10, '600');
+  e += fpText(34, 126, `Objekt: ${ctx.project?.address || '—'}${ctx.project?.title ? ' · ' + ctx.project.title : ''}`, 9, '400', 'start', FP_MUT);
+
+  const photos = (ctx.photos || []).slice(0, 6);
+  const parse = (raw) => {
+    if (Array.isArray(raw)) return raw;
+    try { return JSON.parse(raw || '[]'); } catch (e) { return []; }
+  };
+  const afterCount = Math.min(parse(ctx.report?.photos_after).length, photos.length);
+  const cols = photos.length <= 2 ? 1 : 2;
+  const gapX = 24, gapY = 26;
+  const cw = cols === 1 ? 726 : 355;
+  const ch = photos.length <= 2 ? 300 : 232;
+  photos.forEach((p, i) => {
+    const bx = 34 + (i % cols) * (cw + gapX);
+    const by = 156 + Math.floor(i / cols) * (ch + gapY);
+    e += `<image x="${bx}" y="${by}" width="${cw}" height="${ch}" preserveAspectRatio="xMidYMid slice" href="${p}"/>`;
+    e += fpRect(bx, by, cw, ch, 'none', FP_LINE, 4);
+    e += fpText(bx, by + ch + 14, `${i + 1}. ${i < afterCount ? 'po montaži' : 'pred montažo'}`, 8, '400', 'start', FP_MUT);
+  });
+  if (!photos.length) {
+    e += fpRect(34, 156, 726, 300, '#fcfbf9', FP_LINE, 4);
+    e += fpText(W / 2, 306, 'Fotografije izvedbe niso shranjene v evidenci montaže.', 10, '400', 'middle', '#a8a29a');
+  }
+
+  // opomba + podpis pod fotografijami
+  const bottom = 156 + Math.ceil(photos.length / cols) * (ch + gapY) + 6;
+  const y = Math.min(Math.max(bottom, 360), 900);
+  e += fpRect(30, y, 734, 96);
+  e += fpText(42, y + 22, 'STANJE OBJEKTA OB PREDAJA', 8.5, '700', 'start', FP_MUT);
+  e += fpText(42, y + 42, 'Fotografije so posnete ob predaji objekta in so priloga garancijskega lista.', 9);
+  e += fpText(42, y + 60, 'Stranka je bila seznanjena s stanjem objekta in z navodili za vzdrževanje.', 9, '400', 'start', FP_MUT);
+  e += fpLine(42, y + 168, 330, y + 168, FP_MUT, 0.9);
+  e += fpText(42, y + 182, 'Kupec / naročnik', 8, '600', 'start', FP_MUT);
+  e += fpLine(430, y + 168, 742, y + 168, FP_MUT, 0.9);
+  e += fpText(430, y + 182, 'Roksal d.o.o. · monter', 8, '600', 'start', FP_MUT);
+
+  e += fpLine(16, 1044, W - 16, 1044);
+  e += fpText(34, 1062, `Roksal d.o.o. · ${ctx.client?.name ? 'kupec: ' + ctx.client.name + ' · ' : ''}${ctx.project?.address || ''}`, 7, '400', 'start', FP_MUT);
+  e += fpText(W - 34, 1062, 'fotografije izvedbe · priloga', 7, '400', 'end', FP_MUT);
+  return `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Fotografije izvedbe">
+    <rect width="${W}" height="${H}" fill="#fff"/>${e}</svg>`;
+}
+
 function garPrint() {
   const ctx = garContext();
+  const withPhotos = !!GAR.photos && (ctx.photos || []).length > 0;
   const a = garSheetA(ctx);
   const b = garSheetB(ctx);
+  const c = withPhotos ? garSheetC(ctx) : '';
   const w = window.open('', '_blank');
   if (!w) return toast('Brskalnik je blokiral okno — dovoli pojavna okna.', 'err');
   const doc = w.document;
@@ -312,10 +384,12 @@ function garPrint() {
     'svg{width:100%;height:auto;display:block}svg+svg{page-break-before:always}';
   doc.head.appendChild(st);
   const holder = doc.createElement('div');
-  holder.innerHTML = a + b;
+  holder.innerHTML = a + b + c;
   doc.body.appendChild(holder);
   setTimeout(() => { try { w.focus(); w.print(); } catch (e) { /* uporabnik zaprl */ } }, 400);
-  toast('Garancijski list je pripravljen za tisk (2 strani A4).');
+  toast(withPhotos
+    ? 'Garancijski list je pripravljen za tisk (3 strani A4, s fotografijami).'
+    : 'Garancijski list je pripravljen za tisk (2 strani A4).');
 }
 
 /* Odpri garancijski list za konkretno naročilo (iz evidence montaže ali Montaže). */
@@ -337,6 +411,8 @@ async function renderGarancija() {
   const pParam = new URLSearchParams(qs).get('project');
   if (pParam) { GAR.projectId = pParam; garSave(); }
 
+  try { await loadResource('field_reports'); } catch (e) { /* monter brez evidence */ }
+
   const view = document.getElementById('view');
   view.innerHTML = `
     <div class="page-head">
@@ -346,7 +422,8 @@ async function renderGarancija() {
            pogoji, kaj krije in česa ne) in navodila za vzdrževanje. Natisneš ga iz pisarne ali s terena.</p>
       </div>
       <div class="page-actions">
-        <button class="btn btn-primary" id="gar-print">${icon('printer', 15)} Natisni A4 (2 strani)</button>
+        <button class="btn btn-ghost" id="gar-claim">${icon('alert', 15)} Prijavi napako</button>
+        <button class="btn btn-primary" id="gar-print">${icon('printer', 15)} Natisni A4</button>
       </div>
     </div>
 
@@ -382,6 +459,11 @@ async function renderGarancija() {
           </div>
           <div class="field"><label for="gar-note">Opomba na listu (neobvezno)</label>
             <input class="input" id="gar-note" value="${esc(GAR.note)}" placeholder="npr. terasa nad garažo, odtenek po naročilu" /></div>
+          <label class="gar-check">
+            <input type="checkbox" id="gar-photos" ${GAR.photos ? 'checked' : ''} />
+            <span>Priloži fotografije izvedbe (3. stran)</span>
+          </label>
+          <p class="hint" id="gar-photos-hint"></p>
           <p class="hint">List se ne shranjuje v bazo — natisneš ga in izročiš. Če ga želiš poslati po e-pošti,
              shrani tisk kot PDF.</p>
         </div>
@@ -390,6 +472,7 @@ async function renderGarancija() {
       <div class="gar-preview">
         <div class="gar-page" id="gar-page-a"></div>
         <div class="gar-page" id="gar-page-b"></div>
+        <div class="gar-page" id="gar-page-c" style="display:none"></div>
       </div>
     </div>`;
 
@@ -397,6 +480,25 @@ async function renderGarancija() {
     const ctx = garContext();
     document.getElementById('gar-page-a').innerHTML = garSheetA(ctx);
     document.getElementById('gar-page-b').innerHTML = garSheetB(ctx);
+    const cBox = document.getElementById('gar-page-c');
+    const hasPhotos = (ctx.photos || []).length > 0;
+    if (GAR.photos && hasPhotos) {
+      cBox.style.display = '';
+      cBox.innerHTML = garSheetC(ctx);
+    } else {
+      cBox.style.display = 'none';
+      cBox.innerHTML = '';
+    }
+    const hint = document.getElementById('gar-photos-hint');
+    if (hint) {
+      hint.textContent = hasPhotos
+        ? `${ctx.photos.length} fotografij iz evidence montaže (${ctx.report?.number || 'poročilo'}) — priložijo se kot 3. stran.`
+        : 'Za to naročilo v evidenci montaže še ni fotografij pred/po.';
+      const cb = document.getElementById('gar-photos');
+      if (cb) { cb.disabled = !hasPhotos; if (!hasPhotos && cb.checked) { cb.checked = false; GAR.photos = false; } }
+    }
+    const btn = document.getElementById('gar-print');
+    if (btn) btn.innerHTML = `${icon('printer', 15)} Natisni A4 (${(GAR.photos && hasPhotos) ? 3 : 2} strani)`;
   };
   const bindText = (id, key, ev = 'input') => {
     const el = document.getElementById(id);
@@ -411,6 +513,13 @@ async function renderGarancija() {
   bindText('gar-date', 'date', 'change');
   bindText('gar-signed', 'signedBy');
   bindText('gar-note', 'note');
+  const ph = document.getElementById('gar-photos');
+  if (ph) ph.addEventListener('change', () => { GAR.photos = ph.checked; garSave(); upd(); });
   document.getElementById('gar-print').onclick = garPrint;
+  document.getElementById('gar-claim').onclick = () => {
+    const ctx = garContext();
+    if (typeof openClaimForProject === 'function') openClaimForProject(GAR.projectId, ctx.number);
+    else toast('Stran za prijave ni naložena.', 'err');
+  };
   upd();
 }

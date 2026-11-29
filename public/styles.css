@@ -1292,3 +1292,40 @@ body.touch-big .day-outbox { font-size: 15px; padding: 14px 16px; }
 .gar-preview { display: grid; gap: 14px; }
 .gar-page { background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(28, 25, 23, .07); overflow: hidden; }
 .gar-page svg { display: block; width: 100%; height: auto; }
+
+/* ─── Vračilo materiala in garancijske prijave (v3.8) ─────────────────────── */
+.vr-card { margin-bottom: 16px; }
+.vr-card .vr-empty { display: flex; gap: 10px; align-items: center; color: var(--muted, #57534e); font-size: 14px; }
+.vr-list { display: grid; gap: 6px; }
+.vr-row { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center; font-size: 13.5px; }
+.vr-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vr-qty { font-variant-numeric: tabular-nums; color: var(--muted, #57534e); }
+.vr-form-row { display: grid; grid-template-columns: 1.6fr 1fr 80px 90px auto; gap: 8px; align-items: center; margin-bottom: 8px; }
+.vr-form-row .vr-name { min-width: 90px; }
+@media (max-width: 720px) {
+  .vr-form-row { grid-template-columns: 1fr 1fr; }
+  .vr-form-row .vr-name { grid-column: 1 / -1; }
+}
+.gar-check { display: flex; gap: 8px; align-items: center; font-size: 13.5px; margin-top: 10px; }
+.gar-check input { width: 16px; height: 16px; }
+.cl-desc { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-photos { display: flex; gap: 8px; flex-wrap: wrap; }
+.cl-thumb { position: relative; width: 104px; height: 78px; border-radius: 8px; overflow: hidden; border: 1px solid var(--line); }
+.cl-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cl-x { position: absolute; top: 2px; right: 2px; width: 20px; height: 20px; border: 0; border-radius: 50%;
+  background: rgba(28, 25, 23, .72); color: #fff; font-size: 11px; line-height: 1; cursor: pointer; }
+.claim-view .claim-meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px;
+  padding: 14px; background: #fcfbf9; border: 1px solid var(--line); border-radius: 10px; }
+.claim-view .claim-meta .lbl { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .04em;
+  color: var(--muted, #57534e); margin-bottom: 4px; }
+.claim-view .claim-block { margin-top: 16px; }
+.claim-view .claim-block h4 { margin: 0 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em;
+  color: var(--muted, #57534e); }
+.claim-view .claim-block p { margin: 0; font-size: 14px; line-height: 1.5; }
+.claim-photos { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin-top: 16px; }
+.claim-photos img { width: 100%; height: 150px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
+.cl-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.vr-card .tbl td.actions { white-space: nowrap; }
+.vr-card .row-actions { display: inline-flex; gap: 6px; align-items: center; opacity: 1; }
+.vr-card .row-actions .btn { width: auto; padding: 4px 9px; gap: 4px; display: inline-flex; align-items: center;
+  border: 1px solid var(--line); border-radius: 8px; font-size: 12.5px; }

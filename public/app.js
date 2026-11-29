@@ -12,12 +12,12 @@ const store = {
 };
 
 // ── stanje ───────────────────────────────────────────────────────────────────
-const APP_VERSION = 'v3.7';
+const APP_VERSION = 'v3.8';
 
 const S = {
   token: store.get('roksal_token') || null,
   user: null,
-  data: { clients: null, projects: null, quotes: null, materials: null, schedule: null, invoices: null, measurements: null, drawings: null },
+  data: { clients: null, projects: null, quotes: null, materials: null, schedule: null, invoices: null, measurements: null, drawings: null, material_returns: null, warranty_claims: null },
   dashboard: null,
   ui: {},
   shellReady: false,
@@ -651,6 +651,8 @@ const POLICY = {
   quotes: { read: ['admin', 'prodaja', 'racunovodja'], write: ['admin', 'prodaja'] },
   schedule: { read: ['admin', 'prodaja', 'racunovodja', 'monter'], write: ['admin', 'prodaja'] },
   materials: { read: ['admin', 'prodaja', 'racunovodja', 'monter'], write: ['admin', 'prodaja', 'monter'] },
+  material_returns: { read: ['admin', 'prodaja', 'racunovodja', 'monter'], write: ['admin', 'prodaja', 'monter'] },
+  warranty_claims: { read: ['admin', 'prodaja', 'racunovodja', 'monter'], write: ['admin', 'prodaja', 'monter'] },
   invoices: { read: ['admin', 'prodaja', 'racunovodja'], write: ['admin', 'racunovodja'] },
   measurements: { read: ['admin', 'prodaja', 'monter'], write: ['admin', 'prodaja', 'monter'] },
   sketches: { read: ['admin', 'prodaja', 'monter'], write: ['admin', 'prodaja', 'monter'] },
@@ -669,6 +671,9 @@ const POLICY = {
 const NARROW = {
   materials: { create: ['admin', 'prodaja'], update: ['admin', 'prodaja'], delete: ['admin', 'prodaja'] },
   invoices: { delete: ['admin'] },
+  // monter vračilo vpiše, knjiži pa pisarna; prijavo vpiše, rešuje pa pisarna
+  material_returns: { update: ['admin', 'prodaja'], delete: ['admin', 'prodaja'] },
+  warranty_claims: { update: ['admin', 'prodaja'], delete: ['admin', 'prodaja'] },
 };
 
 function can(resource, action = 'read') {
@@ -691,6 +696,7 @@ const NAV = [
   { key: 'forms', label: 'Meritveni listi', icon: 'clipboard' },
   { key: 'montaza', label: 'Montaža', icon: 'wrench' },
   { key: 'garancija', label: 'Garancijski list', icon: 'file' },
+  { key: 'garancije', label: 'Garancijske prijave', icon: 'alert' },
   { key: 'projects', label: 'Naročila', icon: 'folder' },
   { key: 'clients', label: 'Kupci', icon: 'users' },
   { key: 'quotes', label: 'Ponudbe', icon: 'file' },
@@ -704,7 +710,7 @@ const NAV = [
   { key: 'invoices', label: 'Računi', icon: 'receipt' },
 ];
 const NAV_ROLE = {
-  monter: ['dan', 'capture', 'sketch', 'forms', 'montaza', 'garancija', 'schedule', 'planer', 'materials', 'dashboard'],
+  monter: ['dan', 'capture', 'sketch', 'forms', 'montaza', 'garancija', 'garancije', 'schedule', 'planer', 'materials', 'dashboard'],
   racunovodja: ['dashboard', 'projects', 'clients', 'quotes', 'schedule', 'planer', 'margins', 'materials', 'orders', 'invoices'],
 };
 function navForRole() {
@@ -1271,6 +1277,7 @@ const ROUTE_VIEWS = {
   forms: () => (typeof renderForms === 'function' ? renderForms() : missingModule('forms.js')),
   montaza: () => (typeof renderMontaza === 'function' ? renderMontaza() : missingModule('montaza.js')),
   garancija: () => (typeof renderGarancija === 'function' ? renderGarancija() : missingModule('garancija.js')),
+  garancije: () => (typeof renderGarancije === 'function' ? renderGarancije() : missingModule('garancije.js')),
   projects: () => renderListPage(PROJECT_CFG),
   clients: () => renderClients(),
   quotes: () => renderListPage(QUOTE_CFG),
@@ -1291,6 +1298,7 @@ const CRUMBS = {
   sketch: 'Skica s terena — ročno risanje z orodji, ki vstavljajo',
   montaza: 'Montaža — pogoji, razmiki in izračun za objekt',
   garancija: 'Garancijski list in navodila za vzdrževanje — za stranko',
+  garancije: 'Garancijske prijave strank — GL- številka, fotografije, rešitev',
 };
 
 function currentRoute() {
@@ -2082,6 +2090,11 @@ async function renderListPage(cfg) {
       </div>
       <div class="table-wrap" id="list-body"></div>
     </div>`;
+
+  // v3.8: vračila materiala s terena (kartica nad tabelo skladišča)
+  if (cfg.endpoint === 'materials' && typeof renderVracilaCard === 'function') {
+    renderVracilaCard().catch(() => {});
+  }
 
   const body = document.getElementById('list-body');
   const countEl = document.getElementById('list-count');

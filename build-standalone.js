@@ -26,6 +26,8 @@ const sketchjs = read('sketch.js');
 const formsjs = read('forms.js');
 const montazajs = read('montaza.js');
 const garancijajs = read('garancija.js');
+const vracilajs = read('vracila.js');
+const garancijejs = read('garancije.js');
 const dayjs = read('day.js');
 const offlineq = read('offline-queue.js');
 
@@ -74,6 +76,8 @@ ${sketchjs}
 ${formsjs}
 ${montazajs}
 ${garancijajs}
+${vracilajs}
+${garancijejs}
 ${offlineq}
 ${dayjs}
   </script>

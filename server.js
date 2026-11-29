@@ -366,6 +366,54 @@ const RESOURCES = {
     required: ['number'],
     label: 'račun',
   },
+  // v3.8: ostanek materiala s terena — monter pove, kaj pripelje nazaj,
+  // pisarna to knjiži v zalogo (en zapis = ena vrstica vračila)
+  material_returns: {
+    table: 'material_returns',
+    fields: ['report_id', 'project_id', 'material_id', 'name', 'qty', 'unit', 'status', 'note',
+      'created_by', 'created_at', 'booked_at', 'booked_by'],
+    required: ['name'],
+    label: 'vračilo materiala',
+    join: `SELECT r.*, p.title AS project_title, p.address AS project_address, m.sku AS material_sku
+      FROM material_returns r LEFT JOIN projects p ON p.id=r.project_id
+      LEFT JOIN materials m ON m.id=r.material_id`,
+    beforeCreate: (req, body) => ({
+      status: 'za_knjizenje',
+      created_by: req.user.name || '',
+      created_at: new Date().toISOString().slice(0, 19).replace('T', ' '),
+      booked_at: '',
+      booked_by: '',
+    }),
+  },
+  // v3.8: garancijske prijave — številka GP-letnik-zaporedna, vezana na GL- številko lista
+  warranty_claims: {
+    table: 'warranty_claims',
+    fields: ['project_id', 'client_id', 'number', 'gl_number', 'date', 'kind', 'description',
+      'photos', 'status', 'resolution', 'resolved_at', 'resolved_by', 'created_by', 'created_at'],
+    required: ['description'],
+    label: 'garancijsko prijavo',
+    join: `SELECT w.*, p.title AS project_title, p.address AS project_address, c.name AS client_name
+      FROM warranty_claims w LEFT JOIN projects p ON p.id=w.project_id
+      LEFT JOIN clients c ON c.id=w.client_id`,
+    beforeCreate: async (req, body) => {
+      const year = new Date().getFullYear();
+      let number = String(body.number || '').trim();
+      if (!number) {
+        const rows = await dbq.all("SELECT number FROM warranty_claims WHERE number LIKE ?", `GP-${year}-%`);
+        const nums = rows.map((r) => Number(String(r.number).split('-').pop())).filter((n) => Number.isFinite(n));
+        number = `GP-${year}-${String((nums.length ? Math.max(...nums) : 0) + 1).padStart(3, '0')}`;
+      }
+      return {
+        number,
+        status: 'nova',
+        date: body.date || new Date().toISOString().slice(0, 10),
+        created_by: req.user.name || '',
+        created_at: new Date().toISOString().slice(0, 19).replace('T', ' '),
+        resolved_at: '',
+        resolved_by: '',
+      };
+    },
+  },
 };
 
 
@@ -390,6 +438,8 @@ const POLICY = {
   suppliers:      { read: ['admin', 'prodaja', 'racunovodja'], write: ['admin', 'prodaja'] },
   purchase_orders:{ read: ['admin', 'prodaja', 'racunovodja'], write: ['admin', 'prodaja'] },
   activity:       { read: ['admin', 'prodaja', 'racunovodja', 'monter'], write: [] },
+  material_returns: { read: ['admin', 'prodaja', 'racunovodja', 'monter'], write: ['admin', 'prodaja', 'monter'] },
+  warranty_claims:  { read: ['admin', 'prodaja', 'racunovodja', 'monter'], write: ['admin', 'prodaja', 'monter'] },
 };
 
 // monter sme zalogo popraviti, ne pa ustvarjati ali brisati materialov
@@ -400,6 +450,10 @@ const NARROW = {
   invoices: { delete: ['admin'] },
   // monter s terena sporočilo odda; prevzem/reševanje je stvar pisarne
   field_messages: { update: ['admin', 'prodaja'], delete: ['admin', 'prodaja'] },
+  // monter vračilo materiala odda; knjiženje v zalogo in popravki so pisarniški
+  material_returns: { update: ['admin', 'prodaja'], delete: ['admin', 'prodaja'] },
+  // monter prijavo odda in jo vidi; reševanje/status je stvar pisarne
+  warranty_claims: { update: ['admin', 'prodaja'], delete: ['admin', 'prodaja'] },
 };
 
 function can(role, resource, action) {
@@ -446,6 +500,12 @@ async function scopeRows(resource, rows, req) {
     if (resource === 'field_messages') {
       return rows.filter((r) => String(r.user_name || '').toLowerCase() === String(user.name || '').toLowerCase());
     }
+    // v3.8: monter vidi vračila in garancijske prijave za svoje objekte
+    if (resource === 'material_returns' || resource === 'warranty_claims') {
+      const mineRows = await dbq.all("SELECT DISTINCT project_id FROM schedule WHERE LOWER(crew) LIKE ?", `%${String(user.name).toLowerCase()}%`);
+      const ids = new Set(mineRows.map((r) => Number(r.project_id)));
+      return rows.filter((r) => ids.has(Number(r.project_id)) || String(r.created_by || '').toLowerCase() === String(user.name || '').toLowerCase());
+    }
     if (resource === 'materials') {
       return rows.map((r) => { const o = { ...r }; delete o.price; delete o.cost; return o; });
     }
@@ -491,7 +551,7 @@ for (const [key, cfg] of Object.entries(RESOURCES)) {
 
   app.post(base, auth, guard(key, 'create'), async (req, res) => {
     const body = { ...(req.body || {}) };
-    if (typeof cfg.beforeCreate === 'function') Object.assign(body, cfg.beforeCreate(req, body));
+    if (typeof cfg.beforeCreate === 'function') Object.assign(body, await cfg.beforeCreate(req, body));
     for (const f of cfg.required) {
       if (!body[f] || String(body[f]).trim() === '') {
         const labels = { title: 'Naziv', name: 'Ime', number: 'Številka', date: 'Datum' };

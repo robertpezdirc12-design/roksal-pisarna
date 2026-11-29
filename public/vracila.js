@@ -223,19 +223,8 @@ async function bookReturn(id, done) {
   const btn = document.querySelector(`[data-book="${id}"]`);
   if (btn) btn.disabled = true;
   try {
-    if (r.material_id) {
-      const mat = (S.data.materials || []).find((x) => Number(x.id) === Number(r.material_id));
-      if (mat) {
-        const stock = Number(mat.stock || 0) + Number(r.qty || 0);
-        await api(`/materials/${mat.id}`, { method: 'PUT', body: { ...mat, stock: Math.round(stock * 100) / 100 } });
-        S.data.materials = null;
-      }
-    }
-    const stamp = new Date().toISOString().slice(0, 19).replace('T', ' ');
-    await api(`/material_returns/${r.id}`, {
-      method: 'PUT',
-      body: { ...r, status: 'knjizeno', booked_at: stamp, booked_by: (S.user || {}).name || '' },
-    });
+    await api(`/material_returns/${r.id}/book`, { method: 'POST', body: {} });
+    S.data.materials = null;
     S.data.material_returns = null;
     list = [];
     toast(r.material_id ? `Knjiženo v zalogo: ${r.name} +${num(r.qty)} ${r.unit || ''}.`
@@ -308,13 +297,9 @@ async function renderReorderCard() {
         return m && qty > 0 ? { material_id: m.id, name: m.name, sku: m.sku || '', unit: m.unit || 'kos', qty, price: Number(m.price || 0) } : null;
       }).filter(Boolean);
       if (!items.length) throw new Error('Vpiši vsaj eno količino.');
-      const po = await api('/purchase_orders', {
-        method: 'POST',
-        body: { status: 'osnutek', note: 'Predlog iz skladišča — zaloga pod minimumom', items },
-      });
-      S.data.purchase_orders = null;
-      toast(`Osnutek naročilnice ${po.number || ''} je pripravljen.`);
-      location.hash = '#/orders';
+      if (typeof window.startPurchaseBatch !== 'function') throw new Error('Priprava naročilnice ni na voljo. Osvežite aplikacijo.');
+      window.startPurchaseBatch([{ status: 'osnutek', note: 'Predlog iz skladišča — zaloga pod minimumom', items }]);
+      btn.disabled = false;
     } catch (e) {
       toast(e.message, 'err');
       btn.disabled = false;

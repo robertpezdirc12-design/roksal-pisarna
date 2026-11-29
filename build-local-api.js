@@ -5,7 +5,21 @@ const path = require('path');
 const Database = require('better-sqlite3');
 
 const root = __dirname;
-const dbPath = path.join(root, 'data', 'roksal.db');
+// Demo mora vedno nastati iz nove izolirane baze. Lokalna roksal.db lahko
+// vsebuje prave stranke, podpise in javne žetone in je ne smemo objaviti.
+const os = require('os');
+const { spawnSync } = require('child_process');
+const demoDir = fs.mkdtempSync(path.join(os.tmpdir(), 'roksal-demo-'));
+const env = { ...process.env, DATA_DIR: demoDir };
+delete env.DATABASE_URL;
+try {
+  const init = spawnSync(process.execPath, ['-e', "require('./db').close()"], { cwd: root, env, encoding: 'utf8' });
+  if (init.status !== 0) throw new Error('Ustvarjanje izolirane demo baze ni uspelo: ' + (init.stderr || init.error || 'neznana napaka'));
+} catch (err) {
+  fs.rmSync(demoDir, { recursive: true, force: true });
+  throw err;
+}
+const dbPath = path.join(demoDir, 'roksal.db');
 let seed = { clients: [], projects: [], quotes: [], schedule: [], materials: [], invoices: [], measurements: [], field_reports: [], field_messages: [], drawings: [], sketches: [], notifications: [], time_entries: [], crew_rates: [], project_costs: [], suppliers: [], purchase_orders: [], purchase_order_items: [], activity: [], material_returns: [], warranty_claims: [] };
 
 if (fs.existsSync(dbPath)) {
@@ -36,6 +50,7 @@ if (fs.existsSync(dbPath)) {
   };
   db.close();
 }
+fs.rmSync(demoDir, { recursive: true, force: true });
 
 const js = `/* Vgrajeno demo zaledje — posnema REST API aplikacije Roksal.
    Uporabi se samodejno, kadar strežnik ni dosegljiv.                        */
@@ -43,11 +58,14 @@ const js = `/* Vgrajeno demo zaledje — posnema REST API aplikacije Roksal.
   const SEED = ${JSON.stringify(seed)};
   const clone = (o) => JSON.parse(JSON.stringify(o));
   const DB = clone(SEED);
+  const receiptRequests = new Map();
+  const creationRequests = new Map();
+  const stockRequests = new Map();
   let nextId = 1 + Math.max(0, ...[].concat(...Object.values(DB).map((arr) => arr.map((r) => r.id || 0))));
   const now = () => new Date().toISOString().slice(0, 19).replace('T', ' ');
   const quoteTotal = (items) => (Array.isArray(items) ? items : []).reduce((s, i) => s + (Number(i.qty) || 0) * (Number(i.price) || 0), 0);
   const USER = { id: 1, name: 'Rok Sal', email: 'rok@roksal.si', role: 'admin', color: '#b45309' };
-  const NUM_FIELDS = ['budget', 'amount', 'stock', 'price', 'min_stock', 'scale', 'height_cm', 'post_spacing', 'length_cm', 'post_size', 'board_w', 'board_gap', 'rev'];
+  const NUM_FIELDS = ['budget', 'amount', 'stock', 'price', 'min_stock', 'scale', 'height_cm', 'post_spacing', 'length_cm', 'post_size', 'board_w', 'board_gap', 'rev', 'accuracy_pct'];
   const log = (text) => DB.activity.unshift({ id: nextId++, user_name: USER.name, text, created_at: now() });
 
   const CFG = {
@@ -250,6 +268,9 @@ const js = `/* Vgrajeno demo zaledje — posnema REST API aplikacije Roksal.
   const NARROW = {
   // monter zalogo popravi, strukture materiala ne ureja
   materials: { create: ['admin', 'prodaja'], update: ['admin', 'prodaja'], delete: ['admin', 'prodaja'] },
+  time_entries: { create: ['admin', 'prodaja'], update: ['admin', 'prodaja'], delete: ['admin', 'prodaja'] },
+  field_reports: { delete: ['admin', 'prodaja'] },
+  field_messages: { update: ['admin', 'prodaja'], delete: ['admin', 'prodaja'] },
   // računovodstvo račune izda in popravi, briše pa jih le administrator (revizijska sled)
   invoices: { delete: ['admin'] },
   // monter vračilo vpiše, knjiži pa pisarna; prijavo vpiše, rešuje pa pisarna
@@ -269,7 +290,11 @@ const js = `/* Vgrajeno demo zaledje — posnema REST API aplikacije Roksal.
     if (USER.role !== 'monter') return rows;
     if (res === 'schedule') return rows.filter((r) => String(r.crew || '').toLowerCase().indexOf(String(USER.name).toLowerCase()) >= 0);
     if (res === 'materials') return rows.map((r) => { const o = { ...r }; delete o.price; delete o.cost; return o; });
-    if (res === 'time_entries') return rows.filter((r) => String(r.crew || '').toLowerCase().indexOf(String(USER.name).toLowerCase()) >= 0);
+    if (res === 'time_entries' || res === 'field_reports') return rows.filter((r) => String(r.crew || '').toLowerCase().indexOf(String(USER.name).toLowerCase()) >= 0);
+    if (res === 'material_returns' || res === 'warranty_claims') {
+      const ids = DB.schedule.filter(r => String(r.crew || '').toLowerCase().includes(String(USER.name).toLowerCase())).map(r => Number(r.project_id));
+      return rows.filter(r => ids.includes(Number(r.project_id)) || String(r.created_by || '').toLowerCase() === String(USER.name).toLowerCase());
+    }
     if (res === 'field_messages') {
       const me = String(USER.name).toLowerCase();
       return rows.filter((r) => String(r.user_name || '').toLowerCase() === me);
@@ -290,6 +315,33 @@ const js = `/* Vgrajeno demo zaledje — posnema REST API aplikacije Roksal.
       return rows.filter((r) => cIds.indexOf(Number(r.id)) >= 0);
     }
     return rows;
+  }
+
+  function validateFieldWrite(res, b, existing) {
+    if (USER.role !== 'monter' || ['field_messages','field_reports','material_returns','warranty_claims','measurements','sketches'].indexOf(res) < 0) return '';
+    const own = String(USER.name || '').trim().toLowerCase();
+    const contains = (v) => !!own && String(v || '').toLowerCase().includes(own);
+    const ref = (k) => { const v = b[k] !== undefined ? b[k] : existing && existing[k]; if (v === '' || v == null) return null; const n = Number(v); return Number.isSafeInteger(n) && n > 0 ? n : NaN; };
+    let pid = ref('project_id');
+    const sid = ['field_messages','field_reports'].includes(res) ? ref('schedule_id') : null;
+    const rid = res === 'material_returns' ? ref('report_id') : null;
+    const cid = res === 'warranty_claims' ? ref('client_id') : null;
+    if ([pid,sid,rid,cid].some(Number.isNaN)) return 'Povezava do zapisa ni veljavna.';
+    let schedule = null;
+    if (sid) { schedule = DB.schedule.find(x => x.id === sid); if (!schedule || !contains(schedule.crew)) return 'Do izbranega termina nimate dostopa.'; const p = schedule.project_id ? Number(schedule.project_id) : null; if (pid && pid !== p) return 'Termin in projekt se ne ujemata.'; pid = p; b.project_id = pid; }
+    if (rid) { const report = DB.field_reports.find(x => x.id === rid); if (!report || !contains(report.crew)) return 'Do izbranega poročila nimate dostopa.'; const p = report.project_id ? Number(report.project_id) : null; if (pid && pid !== p) return 'Poročilo in projekt se ne ujemata.'; pid = p; b.project_id = pid; }
+    let project = null;
+    if (pid) { project = DB.projects.find(x => x.id === pid); if (!project || !DB.schedule.some(x => Number(x.project_id) === pid && contains(x.crew))) return 'Do izbranega projekta nimate dostopa.'; }
+    if (res === 'warranty_claims' && cid) {
+      if (project && Number(project.client_id) !== cid) return 'Kupec in projekt se ne ujemata.';
+      if (!project && !DB.projects.some(p => Number(p.client_id) === cid && DB.schedule.some(x => Number(x.project_id) === p.id && contains(x.crew)))) return 'Do izbranega kupca nimate dostopa.';
+    }
+    if (res === 'field_reports') { if (b.invoice_id !== undefined && String(b.invoice_id || '') !== String((existing && existing.invoice_id) || '')) return 'Povezavo z računom ureja pisarna.'; b.crew = schedule ? schedule.crew : existing ? existing.crew : USER.name; }
+    if (res === 'measurements' || res === 'sketches') {
+      for (const f of ['drawing_id','quote_id']) if (b[f] !== undefined && String(b[f] || '') !== String((existing && existing[f]) || '')) return 'Povezave s ponudbo in načrtom ureja pisarna.';
+      b.created_by = existing ? existing.created_by : USER.name;
+    }
+    return '';
   }
 
   function handle(method, url, body) {
@@ -325,12 +377,12 @@ const js = `/* Vgrajeno demo zaledje — posnema REST API aplikacije Roksal.
             .map((r) => { const p = DB.projects.find((x) => x.id === Number(r.project_id)) || {}; const c = DB.clients.find((x) => x.id === Number(p.client_id)) || {};
               return { ...r, project_title: p.title || null, project_address: p.address || '', client_name: c.name || null, client_phone: c.phone || '' }; }),
           lowStock: DB.materials.filter((m) => Number(m.stock) <= Number(m.min_stock)).slice(0, 5).map((m) => { const o = { ...m }; delete o.price; delete o.cost; return o; }),
-          activity: DB.activity.slice(0, 6), pipeline: [], recentProjects: [],
+          activity: [], pipeline: [], recentProjects: [],
         }];
       }
       return [200, dashboard()];
     }
-    if (parts[0] === 'digest' && !parts[1]) return [200, demoDigest()];
+    if (parts[0] === 'digest' && !parts[1]) return USER.role === 'monter' ? [403, { error: 'Za to vlogo ni dovoljenja.' }] : [200, demoDigest()];
     if (parts[0] === 'digest' && parts[1] === 'send') {
       if (!can('notifications', 'write')) return [403, { error: 'Za to vlogo ni dovoljenja.' }];
       const d = demoDigest();
@@ -346,13 +398,14 @@ const js = `/* Vgrajeno demo zaledje — posnema REST API aplikacije Roksal.
         notification: DB.notifications[0] }];
     }
     if (parts[0] === 'search') {
-      const q = (u.searchParams.get('q') || '').toLowerCase();
+      const q = (u.searchParams.get('q') || '').trim().toLowerCase();
+      if (!q) return [200, { projects: [], clients: [], quotes: [] }];
+      if (q.length > 200) return [400, { error: 'Iskalni niz je predolg.' }];
       const has = (v) => String(v || '').toLowerCase().includes(q);
-      return [200, {
-        projects: DB.projects.filter((p) => has(p.title) || has(p.address) || has(clientName(p.client_id))).slice(0, 6).map((p) => ({ ...p, client_name: clientName(p.client_id) })),
-        clients: DB.clients.filter((c) => has(c.name) || has(c.city)).slice(0, 6),
-        quotes: DB.quotes.filter((x) => has(x.number)).slice(0, 6).map((x) => ({ ...x, total: quoteTotal(x.items) })),
-      }];
+      const projects = can('projects', 'read') ? scopeList('projects', DB.projects).filter((p) => has(p.title) || has(p.address) || has(clientName(p.client_id))).sort((a, b) => b.id - a.id).slice(0, 6).map((p) => ({ id: p.id, title: p.title, status: p.status, address: p.address, client_name: clientName(p.client_id) })) : [];
+      const clients = can('clients', 'read') ? scopeList('clients', DB.clients).filter((c) => has(c.name) || has(c.city)).sort((a, b) => b.id - a.id).slice(0, 6).map((c) => ({ id: c.id, name: c.name, city: c.city, phone: c.phone })) : [];
+      const quotes = can('quotes', 'read') ? DB.quotes.filter((x) => has(x.number)).sort((a, b) => b.id - a.id).slice(0, 6).map((x) => ({ id: x.id, number: x.number, status: x.status, total: quoteTotal(x.items) })) : [];
+      return [200, { projects, clients, quotes }];
     }
     if (parts[0] === 'quotes' && parts[1] && parts[2] === 'send') {
       if (!can('quotes', 'write')) return [403, { error: 'Za to vlogo ni dovoljenja.' }];
@@ -517,63 +570,89 @@ const js = `/* Vgrajeno demo zaledje — posnema REST API aplikacije Roksal.
       };
       if (!parts[1]) {
         if (method === 'GET') return [200, DB.purchase_orders.slice().sort((a, b) => b.id - a.id).map(withItems)];
+        const key = b.request_key;
+        const signature = JSON.stringify({ ...b, request_key: undefined });
+        if (typeof key !== 'string' || !/^[A-Za-z0-9_-]{16,100}$/.test(key)) return [400, { error: 'Manjka ključ naročilnice.' }];
+        if (creationRequests.has(key)) {
+          const prior = creationRequests.get(key);
+          return prior.signature === signature ? [201, clone(prior.response)] : [409, { error: 'Ključ naročilnice je že uporabljen za druge podatke.' }];
+        }
         const items = Array.isArray(b.items) ? b.items : [];
-        if (!items.length) return [400, { error: 'Naročilnica brez postavk.' }];
+        if (!items.length || items.length > 500 || (b.status && b.status !== 'osnutek') || items.some((i) => !i || !String(i.name || '').trim() || !Number.isFinite(Number(i.qty)) || Number(i.qty) <= 0 || !Number.isFinite(Number(i.price || 0)) || Number(i.price || 0) < 0 || (i.material_id && !DB.materials.some((m) => m.id === Number(i.material_id))))) return [400, { error: 'Preverite postavke, količine in cene naročilnice.' }];
+        if (b.supplier_id && !DB.suppliers.some((x) => x.id === Number(b.supplier_id)) || b.project_id && !DB.projects.some((x) => x.id === Number(b.project_id)) || b.drawing_id && !DB.drawings.some((x) => x.id === Number(b.drawing_id))) return [400, { error: 'Povezanega podatka ni mogoče najti.' }];
+        if (b.number && DB.purchase_orders.some((p) => p.number === b.number)) return [409, { error: 'Številka naročilnice že obstaja.' }];
         const po = { id: nextId++, number: b.number || nextNo(), supplier_id: b.supplier_id || null,
           project_id: b.project_id || null, drawing_id: b.drawing_id || null, status: 'osnutek',
           expected_date: b.expected_date || '', ordered_at: '', received_at: '', note: b.note || '', created_at: now() };
         DB.purchase_orders.unshift(po);
         items.forEach((i) => DB.purchase_order_items.push({ id: nextId++, po_id: po.id, material_id: i.material_id || null,
           name: String(i.name || 'Postavka'), sku: String(i.sku || ''), unit: String(i.unit || 'kos'),
-          qty: Number(i.qty) || 0, price: Number(i.price) || 0, received_qty: 0, note: String(i.note || '') }));
+          qty: Number(i.qty), price: Number(i.price) || 0, received_qty: 0, note: String(i.note || '') }));
         log('pripravi naročilnico ' + po.number);
-        return [201, withItems(po)];
+        const response = clone(withItems(po)); creationRequests.set(key, { signature, response });
+        return [201, response];
       }
       const po = DB.purchase_orders.find((p) => p.id === Number(parts[1]));
       if (!po) return [404, { error: 'Naročilnica ni najdena.' }];
       if (method === 'GET') return [200, withItems(po)];
       if (method === 'DELETE') {
-        if (poItems(po.id).some((i) => Number(i.received_qty) > 0)) return [400, { error: 'Naročilnice z že prevzetim blagom ne brišemo — prekličite ostanek.' }];
+        if (po.status !== 'osnutek' || poItems(po.id).some((i) => Number(i.received_qty) > 0)) return [409, { error: 'Brišete lahko le osnutek brez prevzetega blaga.' }];
         DB.purchase_orders = DB.purchase_orders.filter((p) => p.id !== po.id);
         DB.purchase_order_items = DB.purchase_order_items.filter((i) => i.po_id !== po.id);
         log('izbriše naročilnico ' + po.number);
         return [200, { ok: true }];
       }
       if (method === 'PUT') {
+        if (po.status !== 'osnutek' || poItems(po.id).some((i) => Number(i.received_qty) > 0)) return [409, { error: 'Urejati je mogoče le osnutek brez prevzetega blaga.' }];
+        if (b.items !== undefined && (!Array.isArray(b.items) || !b.items.length || b.items.length > 500 || b.items.some((i) => !i || !Number.isFinite(Number(i.qty)) || Number(i.qty) <= 0 || !Number.isFinite(Number(i.price || 0)) || Number(i.price || 0) < 0 || Number(i.received_qty || 0) !== 0))) return [400, { error: 'Preverite postavke naročilnice.' }];
+        if (Array.isArray(b.items)) {
+          DB.purchase_order_items = DB.purchase_order_items.filter((i) => i.po_id !== po.id);
+          b.items.forEach((i) => DB.purchase_order_items.push({ id: nextId++, po_id: po.id, material_id: i.material_id || null, name: String(i.name || 'Postavka'), sku: String(i.sku || ''), unit: String(i.unit || 'kos'), qty: Number(i.qty), price: Number(i.price || 0), received_qty: 0, note: String(i.note || '') }));
+        }
         ['supplier_id', 'project_id', 'drawing_id', 'expected_date', 'note'].forEach((f) => { if (b[f] !== undefined) po[f] = b[f]; });
+        log('uredi osnutek naročilnice ' + po.number);
         return [200, withItems(po)];
       }
       if (parts[2] === 'issue') {
-        if (po.status !== 'osnutek') return [400, { error: 'Ta naročilnica je že poslana.' }];
+        if (po.status !== 'osnutek') return [409, { error: 'Označite lahko le osnutek naročilnice.' }];
         po.status = 'poslano'; po.ordered_at = now();
-        log('pošlje naročilnico ' + po.number + ' dobavitelju');
+        log('označi naročilnico ' + po.number + ' kot poslano');
         return [200, withItems(po)];
       }
       if (parts[2] === 'receive') {
-        if (['preklicano', 'zakljuceno'].indexOf(po.status) >= 0) return [400, { error: 'Naročilnica je zaprta.' }];
-        const lines = Array.isArray(b.lines) ? b.lines : [];
+        const key = b.request_key, lines = Array.isArray(b.lines) ? b.lines : [];
+        if (typeof key !== 'string' || !/^[A-Za-z0-9_-]{16,100}$/.test(key)) return [400, { error: 'Manjka ključ prevzema.' }];
+        const signature = JSON.stringify({ order: po.id, lines: lines.map((l) => ({ id: Number(l.id), qty: Number(l.qty) })).sort((a, b) => a.id - b.id) });
+        if (receiptRequests.has(key)) {
+          const prior = receiptRequests.get(key);
+          return prior.signature === signature ? [200, clone(prior.response)] : [409, { error: 'Ključ je že uporabljen za druge podatke.' }];
+        }
+        if (['preklicano', 'zakljuceno', 'prejeto'].indexOf(po.status) >= 0) return [409, { error: 'Naročilnica je zaprta.' }];
+        if (!lines.length || lines.length > 500) return [400, { error: 'Vnesite postavke za prevzem.' }];
+        const seen = new Set(), prepared = [];
+        for (const l of lines) {
+          const id = Number(l.id), q = Number(l.qty);
+          if (!Number.isSafeInteger(id) || id <= 0 || !Number.isFinite(q) || q < 0 || seen.has(id)) return [400, { error: 'Preverite postavke in količine prevzema.' }];
+          seen.add(id);
+          const it = DB.purchase_order_items.find((x) => x.id === id && x.po_id === po.id);
+          if (!it) return [400, { error: 'Postavka ne pripada tej naročilnici.' }];
+          if (q > Number(it.qty) - Number(it.received_qty) + 1e-9) return [409, { error: 'Količina presega preostanek.' }];
+          const mat = it.material_id && DB.materials.find((x) => x.id === Number(it.material_id));
+          if (it.material_id && !mat) return [409, { error: 'Materiala ni več v skladišču.' }];
+          prepared.push({ it, mat, q });
+        }
         let took = 0;
-        lines.forEach((l) => {
-          const it = DB.purchase_order_items.find((x) => x.id === Number(l.id) && x.po_id === po.id);
-          const q = Number(l.qty) || 0;
-          if (!it || q <= 0) return;
-          const take = Math.min(q, Math.max(0, Number(it.qty) - Number(it.received_qty)));
-          it.received_qty = Number(it.received_qty) + take;
-          if (it.material_id) {
-            const m = DB.materials.find((x) => x.id === Number(it.material_id));
-            if (m) m.stock = Number(m.stock) + take;
-          }
-          took += take;
-        });
+        for (const x of prepared) { x.it.received_qty = Number(x.it.received_qty) + x.q; if (x.mat) x.mat.stock = Number(x.mat.stock) + x.q; took += x.q; }
         if (!took) return [400, { error: 'Vnesite količino za vsaj eno postavko.' }];
-        const all = poItems(po.id);
-        po.status = all.every((i) => Number(i.received_qty) >= Number(i.qty)) ? 'prejeto' : 'delno_prejeto';
+        po.status = poItems(po.id).every((i) => Number(i.received_qty) >= Number(i.qty)) ? 'prejeto' : 'delno_prejeto';
         po.received_at = now();
-        log('prevzame ' + took + ' kosov na ' + po.number);
-        return [200, withItems(po)];
+        log('prevzame ' + took + ' na ' + po.number);
+        const response = clone(withItems(po));
+        receiptRequests.set(key, { signature, response });
+        return [200, response];
       }
-      if (parts[2] === 'close') { po.status = 'zakljuceno'; log('zaključi naročilnico ' + po.number); return [200, withItems(po)]; }
-      if (parts[2] === 'cancel') { po.status = 'preklicano'; log('prekliče ostanek naročilnice ' + po.number); return [200, withItems(po)]; }
+      if (parts[2] === 'close') { if (po.status !== 'prejeto' || !poItems(po.id).length || poItems(po.id).some((i) => Number(i.received_qty || 0) < Number(i.qty || 0))) return [409, { error: 'Zaključiti je mogoče le v celoti prejeto naročilnico.' }]; po.status = 'zakljuceno'; log('zaključi naročilnico ' + po.number); return [200, withItems(po)]; }
+      if (parts[2] === 'cancel') { if (['osnutek', 'poslano', 'delno_prejeto'].indexOf(po.status) < 0) return [409, { error: 'Preklicati je mogoče le odprto naročilnico.' }]; po.status = 'preklicano'; log('prekliče ostanek naročilnice ' + po.number); return [200, withItems(po)]; }
       return [400, { error: 'Neznana akcija naročilnice.' }];
     }
     if (parts[0] === 'schedule' && parts[1] && (parts[2] === 'start' || parts[2] === 'stop')) {
@@ -624,6 +703,7 @@ const js = `/* Vgrajeno demo zaledje — posnema REST API aplikacije Roksal.
       if (!src) return [404, { error: 'Ponudba ni najdena.' }];
       const group = src.group_no || src.number;
       const rows = DB.quotes.filter((x) => (x.group_no || x.number) === group);
+      if (rows.some((r) => r.accepted_at)) return [409, { error: 'Ponudba je že spletno potrjena. Za nov dogovor pripravite novo ponudbo.' }];
       const last = rows.map((r) => r.rev || 'A').sort().pop() || 'A';
       if (last >= 'F') return [400, { error: 'Največ šest različic (A–F).' }];
       const rev = String.fromCharCode(last.charCodeAt(0) + 1);
@@ -643,12 +723,36 @@ const js = `/* Vgrajeno demo zaledje — posnema REST API aplikacije Roksal.
       inv.status = 'placan'; log('označi račun ' + inv.number + ' kot plačan');
       return [200, inv];
     }
-    if (parts[0] === 'materials' && parts[1] && parts[2] === 'adjust') {
+    if (parts[0] === 'material_returns' && parts[1] && parts[2] === 'book' && method === 'POST') {
+      if (!can('material_returns', 'update')) return [403, { error: 'Za to vlogo ni dovoljenja.' }];
+      const r = DB.material_returns.find((x) => x.id === Number(parts[1]));
+      if (!r) return [404, { error: 'Vračilo ni najdeno.' }];
+      if (r.status !== 'za_knjizenje') return [409, { error: 'Vračilo je že knjiženo.' }];
+      const qty = Number(r.qty);
+      if (!Number.isFinite(qty) || qty <= 0) return [400, { error: 'Vračilo mora imeti pozitivno količino.' }];
+      const mat = r.material_id && DB.materials.find((m) => m.id === Number(r.material_id));
+      if (r.material_id && !mat) return [409, { error: 'Povezanega materiala ni več v skladišču.' }];
+      if (mat) mat.stock = Number(mat.stock || 0) + qty;
+      r.status = 'knjizeno'; r.booked_at = now(); r.booked_by = USER.name || '';
+      log('knjiži vračilo »' + r.name + '«');
+      return [200, { ...r }];
+    }
+    if (parts[0] === 'materials' && parts[1] && parts[2] === 'adjust' && method === 'POST') {
       if (!can('materials', 'write')) return [403, { error: 'Za to vlogo ni dovoljenja.' }];
-      const m = DB.materials.find((x) => x.id === Number(parts[1]));
+      const id = Number(parts[1]), delta = Number(b.delta), key = b.request_key;
+      if (b.delta === '' || b.delta == null || !Number.isFinite(delta) || delta === 0 || typeof key !== 'string' || !/^[A-Za-z0-9_-]{16,100}$/.test(key)) return [400, { error: 'Neveljavna sprememba ali ključ.' }];
+      const prior = stockRequests.get(key);
+      if (prior) {
+        if (prior.id !== id || prior.delta !== delta || prior.user !== USER.id) return [409, { error: 'Ključ je že uporabljen.' }];
+        return [200, scopeList('materials', [{ ...prior.row }])[0]];
+      }
+      const m = DB.materials.find((x) => x.id === id);
       if (!m) return [404, { error: 'Zapis ni najden.' }];
-      m.stock = Math.max(0, Number(m.stock) + (Number(b.delta) || 0));
-      return [200, m];
+      if (Number(m.stock) + delta < 0) return [409, { error: 'Sprememba bi povzročila negativno zalogo.' }];
+      m.stock = Number(m.stock) + delta;
+      stockRequests.set(key, { id, delta, user: USER.id, row: { ...m } });
+      log('popravi zalogo ' + m.name);
+      return [200, scopeList('materials', [{ ...m }])[0]];
     }
 
     const cfg = CFG[parts[0]];
@@ -661,18 +765,22 @@ const js = `/* Vgrajeno demo zaledje — posnema REST API aplikacije Roksal.
     if (method === 'GET' && !parts[1]) return [200, decorate(parts[0], scopeList(parts[0], [...list].sort((a, c) => c.id - a.id)))];
     if (method === 'GET') {
       const row = list.find((r) => r.id === Number(parts[1]));
-      return row ? [200, decorate(parts[0], [row])[0]] : [404, { error: 'Zapis ni najden.' }];
+      const visible = row ? scopeList(parts[0], [row]) : [];
+      return visible.length ? [200, decorate(parts[0], visible)[0]] : [404, { error: 'Zapis ni najden.' }];
     }
     if (method === 'POST') {
+      const fieldError = validateFieldWrite(parts[0], b, null); if (fieldError) return [403, { error: fieldError }];
       for (const f of cfg.required) {
         if (!b[f] || String(b[f]).trim() === '') {
           const labels = { title: 'Naziv', name: 'Ime', number: 'Številka', date: 'Datum' };
           return [400, { error: 'Polje »' + (labels[f] || f) + '« je obvezno.' }];
         }
       }
+      if (parts[0] === 'quotes' && b.project_id && !DB.projects.some(p => p.id === Number(b.project_id))) return [409, { error: 'Povezan projekt ne obstaja več.' }];
       const row = { id: nextId++, created_at: now(), rev: 'A' };
       cfg.fields.forEach((f) => { row[f] = normalize(f, b[f]); });
       if (parts[0] === 'quotes') row.group_no = row.number;
+      if (parts[0] === 'field_messages') { row.user_id = USER.id || null; row.user_name = USER.name || ''; row.status = 'novo'; row.resolved_at = null; row.resolved_by = null; }
       // v3.14: načrt, ki nastane kot »izdan«, dobi datum izdaje
       if (parts[0] === 'drawings' && String(row.status) === 'izdan' && !row.issued_at) row.issued_at = new Date().toISOString().slice(0, 10);
       // v3.8: številka garancijske prijave in začetno stanje (kot na strežniku)
@@ -698,23 +806,35 @@ const js = `/* Vgrajeno demo zaledje — posnema REST API aplikacije Roksal.
       log('doda ' + cfg.label + ' »' + (row.title || row.name || row.number) + '«');
       return [201, decorate(parts[0], [row])[0]];
     }
-    // monter ureja le svoje zajeme
-    if ((parts[0] === 'measurements' || parts[0] === 'sketches') && (method === 'PUT' || method === 'DELETE') && USER.role === 'monter') {
-      const row = list.find((r) => r.id === Number(parts[1]));
-      if (row && row.created_by && String(row.created_by).toLowerCase() !== String(USER.name).toLowerCase()) {
-        return [403, { error: 'Ta zajem je shranil nekdo drug — ureja ga lahko le on ali pisarna.' }];
-      }
+    // Monter lahko ureja samo zapise, ki jih tudi vidi; prazno avtorstvo ni dovoljenje.
+    if (USER.role === 'monter' && ['measurements','sketches','field_reports'].includes(parts[0]) && (method === 'PUT' || method === 'DELETE')) {
+      const row = list.find(r => r.id === Number(parts[1]));
+      if (!row || !scopeList(parts[0], [row]).length) return [404, { error: 'Zapis ni najden.' }];
     }
     if (method === 'PUT') {
       const row = list.find((r) => r.id === Number(parts[1]));
       if (!row) return [404, { error: 'Zapis ni najden.' }];
-      cfg.fields.forEach((f) => { row[f] = normalize(f, b[f] !== undefined ? b[f] : row[f]); });
+      const fieldError = validateFieldWrite(parts[0], b, row); if (fieldError) return [403, { error: fieldError }];
+      if (parts[0] === 'quotes' && row.accepted_at) return [409, { error: 'Spletno potrjene ponudbe ni mogoče urejati.' }];
+      if (parts[0] === 'quotes' && b.project_id && !DB.projects.some(p => p.id === Number(b.project_id))) return [409, { error: 'Povezan projekt ne obstaja več.' }];
+      if (parts[0] === 'materials' && Object.prototype.hasOwnProperty.call(b, 'stock')) return [409, { error: 'Zalogo spreminjajte z namenskim popravkom.' }];
+      cfg.fields.filter((f) => !(parts[0] === 'materials' && f === 'stock')).forEach((f) => { row[f] = normalize(f, b[f] !== undefined ? b[f] : row[f]); });
       log('uredi ' + cfg.label + ' »' + (row.title || row.name || row.number) + '«');
       return [200, decorate(parts[0], [row])[0]];
     }
     if (method === 'DELETE') {
       const i = list.findIndex((r) => r.id === Number(parts[1]));
       if (i < 0) return [404, { error: 'Zapis ni najden.' }];
+      if (parts[0] === 'quotes') {
+        const row = list[i], group = row.group_no || row.number;
+        if (list.some(r => (r.group_no || r.number) === group && r.accepted_at)) return [409, { error: 'Ponudbe v skupini s spletno potrditvijo ni mogoče izbrisati.' }];
+        if (list.some(r => Number(r.parent_id) === Number(row.id))) return [409, { error: 'Ponudbe ni mogoče izbrisati, ker je osnova za druge različice.' }];
+      }
+      if (parts[0] === 'projects') {
+        const refs = [['quotes','ponudbe'],['invoices','računi'],['schedule','termini'],['measurements','izmere'],['sketches','skice'],['drawings','načrti'],['field_reports','poročila'],['field_messages','sporočila'],['time_entries','evidence časa'],['project_costs','stroški'],['purchase_orders','naročilnice'],['material_returns','vračila'],['warranty_claims','garancijske prijave'],['notifications','obvestila']];
+        const found = refs.filter(([table]) => (DB[table] || []).some(r => Number(r.project_id) === Number(parts[1]))).map(([,label]) => label);
+        if (found.length) return [409, { error: 'Projekta ni mogoče izbrisati, ker so nanj vezani zapisi: ' + found.join(', ') + '. Obrnite se na skrbnika; zapisi se ne izbrišejo samodejno.' }];
+      }
       const [row] = list.splice(i, 1);
       log('izbriše ' + cfg.label + ' »' + (row.title || row.name || row.number) + '«');
       return [200, { ok: true }];

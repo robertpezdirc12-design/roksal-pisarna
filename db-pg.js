@@ -138,6 +138,27 @@ async function exec(sql) {
 
 module.exports = {
   driver: 'pg',
+  transactionSteps: async (makeSteps) => {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const gen = makeSteps();
+      let step = gen.next();
+      while (!step.done) {
+        const { sql, args = [], method = 'get' } = step.value;
+        let text = translate(sql).text;
+        if (method === 'run' && /^\s*insert\s/i.test(text) && !/returning/i.test(text)) text += ' RETURNING id';
+        const result = await client.query(text, normalizeParams(args));
+        const value = method === 'get' ? result.rows[0] : method === 'all' ? result.rows : { changes: result.rowCount, lastInsertRowid: result.rows[0]?.id };
+        step = gen.next(value);
+      }
+      await client.query('COMMIT');
+      return step.value;
+    } catch (err) {
+      try { await client.query('ROLLBACK'); } catch (_) { /* preserve original error */ }
+      throw err;
+    } finally { client.release(); }
+  },
   prepare,
   exec,
   query: (sql, args) => query(sql, args),

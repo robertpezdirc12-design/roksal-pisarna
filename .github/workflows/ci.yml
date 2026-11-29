@@ -15,7 +15,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Namestitev odvisnosti
@@ -46,6 +46,34 @@ jobs:
 
       - name: Celotni tokovi (e2e)
         run: node e2e.js
+
+      - name: Regresijski testi vlog in terena
+        run: |
+          npm run test:offline
+          npm run test:demo
+          node tests/garancija-content.test.js
+          node tests/vracila-claims.test.js
+          node tests/returns-transaction.test.js
+          node tests/purchase-create.test.js
+          node tests/purchase-create-ui.test.js
+          node tests/purchase-receipt.test.js
+          node tests/purchase-concurrency.test.js
+          node tests/purchase-receipt-ui.test.js
+          node tests/access-scope.test.js
+          node tests/field-write-scope.test.js
+          node tests/field-write-demo.test.js
+          node tests/offline-ownership.test.js
+          node tests/stock-adjust.test.js
+          node tests/stock-adjust-ui.test.js
+          node tests/search-scope.test.js
+          node tests/search-ui.test.js
+          node tests/quote-accept.test.js
+          node tests/quote-accept-ui.test.js
+          node tests/quote-terms.test.js
+          node tests/quote-terms-ui.test.js
+          node tests/project-delete-protection.test.js
+          node tests/project-delete-ui.test.js
+          TEST_SQLITE_DB="$PWD/data/roksal.db" node tests/quote-accept-rollback.test.js
 
       - name: Gradnja samostojne različice
         run: |

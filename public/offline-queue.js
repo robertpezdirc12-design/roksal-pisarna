@@ -73,6 +73,7 @@ const OQ = (() => {
       body: item.body === undefined ? null : item.body,
       label: item.label || item.path,
       who: item.who || '',
+      owner_id: item.owner_id == null ? '' : String(item.owner_id),
       ts: Date.now(),
       tries: 0,
       error: '',
@@ -170,15 +171,20 @@ const OQ = (() => {
   // ── pošlji vse, kar čaka ──────────────────────────────────────────────────
   // getToken: () => S.token  (token se lahko med sejo obnovi)
   // Vrne { sent, failed, left }.
-  async function flush(getToken) {
+  async function flush(getToken, ownerId) {
     const rows = await all();
     if (!rows.length) return { sent: 0, failed: 0, left: 0 };
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       return { sent: 0, failed: 0, left: rows.length };
     }
     const token = typeof getToken === 'function' ? getToken() : getToken;
-    let sent = 0, failed = 0, lost = 0;
+    let sent = 0, failed = 0, lost = 0, blocked = 0;
+    const owner = ownerId == null ? '' : String(ownerId);
     for (const row of rows) {
+      if (!owner || !row.owner_id || String(row.owner_id) !== owner) {
+        await update(row.id, { error: row.owner_id ? 'Vnos pripada drugemu uporabniku. Prijavite se kot njegov avtor.' : 'Staremu vnosu ni mogoče zanesljivo določiti avtorja. Izvozite ga in preverite s pisarno.' });
+        blocked++; continue;
+      }
       try {
         const res = await fetch('/api' + row.path, {
           method: row.method,
@@ -186,8 +192,8 @@ const OQ = (() => {
           body: row.body ? JSON.stringify(row.body) : undefined,
         });
         if (res.ok) { await remove(row.id); sent++; continue; }
-        if (res.status === 401 || res.status === 403) {
-          // seja je potekla — vrstica naj ostane, monter se mora prijaviti
+        if (res.status === 401) {
+          // Seja je potekla — vrstica naj ostane, monter se mora prijaviti
           await update(row.id, { error: 'prijava je potekla' });
           failed++;
           break;
@@ -211,7 +217,7 @@ const OQ = (() => {
       }
     }
     const left = (await all()).length;
-    return { sent, failed, left, rejected: lost };
+    return { sent, failed, left, rejected: lost, blocked };
   }
 
   return { add, all, count, remove, update, clear, flush, emit };

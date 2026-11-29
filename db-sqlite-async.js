@@ -16,5 +16,17 @@ module.exports = {
   driver: 'sqlite',
   prepare,
   exec: async (sql) => { raw.exec(sql); },
+  // Generator steps run synchronously within one SQLite transaction, so no
+  // unrelated async request can interleave on the shared connection.
+  transactionSteps: async (makeSteps) => raw.transaction(() => {
+    const gen = makeSteps();
+    let step = gen.next();
+    while (!step.done) {
+      const { sql, args = [], method = 'get' } = step.value;
+      const result = raw.prepare(sql)[method](...args);
+      step = gen.next(result);
+    }
+    return step.value;
+  })(),
   raw,
 };

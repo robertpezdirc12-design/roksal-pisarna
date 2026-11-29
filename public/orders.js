@@ -83,6 +83,75 @@
     }).filter(function (x) { return x.need > 0; });
   }
 
+  // Skupina je lahko delno uspešna. Ključe in posamezne rezultate shranimo
+  // pred/po vsakem klicu; po nejasnem odzivu ponovimo točno isti zahtevek.
+  function purchaseBatchKey() { return 'roksal.pendingPurchaseBatch.' + (S.localMode ? 'demo.' : 'live.') + String((S.user || {}).id || ''); }
+  function readPurchaseBatch() {
+    var raw = store.get(purchaseBatchKey());
+    if (!raw) return null;
+    try { var value = JSON.parse(raw); return value && Array.isArray(value.requests) && Array.isArray(value.completed) ? value : { corrupted: true }; }
+    catch (_) { return { corrupted: true }; }
+  }
+  function savePurchaseBatch(batch) {
+    var key = purchaseBatchKey(), text = JSON.stringify(batch);
+    localStorage.setItem(key, text);
+    if (localStorage.getItem(key) !== text) throw new Error('Shranjevanje v brskalnik ni uspelo.');
+  }
+  function batchRandomKey() {
+    if (!window.crypto || !window.crypto.getRandomValues) throw new Error('Za varen ključ je potrebna povezava HTTPS.');
+    var bytes = new Uint8Array(16); window.crypto.getRandomValues(bytes);
+    return Array.from(bytes, function (x) { return x.toString(16).padStart(2, '0'); }).join('');
+  }
+  function showPurchaseBatch(batch, reason, canDiscard) {
+    if (!batch || batch.corrupted) return toast('Shranjeni podatki o pripravi so poškodovani. Pred nadaljevanjem preverite naročilnice s skrbnikom.', 'err');
+    var names = batch.completed.map(function (p) { return esc(p.number || p.id); }).join(', ');
+    var m = openModal({
+      title: 'Priprava naročilnic',
+      subtitle: 'Ponovni poskus uporablja enake podatke in ključe; že ustvarjenih naročilnic ne podvaja.',
+      body: '<p>Potrjeno: <b>' + batch.completed.length + ' od ' + batch.requests.length + '</b>' + (names ? ' · ' + names : '') + '.</p>' +
+        '<p class="hint">' + (reason ? esc(reason) : 'Ob prekinitvi se lahko vrnete in nadaljujete v istem brskalniku.') + '</p>',
+      footer: '<button class="btn btn-ghost" data-close>Zapri</button>' +
+        (canDiscard ? '<button class="btn btn-ghost danger" id="po-batch-discard">Opusti preostale</button>' : '') +
+        '<button class="btn btn-primary" id="po-batch-run">Nadaljuj pripravo</button>',
+    });
+    var discard = m.querySelector('#po-batch-discard');
+    if (discard) discard.addEventListener('click', function () {
+      if (!confirm('Opustim preostale zahteve? Že ustvarjene naročilnice ostanejo v seznamu.')) return;
+      localStorage.removeItem(purchaseBatchKey()); closeModal(); location.hash = '#/orders'; renderOrders();
+    });
+    var btn = m.querySelector('#po-batch-run');
+    btn.addEventListener('click', async function () {
+      if (btn.disabled) return;
+      btn.disabled = true; btn.textContent = 'Preverjam in ustvarjam …';
+      try {
+        while (batch.completed.length < batch.requests.length) {
+          savePurchaseBatch(batch);
+          var po = await api('/purchase_orders', { method: 'POST', body: batch.requests[batch.completed.length] });
+          batch.completed.push({ id: po.id, number: po.number });
+          savePurchaseBatch(batch);
+        }
+        localStorage.removeItem(purchaseBatchKey());
+        closeModal();
+        toast(batch.completed.length === 1 ? 'Naročilnica ' + batch.completed[0].number + ' je pripravljena.' : batch.completed.length + ' naročilnic je pripravljenih.');
+        location.hash = '#/orders'; renderOrders();
+        if (batch.completed.length === 1) setTimeout(function () { openOrder(batch.completed[0].id); }, 300);
+      } catch (e) {
+        var definite = [400, 403, 404, 409].indexOf(e.status) >= 0;
+        closeModal();
+        showPurchaseBatch(batch, definite ? 'Zahteva je bila zavrnjena: ' + e.message + ' Že potrjene naročilnice ostanejo shranjene.' : 'Izid ni potrjen. Ne ustvarjajte novih naročilnic; nadaljujte z istimi podatki.', definite);
+      }
+    });
+  }
+  function startPurchaseBatch(bodies) {
+    var pending = readPurchaseBatch();
+    if (pending) { showPurchaseBatch(pending, 'Prejšnjo pripravo je treba najprej preveriti.', false); return; }
+    if (!Array.isArray(bodies) || !bodies.length) return toast('Ni postavk za naročanje.', 'err');
+    try {
+      var batch = { requests: bodies.map(function (body) { return Object.assign({}, body, { request_key: batchRandomKey() }); }), completed: [] };
+      savePurchaseBatch(batch); showPurchaseBatch(batch, '', false);
+    } catch (e) { toast('Naročilnice niso poslane: ' + e.message, 'err'); }
+  }
+
   // ── stran ────────────────────────────────────────────────────────────────
   async function renderOrders() {
     var view = document.getElementById('view');
@@ -137,6 +206,7 @@
         '<div class="actions"><button class="btn btn-ghost" id="po-suppliers">' + icon('users', 16) + ' Dobavitelji</button>' +
         '<button class="btn btn-primary" id="po-new">' + icon('plus', 16) + ' Nova naročilnica</button></div></div>' +
 
+      (readPurchaseBatch() ? '<div class="notice"><strong>Priprava naročilnic čaka na potrditev.</strong> <button class="btn btn-ghost btn-sm" id="po-batch-resume">Nadaljuj pripravo</button></div>' : '') +
       '<div class="stat-grid">' +
         kpi('Odprte naročilnice', String(openList.length), openList.length === 1 ? '1 naročilnica v teku' : openList.length + ' naročilnic v teku') +
         kpi('Vrednost odprtega', money2(openValue), 'še ni prevzeto') +
@@ -168,6 +238,8 @@
     view.querySelectorAll('[data-po]').forEach(function (tr) {
       tr.addEventListener('click', function () { openOrder(Number(tr.dataset.po)); });
     });
+    var resume = view.querySelector('#po-batch-resume');
+    if (resume) resume.addEventListener('click', function () { showPurchaseBatch(readPurchaseBatch(), '', false); });
     var nb = view.querySelector('#po-new');
     if (nb) nb.addEventListener('click', openNewOrder);
     var ne = view.querySelector('[data-new-empty]');
@@ -178,6 +250,8 @@
 
   // ── nova naročilnica iz razrezne liste ───────────────────────────────────
   async function openNewOrder() {
+    var pending = readPurchaseBatch();
+    if (pending) return showPurchaseBatch(pending, 'Prejšnjo pripravo je treba najprej preveriti.', false);
     await loadResource('drawings', true).catch(function () {});
     await loadResource('materials', true);
     var drawings = S.data.drawings || [];
@@ -283,33 +357,14 @@
       });
       var keys = Object.keys(groups);
       if (!keys.length) return toast('Vnesite vsaj eno količino.', 'err');
-      var btn = m.querySelector('#po-create');
-      btn.disabled = true; btn.textContent = 'Ustvarjam …';
-      var made = [];
       var today = new Date();
-      try {
-        for (var i = 0; i < keys.length; i++) {
-          var g = groups[keys[i]];
-          var due = new Date(today.getTime() + num(g.sup.lead_days || 5) * 86400000).toISOString().slice(0, 10);
-          var po = await api('/purchase_orders', {
-            method: 'POST',
-            body: {
-              supplier_id: g.sup.id || null, project_id: d.project_id || null, drawing_id: d.id,
-              expected_date: due, items: g.items,
-              note: 'Iz razrezne liste: ' + d.title + ' (R' + (d.rev || 1) + ')',
-            },
-          });
-          made.push(po);
-        }
-        closeModal();
-        toast(made.length === 1 ? 'Naročilnica ' + made[0].number + ' je pripravljena.'
-          : made.length + ' naročilnice pripravljene (' + made.map(function (p) { return p.number; }).join(', ') + ').');
-        renderOrders();
-        if (made.length === 1) setTimeout(function () { openOrder(made[0].id); }, 350);
-      } catch (e) {
-        btn.disabled = false; btn.textContent = 'Ustvari naročilnice';
-        toast(e.message, 'err');
-      }
+      var bodies = keys.map(function (key) {
+        var g = groups[key];
+        var due = new Date(today.getTime() + num(g.sup.lead_days || 5) * 86400000).toISOString().slice(0, 10);
+        return { supplier_id: g.sup.id || null, project_id: d.project_id || null, drawing_id: d.id,
+          expected_date: due, items: g.items, note: 'Iz razrezne liste: ' + d.title + ' (R' + (d.rev || 1) + ')' };
+      });
+      startPurchaseBatch(bodies);
     });
   }
 
@@ -331,10 +386,11 @@
         '<td class="num">' + money2(num(i.qty) * num(i.price)) + '</td></tr>';
     }).join('');
 
-    var canIssue = po.status === 'osnutek';
-    var canReceive = ['poslano', 'delno_prejeto', 'osnutek'].indexOf(po.status) >= 0;
-    var canCancel = ['osnutek', 'poslano', 'delno_prejeto'].indexOf(po.status) >= 0 && openValue > 0;
-    var canClose = po.status === 'prejeto';
+    var hasPendingReceipt = !!store.get('roksal.pendingReceipt.' + String((S.user || {}).id || '') + '.' + po.id);
+    var canIssue = !hasPendingReceipt && po.status === 'osnutek';
+    var canReceive = hasPendingReceipt || ['poslano', 'delno_prejeto', 'osnutek'].indexOf(po.status) >= 0;
+    var canCancel = !hasPendingReceipt && ['osnutek', 'poslano', 'delno_prejeto'].indexOf(po.status) >= 0 && openValue > 0;
+    var canClose = !hasPendingReceipt && po.status === 'prejeto';
 
     var m = openModal({
       title: 'Naročilnica ' + (po.number || ''),
@@ -358,8 +414,8 @@
         '</div>',
       footer: '<button class="btn btn-ghost" data-close>Zapri</button>' +
         '<button class="btn btn-ghost" id="po-print">' + icon('file', 15) + ' Natisni</button>' +
-        (canIssue ? '<button class="btn btn-primary" id="po-issue">' + icon('truck', 15) + ' Pošlji dobavitelju</button>' : '') +
-        (canReceive ? '<button class="btn btn-primary" id="po-receive">' + icon('box', 15) + ' Prevzem blaga</button>' : '') +
+        (canIssue ? '<button class="btn btn-primary" id="po-issue">' + icon('truck', 15) + ' Označi kot poslano</button>' : '') +
+        (canReceive ? '<button class="btn btn-primary" id="po-receive">' + icon('box', 15) + (hasPendingReceipt ? ' Preveri prejšnji prevzem' : ' Prevzem blaga') + '</button>' : '') +
         (canClose ? '<button class="btn btn-ghost" id="po-close">' + icon('check', 15) + ' Zaključi</button>' : '') +
         (canCancel ? '<button class="btn btn-ghost danger" id="po-cancel">Prekliči ostanek</button>' : ''),
     });
@@ -369,7 +425,7 @@
     if (issue) issue.addEventListener('click', async function () {
       try {
         await api('/purchase_orders/' + po.id + '/issue', { method: 'POST' });
-        closeModal(); toast('Naročilnica je poslana — dobavitelj dobi dokument.'); renderOrders();
+        closeModal(); toast('Naročilnica je označena kot poslana. Dokument pošljite dobavitelju ločeno.'); renderOrders();
       } catch (e) { toast(e.message, 'err'); }
     });
     var rec = m.querySelector('#po-receive');
@@ -398,38 +454,76 @@
 
   // ── prevzem blaga ────────────────────────────────────────────────────────
   function openReceive(po) {
+    // Nejasen izid hranimo tudi po osvežitvi: ponovno pošljemo identično
+    // zahtevo z istim ključem in nikoli tiho ne ustvarimo novega prevzema.
+    var pendingKey = 'roksal.pendingReceipt.' + String((S.user || {}).id || '') + '.' + po.id;
+    var pending = null;
+    try { pending = JSON.parse(store.get(pendingKey) || 'null'); } catch (_) { /* preveri spodaj */ }
     var items = (po.items || []).filter(function (i) { return num(i.qty) > num(i.received_qty); });
-    if (!items.length) return toast('Vse je že prevzeto.');
+    if (!items.length && !pending) return toast('Vse je že prevzeto.');
     var m = openModal({
       title: 'Prevzem blaga · ' + (po.number || ''),
-      subtitle: 'Vsaka prevzeta količina se prišteje zalogi v skladišču. Delni prevzem je normalen — ostanek ostane odprt.',
+      subtitle: 'Prevzete količine se knjižijo v zalogo skupaj. Delni prevzem pusti ostanek odprt.',
       size: 'wide',
-      body: '<div class="table-wrap"><table class="tbl po-mini"><thead><tr><th>Postavka</th><th class="num">Naročeno</th>' +
-        '<th class="num">Že prejeto</th><th class="num">Prevzem zdaj</th></tr></thead><tbody>' +
+      body: (pending ? '<div class="notice"><strong>Prejšnji prevzem še ni potrjen.</strong> Ponovite preverjanje z istimi podatki; zaloga se ne bo knjižila dvakrat.<ul>' + pending.lines.map(function (line) { var item = (po.items || []).find(function (x) { return Number(x.id) === Number(line.id); }); return '<li>' + esc(item ? item.name : 'Postavka ' + line.id) + ': ' + esc(line.qty) + ' ' + esc(item ? item.unit : '') + '</li>'; }).join('') + '</ul></div>' : '') +
+        '<div class="table-wrap"><table class="tbl po-mini"><thead><tr><th>Postavka</th><th class="num">Naročeno</th>' +
+        '<th class="num">Že prejeto</th><th class="num">Preostanek</th><th class="num">Prevzem zdaj</th></tr></thead><tbody>' +
         items.map(function (i) {
           var open = num(i.qty) - num(i.received_qty);
           return '<tr><td><div class="strong">' + esc(i.name) + '</div><div class="sub">' + esc(i.sku || '') + '</div></td>' +
             '<td class="num">' + fmtQty(i.qty) + ' ' + esc(i.unit) + '</td>' +
-            '<td class="num">' + fmtQty(i.received_qty) + '</td>' +
-            '<td class="num" style="width:150px"><input class="input po-rcv" data-id="' + i.id + '" type="number" min="0" max="' + open + '" step="1" value="' + open + '" /></td></tr>';
+            '<td class="num">' + fmtQty(i.received_qty) + '</td><td class="num">' + fmtQty(open) + '</td>' +
+            '<td class="num" style="width:150px"><input class="input po-rcv" aria-label="Prevzem: ' + esc(i.name) + '" data-id="' + i.id + '" type="number" min="0" max="' + open + '" step="any" value="' + open + '" ' + (pending ? 'disabled' : '') + '/></td></tr>';
         }).join('') + '</tbody></table></div>' +
-        '<p class="hint">Prednastavljeno je celotno odprto naročilo. Če je dostava delna, zmanjšajte količino — naročilnica ostane <b>Delno prejeto</b>.</p>',
-      footer: '<button class="btn btn-ghost" data-close>Prekliči</button><button class="btn btn-primary" id="po-rcv-save">' + icon('check', 15) + ' Potrdi prevzem</button>',
+        '<p class="hint">' + (pending ? 'Ponovni poskus uporabi izvirne količine, ne trenutnih vrednosti v tabeli.' : 'Prednastavljen je celotni preostanek. Za delno dostavo količino zmanjšajte.') + '</p>',
+      footer: '<button class="btn btn-ghost" data-close>Zapri</button><button class="btn btn-primary" id="po-rcv-save">' + icon('check', 15) + (pending ? ' Preveri in ponovi' : ' Potrdi prevzem') + '</button>',
     });
-    m.querySelector('#po-rcv-save').addEventListener('click', async function () {
-      var lines = [];
-      m.querySelectorAll('.po-rcv').forEach(function (inp) {
-        var q = num(inp.value);
-        if (q > 0) lines.push({ id: Number(inp.dataset.id), qty: q });
-      });
-      if (!lines.length) return toast('Vnesite količino.', 'err');
+    var button = m.querySelector('#po-rcv-save');
+    button.addEventListener('click', async function () {
+      if (button.disabled) return;
+      if (!pending) {
+        var lines = [], invalid = false;
+        m.querySelectorAll('.po-rcv').forEach(function (inp) {
+          var q = Number(inp.value);
+          if (!inp.validity.valid || !Number.isFinite(q) || q < 0) invalid = true;
+          if (q > 0) lines.push({ id: Number(inp.dataset.id), qty: q });
+        });
+        if (invalid) return toast('Preverite količine in preostanek naročila.', 'err');
+        if (!lines.length) return toast('Vnesite količino.', 'err');
+        if (!window.crypto || !window.crypto.getRandomValues) return toast('Varen ključ prevzema ni na voljo. Uporabite varno povezavo HTTPS.', 'err');
+        var bytes = new Uint8Array(16); window.crypto.getRandomValues(bytes);
+        var key = Array.from(bytes, function (x) { return x.toString(16).padStart(2, '0'); }).join('');
+        pending = { request_key: key, lines: lines };
+        // Brez trajnega zapisa ključa ob zaprtju/ponovnem odprtju ne moremo
+        // varno ugotoviti, ali je bil izgubljeni odgovor že knjižen.
+        try {
+          localStorage.setItem(pendingKey, JSON.stringify(pending));
+          if (localStorage.getItem(pendingKey) !== JSON.stringify(pending)) throw new Error('Shranjevanje ni uspelo');
+        } catch (_) {
+          pending = null;
+          return toast('Prevzem ni poslan: brskalnik ne omogoča shranjevanja. Omogočite shranjevanje in poskusite znova.', 'err');
+        }
+      }
+      button.disabled = true;
       try {
-        var res = await api('/purchase_orders/' + po.id + '/receive', { method: 'POST', body: { lines: lines } });
+        var res = await api('/purchase_orders/' + po.id + '/receive', { method: 'POST', body: pending });
+        store.del(pendingKey);
         closeModal();
         toast(res.status === 'prejeto' ? 'Prevzem zaključen — zaloga je osvežena.' : 'Delni prevzem zabeležen — ostanek ostaja odprt.');
         renderOrders();
         setTimeout(function () { openOrder(po.id); }, 300);
-      } catch (e) { toast(e.message, 'err'); }
+      } catch (e) {
+        // Samo jasna zavrnitev dovoli nov poskus z novimi podatki. Pri
+        // izgubljenem odgovoru ohranimo ključ; izid je lahko že knjižen.
+        if ([400, 404, 409].indexOf(e.status) >= 0) {
+          store.del(pendingKey); pending = null;
+          toast(e.message + ' Osvežite naročilnico pred ponovnim prevzemom.', 'err');
+          closeModal(); renderOrders();
+        } else {
+          toast('Izid prevzema ni potrjen. Ne vnašajte ga znova; odprite naročilnico in ponovite isti prevzem.', 'err');
+          closeModal(); renderOrders();
+        }
+      }
     });
   }
 
@@ -504,6 +598,7 @@
     }
   }
 
+  window.startPurchaseBatch = startPurchaseBatch;
   window.renderOrders = renderOrders;
   window.openOrder = openOrder;
   window.openNewOrder = openNewOrder;

@@ -235,7 +235,7 @@ async function flushOutbox(manual = false) {
   if (!n) { updateOutboxUI(); return; }
   outboxBusy = true;
   try {
-    const r = await OQ.flush(() => S.token);
+    const r = await OQ.flush(() => S.token, S.user && S.user.id);
     await updateOutboxUI();
     if (r.sent) {
       // osveži tisto, kar je monter pravkar videl
@@ -247,9 +247,10 @@ async function flushOutbox(manual = false) {
       const key = currentRoute();
       if (key === 'dan' && typeof renderDay === 'function') renderDay();
       else if (key === 'dashboard' && typeof renderDashboard === 'function') renderDashboard();
-    } else if (r.left && manual) {
-      toast('Še ni povezave — vnosi ostanejo v telefonu.', 'err');
+    } else if (r.left && manual && !r.blocked && !r.rejected) {
+      toast('Vnosi ostanejo v telefonu. Preverite povezavo ali čakalno vrsto.', 'err');
     }
+    if (r.blocked) toast('Nekaterih vnosov ni mogoče poslati s tem računom. Preverite ali izvozite jih v čakalni vrsti.', 'err');
     if (r.rejected) {
       toast(r.rejected === 1 ? 'En vnos je pisarna zavrnila — poglej čakalno vrsto.'
         : r.rejected + ' ' + slPlural(r.rejected, 'vnos', 'vnosa', 'vnosi', 'vnosov') + ' ' +
@@ -267,17 +268,20 @@ async function openOutbox() {
     const d = new Date(t);
     return d.toLocaleString('sl-SI', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
   };
+  // Stari vnosi nimajo ID: samo ujemajoče ime omogoča ročni izvoz, ne samodejnega pošiljanja.
+  const mayManage = (r) => r.owner_id ? String(r.owner_id) === String((S.user || {}).id || '') : !!r.who && String(r.who).toLowerCase() === String((S.user || {}).name || '').toLowerCase();
   const body = rows.length
     ? `<div class="outbox-list">${rows.map((r) => `
         <div class="outbox-row">
           <div class="outbox-main">
             <b>${esc(r.label || r.path)}</b>
             <span class="muted">${esc(fmt(r.ts))}${r.who ? ' · ' + esc(r.who) : ''}${r.tries ? ' · poskusi: ' + r.tries : ''}</span>
-            ${r.error ? `<span class="outbox-err">${icon('alert', 13)} ${esc(r.error)}</span>` : `<span class="outbox-wait">${icon('clock', 13)} čaka na signal</span>`}
+            ${r.error ? `<span class="outbox-err">${icon('alert', 13)} ${esc(r.error)}</span>` : !r.owner_id ? `<span class="outbox-err">${icon('alert', 13)} Starega vnosa brez potrjenega avtorja ni mogoče samodejno poslati.</span>` : !mayManage(r) ? `<span class="outbox-err">${icon('alert', 13)} Prijavite se kot avtor vnosa.</span>` : `<span class="outbox-wait">${icon('clock', 13)} čaka na pošiljanje</span>`}
           </div>
-          <button class="btn btn-ghost" data-drop="${r.id}" data-path="${esc(r.path)}">Zavrzi</button>
+          ${mayManage(r) ? `<button class="btn btn-ghost" data-export="${esc(r.id)}">Izvozi</button>
+          <button class="btn btn-ghost" data-drop="${esc(r.id)}" data-path="${esc(r.path)}">Zavrzi</button>` : '<span class="muted">Vnos drugega uporabnika</span>'}
         </div>`).join('')}</div>
-        <p class="muted" style="margin-top:12px">Vnosi so shranjeni v tem telefonu — tudi če aplikacijo zapreš. Pošljejo se sami, ko se povezava vrne.</p>`
+        <p class="muted" style="margin-top:12px">Vnosi so shranjeni v tem telefonu. Samodejno se pošljejo le z računom avtorja. Izvoz vsebuje osebne podatke; shrani ga varno.</p>`
     : `<div class="empty"><div class="ico-wrap">${icon('check', 24)}</div>
         <h4>Nič ne čaka</h4><p>Vsi vnosi so v pisarni.</p></div>`;
   const m = openModal({
@@ -287,7 +291,17 @@ async function openOutbox() {
     footer: `<button class="btn btn-ghost" data-close>Zapri</button>
              ${rows.length ? `<button class="btn btn-primary" id="outbox-send">${icon('send', 15)} Pošlji zdaj</button>` : ''}`,
     onMount(el) {
+      el.querySelectorAll('[data-export]').forEach((b) => b.addEventListener('click', () => {
+        const row = rows.find(r => String(r.id) === b.dataset.export);
+        if (!row || !mayManage(row)) return;
+        const file = new Blob([JSON.stringify({ path: row.path, method: row.method, body: row.body, who: row.who, created_at: row.ts }, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(file), a = document.createElement('a');
+        a.href = url; a.download = 'roksal-terenski-vnos.json'; document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }));
       el.querySelectorAll('[data-drop]').forEach((b) => b.addEventListener('click', async () => {
+        const row = rows.find(r => String(r.id) === b.dataset.drop);
+        if (!row || !mayManage(row)) return;
         await OQ.remove(isNaN(Number(b.dataset.drop)) ? b.dataset.drop : Number(b.dataset.drop));
         await updateOutboxUI();
         toast('Vnos zavržen.');
@@ -344,7 +358,7 @@ function localCall(path, opts = {}) {
   if (typeof raw === 'string') { try { body = JSON.parse(raw); } catch (e) { body = null; } }
   else if (raw && typeof raw === 'object') body = raw;
   const [status, data] = local.handle(opts.method || 'GET', '/api' + path, body);
-  if (status >= 400) throw new Error(data.error || 'Nekaj je šlo narobe.');
+  if (status >= 400) { const error = new Error(data.error || 'Nekaj je šlo narobe.'); error.status = status; throw error; }
   return data;
 }
 
@@ -370,7 +384,7 @@ async function api(path, opts = {}) {
       if (offlineQueueable(path, init.method)) {
         const row = await OQ.add({
           path, method: init.method, body: opts.body,
-          label: opts.offlineLabel || path, who: (S.user && S.user.name) || '',
+          label: opts.offlineLabel || path, who: (S.user && S.user.name) || '', owner_id: S.user && S.user.id,
         });
         updateOutboxUI();
         return { queued: true, offline: true, queue_id: row && row.id, label: opts.offlineLabel || '' };
@@ -402,7 +416,7 @@ async function api(path, opts = {}) {
     throw new Error('Seja je potekla. Prijavite se znova.');
   }
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || 'Nekaj je šlo narobe.');
+  if (!res.ok) { const error = new Error(data.error || 'Nekaj je šlo narobe.'); error.status = res.status; throw error; }
   return data;
 }
 
@@ -556,15 +570,15 @@ function renderLogin() {
       <div class="auth-card">
         <h3>Dobrodošli nazaj</h3>
         <p class="sub">Prijavite se v svoj delovni prostor.</p>
-        <div class="form-error" id="login-err"></div>
+        <div class="form-error" id="login-err" role="alert" aria-live="assertive"></div>
         <form id="login-form">
           <div class="field">
             <label for="email">E-pošta</label>
-            <input class="input" id="email" type="email" autocomplete="username" value="rok@roksal.si" required />
+            <input class="input" id="email" type="email" autocomplete="username" required />
           </div>
           <div class="field">
             <label for="password">Geslo</label>
-            <input class="input" id="password" type="password" autocomplete="current-password" value="demo123" required />
+            <input class="input" id="password" type="password" autocomplete="current-password" required />
           </div>
           <button class="btn btn-primary btn-block" type="submit" id="login-btn">Prijava</button>
         </form>
@@ -574,15 +588,16 @@ function renderLogin() {
         <button type="button" class="btn btn-ghost btn-block" id="demo-login" style="margin-top:9px">
           ${icon('alert', 14)} Vstopi brez strežnika (demo)
         </button>
-        <div class="demo-box">
-          <p>Demo dostop</p>
+        <details class="demo-box">
+          <summary>Podatki za predstavitveno različico</summary>
+          <p>Uporabite samo za demo okolje, ne za produkcijsko delo.</p>
           <div class="demo-row"><b>Vodja prodaje</b><span>rok@roksal.si · demo123</span></div>
           <div class="demo-row"><b>Prodaja</b><span>nina@roksal.si · demo123</span></div>
           <div class="demo-row"><b>Računovodstvo</b><span>petra@roksal.si · demo123</span></div>
           <div class="demo-row"><b>Monter</b><span>igor@roksal.si · demo123</span></div>
           <div class="demo-row" style="border-top:1px solid var(--line-soft);margin-top:6px;padding-top:8px">
             <b>Vsaka vloga vidi svoj del</b><span>monter brez cen in marž</span></div>
-        </div>
+        </details>
       </div>
     </div>
   </div>`;
@@ -678,6 +693,9 @@ const POLICY = {
 // monter zalogo popravi (PATCH /adjust), materiala pa ne ustvari, uredi ali izbriše
 const NARROW = {
   materials: { create: ['admin', 'prodaja'], update: ['admin', 'prodaja'], delete: ['admin', 'prodaja'] },
+  time_entries: { create: ['admin', 'prodaja'], update: ['admin', 'prodaja'], delete: ['admin', 'prodaja'] },
+  field_reports: { delete: ['admin', 'prodaja'] },
+  field_messages: { update: ['admin', 'prodaja'], delete: ['admin', 'prodaja'] },
   invoices: { delete: ['admin'] },
   // monter vračilo vpiše, knjiži pa pisarna; prijavo vpiše, rešuje pa pisarna
   material_returns: { update: ['admin', 'prodaja'], delete: ['admin', 'prodaja'] },
@@ -1090,18 +1108,22 @@ async function openQuoteShare(quote) {
     : (info.url || '').replace(/\/potrditev[^]*$/, '');
   const link = base ? base + info.path : (info.url || info.path);
   const accepted = info.accepted;
-  let sig = '';
+  let sig = '', snapshot = null, snapshotState = 'unknown';
   if (accepted) {
     try {
       const full = await api(`/quotes/${quote.id}`);
       sig = full.accepted_sig || '';
     } catch (e) { /* brez podpisa */ }
+    if (!S.localMode) {
+      try { snapshot = await api(`/quotes/${quote.id}/acceptance-snapshot`); snapshotState = 'available'; }
+      catch (e) { snapshotState = e.status === 404 ? 'missing' : 'unknown'; }
+    }
   }
 
   const m = openModal({
     title: `Spletna potrditev · ${quote.number}`,
     subtitle: accepted
-      ? `Potrjeno ${fmtDate(info.accepted_at)} ob ${esc(String(info.accepted_at).slice(11, 16))} — ${info.accepted_by}`
+      ? `Potrjeno ${fmtDate(info.accepted_at)} ob ${esc(String(info.accepted_at).slice(11, 16))} — ${esc(info.accepted_by)}`
       : 'Stranka odpre povezavo ali poskenira QR kodo ter potrdi s podpisom.',
     size: 'share',
     body: `
@@ -1119,6 +1141,7 @@ async function openQuoteShare(quote) {
                 ${info.accepted_ip ? `<div class="muted" style="font-size:12px">IP: ${esc(info.accepted_ip)}</div>` : ''}
               </div>
             </div>
+            <div class="sub" style="margin-top:10px">${snapshotState === 'available' ? `Posnetek potrjenih pogojev je shranjen · ${money(snapshot.terms.total)}. Odprite stran za pregled.` : snapshotState === 'missing' ? 'Za to starejšo potrditev posnetek pogojev ni na voljo.' : 'Shranitve posnetka trenutno ni mogoče preveriti.'}</div>
             ${sig ? `<div style="margin-top:10px"><div class="sub">Podpis stranke</div>
               <img src="${esc(sig)}" alt="podpis stranke" style="max-height:84px;border:1px solid var(--line);border-radius:8px;background:#fff;margin-top:4px" /></div>` : ''}
           ` : `
@@ -1211,6 +1234,7 @@ function bindGlobalSearch() {
     searchTimer = setTimeout(async () => {
       try {
         const r = await api('/search?q=' + encodeURIComponent(q));
+        if (input.value.trim() !== q || box.classList.contains('hidden')) return;
         const groups = [];
         if (r.projects.length) groups.push(`<div class="sr-group"><div class="sr-label">Projekti</div>${r.projects.map((p) =>
           `<div class="sr-item" data-type="project" data-id="${p.id}"><div><div class="t">${esc(p.title)}</div><div class="m">${esc(p.client_name || '')} · ${esc(p.address || '')}</div></div>${badge(STATUS.project, p.status)}</div>`).join('')}</div>`);
@@ -1228,6 +1252,7 @@ function bindGlobalSearch() {
           });
         });
       } catch (e) {
+        if (input.value.trim() !== q || box.classList.contains('hidden')) return;
         box.innerHTML = `<div class="sr-empty">${esc(e.message)}</div>`;
       }
     }, 220);
@@ -1879,15 +1904,30 @@ const ALL_CFG = { projects: PROJECT_CFG, clients: CLIENT_CFG, quotes: QUOTE_CFG,
 function clientName(id) { return (S.data.clients || []).find((c) => c.id === Number(id))?.name || '—'; }
 function projectTitle(id) { return (S.data.projects || []).find((p) => p.id === Number(id))?.title || 'Brez projekta'; }
 
+// Ključ popravka ostane v istem brskalniku, dokler strežnik ne potrdi izida.
+const stockInFlight = new Set();
+function stockPendingKey(id) { return `roksal.pendingStock.${S.localMode ? 'demo' : 'live'}.${(S.user || {}).id || ''}.${id}`; }
+function stockPending(id) {
+  const text = store.get(stockPendingKey(id));
+  if (!text) return null;
+  try { const p = JSON.parse(text); return p && typeof p.request_key === 'string' && Number.isFinite(Number(p.delta)) ? p : { corrupted: true }; }
+  catch (_) { return { corrupted: true }; }
+}
 function stockCell(m) {
   const low = m.stock <= m.min_stock;
+  const writable = can('materials', 'write');
+  const pending = writable && stockPending(m.id);
+  const busy = stockInFlight.has(Number(m.id));
+  const value = `<span class="${low ? 'low' : ''}" style="min-width:58px;text-align:right;display:flex;flex-direction:column">
+      <b style="font-size:13px">${num(m.stock)} ${esc(m.unit)}</b>${low ? `<small style="font-size:10.5px;color:var(--red)">pod minimum</small>` : ''}</span>`;
+  if (!writable) return value;
+  if (pending) return `<div style="display:flex;align-items:center;gap:6px;justify-content:flex-end">${value}${pending.corrupted
+    ? '<small>Preverite s skrbnikom</small>'
+    : `<button class="btn btn-ghost btn-sm" data-stock-retry="${m.id}" ${busy ? 'disabled' : ''}>${busy ? 'Preverjam …' : 'Preveri popravek'}</button>`}</div>`;
   return `<div style="display:flex;align-items:center;gap:6px;justify-content:flex-end">
-    <button class="btn btn-ghost btn-icon" style="width:24px;height:24px;border-radius:6px" data-stock="-1" data-id="${m.id}" title="Odvzemi 1">–</button>
-    <span class="${low ? 'low' : ''}" style="min-width:58px;text-align:right;display:flex;flex-direction:column">
-      <b style="font-size:13px">${num(m.stock)} ${esc(m.unit)}</b>
-      ${low ? `<small style="font-size:10.5px;color:var(--red)">pod minimum</small>` : ''}
-    </span>
-    <button class="btn btn-ghost btn-icon" style="width:24px;height:24px;border-radius:6px" data-stock="1" data-id="${m.id}" title="Dodaj 1">+</button>
+    <button class="btn btn-ghost btn-icon" style="width:32px;height:32px;border-radius:6px" data-stock="-1" data-id="${m.id}" title="Odvzemi 1" aria-label="Odvzemi 1 za ${esc(m.name)}" ${busy ? 'disabled' : ''}>–</button>
+    ${value}
+    <button class="btn btn-ghost btn-icon" style="width:32px;height:32px;border-radius:6px" data-stock="1" data-id="${m.id}" title="Dodaj 1" aria-label="Dodaj 1 za ${esc(m.name)}" ${busy ? 'disabled' : ''}>+</button>
   </div>`;
 }
 
@@ -1900,8 +1940,8 @@ function rowActions(endpoint, r) {
   // monter v skladišču vidi le popravek zaloge, pri terminih pa le štoparico in paket
   if (role === 'monter') {
     if (endpoint === 'materials') {
-      btns.push(`<button data-stock="${r.id}" data-id="${r.id}" title="Popravi zalogo">${icon('box', 15)}</button>`);
-      return btns.join('');
+      // Popravek je že na gumbih +/− v stolpcu zaloge.
+      return '';
     }
     if (endpoint === 'schedule') {
       btns.push(`<button data-pack="${r.id}" title="Terenski paket (A4)">${icon('clipboard', 15)}</button>`);
@@ -2082,6 +2122,7 @@ function bindRowActions(root, endpoint) {
     if (row) openQuoteShare(row);
   }));
   root.querySelectorAll('[data-stock]').forEach((b) => b.addEventListener('click', () => adjustStock(Number(b.dataset.id), Number(b.dataset.stock))));
+  root.querySelectorAll('[data-stock-retry]').forEach((b) => b.addEventListener('click', () => adjustStock(Number(b.dataset.stockRetry), null)));
   root.querySelectorAll('[data-tp]').forEach((b) => b.addEventListener('click', () => {
     if (typeof openTechPackCard === 'function') openTechPackCard(Number(b.dataset.tp));
     else toast('Modul poteka ni naložen.', 'err');
@@ -2688,7 +2729,8 @@ function openForm(cfg, row = null, prefill = null) {
     <form id="crud-form" novalidate>
       ${acceptedNote}
       <div class="form-error" id="form-err"></div>
-      <div class="form-grid">${visibleFor(cfg.fields, (S.user || {}).role).map((f) => fieldHTML(f, row, prefill)).join('')}</div>
+      ${isEdit && cfg.endpoint === 'materials' ? '<p class="hint">Zalogo spremenite ločeno z gumboma +/− v skladišču.</p>' : ''}
+      <div class="form-grid">${visibleFor(cfg.fields, (S.user || {}).role).filter((f) => !(isEdit && cfg.endpoint === 'materials' && f.name === 'stock')).map((f) => fieldHTML(f, row, prefill)).join('')}</div>
     </form>`;
   const m = openModal({
     title: isEdit ? `Uredi ${cfg.singular.toLowerCase()}` : `Nov ${cfg.singular.toLowerCase()}`,
@@ -2712,7 +2754,7 @@ function openForm(cfg, row = null, prefill = null) {
     // skrita polja (npr. cena pri monterju) se ne pošiljajo — obstoječa vrednost ostane
     const hidden = (cfg.fields || []).filter((f) => f.hideFor && f.hideFor.indexOf((S.user || {}).role) >= 0).map((f) => f.name);
     for (const f of cfg.fields) {
-      if (hidden.indexOf(f.name) >= 0) continue;
+      if (hidden.indexOf(f.name) >= 0 || (isEdit && cfg.endpoint === 'materials' && f.name === 'stock')) continue;
       if (f.type === 'items') {
         payload.items = collectItems(m.querySelector('#items-editor'));
       } else {
@@ -2814,9 +2856,21 @@ function deleteRow(cfg, id) {
   const name = row.title || row.name || row.number || `#${id}`;
   confirmDialog({
     title: `Izbriši ${cfg.singular.toLowerCase()}?`,
-    text: `Ali ste prepričani, da želite izbrisati <b>${esc(name)}</b>? Tega dejanja ni mogoče razveljaviti.`,
+    text: `Ali ste prepričani, da želite izbrisati <b>${esc(name)}</b>? Tega dejanja ni mogoče razveljaviti.${cfg.endpoint === 'projects' ? ' Projekt s povezanimi poslovnimi zapisi ne bo izbrisan.' : ''}`,
     confirmLabel: 'Izbriši',
     onConfirm: async () => {
+      if (cfg.endpoint === 'projects') {
+        try { await api(`/projects/${id}`, { method: 'DELETE' }); }
+        catch (e) {
+          if (!e.status || e.status >= 500) throw new Error('Izid brisanja ni potrjen. Osvežite seznam in preverite stanje, preden poskusite znova.');
+          throw e;
+        }
+        S.data.projects = (S.data.projects || []).filter(r => r.id !== id);
+        redrawList('projects');
+        toast('Projekt je izbrisan.');
+        try { await refreshAfterChange(cfg); } catch (_) { toast('Projekt je izbrisan, vendar osvežitev podatkov ni uspela.', 'err'); }
+        return;
+      }
       const backup = [...list];
       S.data[cfg.endpoint] = list.filter((r) => r.id !== id);
       redrawList(cfg.endpoint); // optimistično: vrstica izgine takoj
@@ -2851,20 +2905,39 @@ function markPaid(id) {
     });
 }
 
-function adjustStock(id, delta) {
-  const list = S.data.materials || [];
-  const row = list.find((r) => r.id === id);
+async function adjustStock(id, delta) {
+  if (stockInFlight.has(id)) return;
+  const row = (S.data.materials || []).find((r) => Number(r.id) === id);
   if (!row) return;
-  const prev = row.stock;
-  row.stock = Math.max(0, Number(row.stock) + delta);
-  redrawList('materials');
-  api(`/materials/${id}/adjust`, { method: 'POST', body: { delta } })
-    .then(() => loadDashboard(true).catch(() => {}))
-    .catch((e) => {
-      row.stock = prev;
-      redrawList('materials');
+  let pending = stockPending(id);
+  if (pending && pending.corrupted) return toast('Shranjeni popravek je poškodovan. Pred nadaljevanjem preverite stanje s skrbnikom.', 'err');
+  if (!pending) {
+    if (delta !== 1 && delta !== -1) return;
+    if (!window.crypto || !window.crypto.getRandomValues) return toast('Za varen popravek je potrebna povezava HTTPS.', 'err');
+    const bytes = new Uint8Array(16); window.crypto.getRandomValues(bytes);
+    pending = { delta, request_key: Array.from(bytes, x => x.toString(16).padStart(2, '0')).join('') };
+    try {
+      const text = JSON.stringify(pending);
+      localStorage.setItem(stockPendingKey(id), text);
+      if (localStorage.getItem(stockPendingKey(id)) !== text) throw new Error('shramba');
+    } catch (_) { return toast('Popravek ni poslan: brskalnik ne omogoča shranjevanja.', 'err'); }
+  }
+  stockInFlight.add(id); redrawList('materials');
+  try {
+    await api(`/materials/${id}/adjust`, { method: 'POST', body: pending });
+    localStorage.removeItem(stockPendingKey(id));
+    try { await loadResource('materials', true); }
+    catch (_) { toast('Popravek je potrjen, vendar svežega stanja ni mogoče naložiti. Osvežite stran.', 'err'); }
+    loadDashboard(true).catch(() => {});
+  } catch (e) {
+    if ([400, 403, 404, 409].includes(e.status)) {
+      localStorage.removeItem(stockPendingKey(id));
       toast(e.message, 'err');
-    });
+      await loadResource('materials', true).catch(() => {});
+    } else {
+      toast('Izid popravka ni potrjen. Uporabite »Preveri popravek«; ne vpisujte novega popravka.', 'err');
+    }
+  } finally { stockInFlight.delete(id); redrawList('materials'); }
 }
 
 // termini: najprej prihajajoči (po datumu), nato pretekli

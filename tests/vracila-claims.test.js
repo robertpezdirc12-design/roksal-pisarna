@@ -88,15 +88,13 @@ const login = async (email) => {
     console.log('  ✔ pisarna prijavo prevzame (v obdelavi)');
 
     // 4) pisarna knjiži vračilo v zalogo
-    const bookMat = await call(`/materials/${mat.id}`, {
-      token: office, method: 'PUT', body: { ...mat, stock: cleanup.materialBefore + 4 },
-    });
-    assert.strictEqual(bookMat.status, 200, 'pisarna popravi zalogo');
-    const booked = await call(`/material_returns/${vr.body.id}`, {
-      token: office, method: 'PUT',
-      body: { ...vr.body, status: 'knjizeno', booked_at: '2026-11-29 12:05:00', booked_by: 'Rok Sal' },
-    });
-    assert.strictEqual(booked.body.status, 'knjizeno');
+    const deniedBook = await call(`/material_returns/${vr.body.id}/book`, { token: monter, method: 'POST', body: {} });
+    assert.strictEqual(deniedBook.status, 403, 'monter ne more knjižiti');
+    const attempts = await Promise.all([1, 2].map(() => call(`/material_returns/${vr.body.id}/book`, {
+      token: office, method: 'POST', body: {},
+    })));
+    assert.deepStrictEqual(attempts.map(r => r.status).sort(), [200, 409], 'sočasni zahtevi knjižita le enkrat');
+    assert.strictEqual(attempts.find(r => r.status === 200).body.status, 'knjizeno');
     const after = (await call('/materials', { token: office })).body.find((m) => m.id === mat.id);
     assert.strictEqual(Number(after.stock), cleanup.materialBefore + 4, 'zaloga se poveča za vrnjeno količino');
     console.log(`  ✔ knjiženje: ${mat.sku} ${cleanup.materialBefore} → ${after.stock} ${mat.unit || ''}`);
@@ -170,7 +168,7 @@ const login = async (email) => {
       const mats = await call('/materials', { token: office });
       const m = mats.body.find((x) => x.id === cleanup.materialId);
       if (m && Number(m.stock) !== cleanup.materialBefore) {
-        await call(`/materials/${m.id}`, { token: office, method: 'PUT', body: { ...m, stock: cleanup.materialBefore } });
+        await call(`/materials/${m.id}/adjust`, { token: office, method: 'POST', body: { delta: cleanup.materialBefore - Number(m.stock), request_key: 'cleanup_stock_' + Date.now() + '_' + Math.random().toString(36).slice(2) } });
       }
     }
   }

@@ -77,7 +77,7 @@ function auth(req, res, next) {
 }
 
 const NUM_FIELDS = ['budget', 'amount', 'stock', 'price', 'min_stock', 'scale', 'height_cm', 'post_spacing',
-  'length_cm', 'post_size', 'board_w', 'board_gap', 'rev'];
+  'length_cm', 'post_size', 'board_w', 'board_gap', 'rev', 'accuracy_pct'];
 function normalize(field, value) {
   if (field.endsWith('_id')) return value === '' || value === undefined || value === null ? null : Number(value);
   if (NUM_FIELDS.includes(field)) return Number(value) || 0;
@@ -148,14 +148,13 @@ app.get('/api/dashboard', auth, async (req, res) => {
       WHERE LOWER(s.crew) LIKE ? AND s.date >= date('now') ORDER BY s.date, s.time LIMIT 8`, like);
     const openTime = await one("SELECT COUNT(*) c FROM time_entries t WHERE t.schedule_id IN (SELECT id FROM schedule WHERE LOWER(crew) LIKE ?) AND (t.ended_at IS NULL OR t.ended_at='')", like);
     // preostale števce poberemo vzporedno
-    const [mojiTermini, taTeden, opravljeni, odprtaSporocilaM, messages, lowStockM, activityM] = await Promise.all([
+    const [mojiTermini, taTeden, opravljeni, odprtaSporocilaM, messages, lowStockM] = await Promise.all([
       one("SELECT COUNT(*) c FROM schedule WHERE LOWER(crew) LIKE ? AND date >= date('now')", like),
       one("SELECT COUNT(*) c FROM schedule WHERE LOWER(crew) LIKE ? AND date >= date('now','weekday 0','-6 days') AND date < date('now','weekday 0','+1 day')", like),
       one("SELECT COUNT(*) c FROM schedule WHERE LOWER(crew) LIKE ? AND status='opravljeno'", like),
       one("SELECT COUNT(*) c FROM field_messages WHERE LOWER(user_name)=? AND status<>'reseno'", String(req.user.name || '').toLowerCase()),
       all("SELECT * FROM field_messages WHERE LOWER(user_name)=? ORDER BY id DESC LIMIT 6", String(req.user.name || '').toLowerCase()),
       all('SELECT * FROM materials WHERE stock <= min_stock ORDER BY stock LIMIT 5'),
-      all('SELECT * FROM activity ORDER BY id DESC LIMIT 6'),
     ]);
     return res.json({
       role: 'monter',
@@ -171,7 +170,8 @@ app.get('/api/dashboard', auth, async (req, res) => {
       lowStock: lowStockM.map((m) => {
         const o = { ...m }; delete o.price; delete o.cost; return o;
       }),
-      activity: activityM,
+      // Globalni dnevnik vsebuje podatke drugih projektov in ni primeren za teren.
+      activity: [],
       pipeline: [], recentProjects: [],
     });
   }
@@ -397,15 +397,31 @@ app.get('/api/mail/status', auth, guard('notifications', 'read'), (req, res) => 
 
 // ── globalno iskanje ─────────────────────────────────────────────────────────
 app.get('/api/search', auth, async (req, res) => {
-  const like = `%${(req.query.q || '').trim()}%`;
-  if (!req.query.q?.trim()) return res.json({ projects: [], clients: [], quotes: [] });
-  const projects = await dbq.all(
-    `SELECT p.*, c.name AS client_name FROM projects p LEFT JOIN clients c ON c.id=p.client_id
-     WHERE p.title LIKE ? OR p.address LIKE ? OR c.name LIKE ? LIMIT 6`
-  , like, like, like);
-  const clients = await dbq.all('SELECT * FROM clients WHERE name LIKE ? OR city LIKE ? LIMIT 6', like, like);
-  const quotes = await dbq.all('SELECT * FROM quotes WHERE number LIKE ? LIMIT 6', like);
-  res.json({ projects, clients, quotes: withComputed('quotes', quotes) });
+  const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+  if (!q) return res.json({ projects: [], clients: [], quotes: [] });
+  if (q.length > 200) return res.status(400).json({ error: 'Iskalni niz je predolg.' });
+  const like = `%${q}%`;
+  const monter = isMonter(req);
+  const crew = `%${String(req.user.name || '').toLowerCase()}%`;
+  // Omejitev po pravicah mora biti v SQL pred LIMIT, ne šele po njem.
+  const projects = can(req.user.role, 'projects', 'read') ? await dbq.all(
+    `SELECT p.id, p.title, p.status, p.address, c.name AS client_name
+     FROM projects p LEFT JOIN clients c ON c.id=p.client_id
+     WHERE (p.title LIKE ? OR p.address LIKE ? OR c.name LIKE ?)
+       ${monter ? 'AND EXISTS (SELECT 1 FROM schedule s WHERE s.project_id=p.id AND LOWER(s.crew) LIKE ?)' : ''}
+     ORDER BY p.id DESC LIMIT 6`, like, like, like, ...(monter ? [crew] : [])
+  ) : [];
+  const clients = can(req.user.role, 'clients', 'read') ? await dbq.all(
+    `SELECT c.id, c.name, c.city, c.phone FROM clients c
+     WHERE (c.name LIKE ? OR c.city LIKE ?)
+       ${monter ? 'AND EXISTS (SELECT 1 FROM projects p JOIN schedule s ON s.project_id=p.id WHERE p.client_id=c.id AND LOWER(s.crew) LIKE ?)' : ''}
+     ORDER BY c.id DESC LIMIT 6`, like, like, ...(monter ? [crew] : [])
+  ) : [];
+  const quotes = can(req.user.role, 'quotes', 'read') ? await dbq.all(
+    'SELECT id,number,status,items FROM quotes WHERE number LIKE ? ORDER BY id DESC LIMIT 6', like
+  ) : [];
+  // Za prikaz zneska potrebujemo postavke, a jih ne vračamo iskalniku.
+  res.json({ projects, clients, quotes: quotes.map(q => ({ id: q.id, number: q.number, status: q.status, total: quoteTotal(JSON.parse(q.items || '[]')) })) });
 });
 
 // ── generični CRUD ───────────────────────────────────────────────────────────
@@ -629,6 +645,8 @@ const POLICY = {
 const NARROW = {
   // monter zalogo popravi, strukture materiala ne ureja
   materials: { create: ['admin', 'prodaja'], update: ['admin', 'prodaja'], delete: ['admin', 'prodaja'] },
+  time_entries: { create: ['admin', 'prodaja'], update: ['admin', 'prodaja'], delete: ['admin', 'prodaja'] },
+  field_reports: { delete: ['admin', 'prodaja'] },
   // računovodstvo račune izda in popravi, briše pa jih le administrator (revizijska sled)
   invoices: { delete: ['admin'] },
   // monter s terena sporočilo odda; prevzem/reševanje je stvar pisarne
@@ -705,6 +723,68 @@ async function scopeRows(resource, rows, req) {
   return rows;
 }
 
+// Preverjanje izrecnih povezav pri terenskem vnosu; podatki avtorja niso odjemalčevi.
+// Še vedno uporablja obstoječo besedilno dodelitev ekipe (ni nadomestilo za ID relacijo).
+async function validateFieldWrite(req, resource, body, existing = null) {
+  if (!isMonter(req)) return null;
+  const guarded = ['field_messages', 'field_reports', 'material_returns', 'warranty_claims', 'measurements', 'sketches'];
+  if (!guarded.includes(resource)) return null;
+  const own = String(req.user.name || '').trim().toLowerCase();
+  if (!own) return 'Uporabniškega imena ni mogoče preveriti.';
+  const contains = crew => String(crew || '').toLowerCase().includes(own);
+  const ref = (key) => {
+    const v = body[key] !== undefined ? body[key] : existing && existing[key];
+    if (v === '' || v === null || v === undefined) return null;
+    const n = Number(v);
+    return Number.isSafeInteger(n) && n > 0 ? n : NaN;
+  };
+  let pid = ref('project_id');
+  const sid = ['field_messages', 'field_reports'].includes(resource) ? ref('schedule_id') : null;
+  const rid = resource === 'material_returns' ? ref('report_id') : null;
+  const cid = resource === 'warranty_claims' ? ref('client_id') : null;
+  if ([pid, sid, rid, cid].some(Number.isNaN)) return 'Povezava do zapisa ni veljavna.';
+  let schedule = null;
+  if (sid) {
+    schedule = await dbq.get('SELECT * FROM schedule WHERE id=?', sid);
+    if (!schedule || !contains(schedule.crew)) return 'Do izbranega termina nimate dostopa.';
+    const schedProject = schedule.project_id ? Number(schedule.project_id) : null;
+    if (pid && pid !== schedProject) return 'Termin in projekt se ne ujemata.';
+    pid = schedProject; body.project_id = pid;
+  }
+  if (rid) {
+    const report = await dbq.get('SELECT * FROM field_reports WHERE id=?', rid);
+    if (!report || !contains(report.crew)) return 'Do izbranega poročila nimate dostopa.';
+    const reportProject = report.project_id ? Number(report.project_id) : null;
+    if (pid && pid !== reportProject) return 'Poročilo in projekt se ne ujemata.';
+    pid = reportProject; body.project_id = pid;
+  }
+  let project = null;
+  if (pid) {
+    project = await dbq.get('SELECT * FROM projects WHERE id=?', pid);
+    const scheduled = await dbq.all('SELECT crew FROM schedule WHERE project_id=?', pid);
+    if (!project || !scheduled.some(x => contains(x.crew))) return 'Do izbranega projekta nimate dostopa.';
+  }
+  if (resource === 'warranty_claims' && cid) {
+    if (project) {
+      if (Number(project.client_id) !== cid) return 'Kupec in projekt se ne ujemata.';
+    } else {
+      const rows = await dbq.all('SELECT s.crew FROM projects p JOIN schedule s ON s.project_id=p.id WHERE p.client_id=?', cid);
+      if (!rows.some(x => contains(x.crew))) return 'Do izbranega kupca nimate dostopa.';
+    }
+  }
+  if (resource === 'field_reports') {
+    if (body.invoice_id !== undefined && String(body.invoice_id || '') !== String(existing?.invoice_id || '')) return 'Povezavo z računom ureja pisarna.';
+    body.crew = schedule ? schedule.crew : existing ? existing.crew : req.user.name;
+  }
+  if (resource === 'measurements' || resource === 'sketches') {
+    for (const field of ['drawing_id', 'quote_id']) {
+      if (body[field] !== undefined && String(body[field] || '') !== String(existing?.[field] || '')) return 'Povezave s ponudbo in načrtom ureja pisarna.';
+    }
+    body.created_by = existing ? existing.created_by : req.user.name;
+  }
+  return null;
+}
+
 // tabele, kjer monter vidi in ureja le svoje zapise
 const OWN_TABLES = ['measurements', 'sketches'];
 for (const [key, cfg] of Object.entries(RESOURCES)) {
@@ -725,16 +805,18 @@ for (const [key, cfg] of Object.entries(RESOURCES)) {
   app.get(`${base}/:id`, auth, guard(key, 'read'), async (req, res) => {
     const row = await dbq.get(`SELECT * FROM ${cfg.table} WHERE id=?`, req.params.id);
     if (!row) return res.status(404).json({ error: 'Zapis ni najden.' });
-    if (req.user.role === 'monter' && OWN_TABLES.includes(key) && row.created_by &&
-        String(row.created_by).toLowerCase() !== String(req.user.name).toLowerCase()) {
-      return res.status(403).json({ error: 'Ta zapis je shranil nekdo drug.' });
-    }
-    res.json(withComputed(cfg.table, [row], { sig: true })[0]);
+    // Enaka omejitev in odstranjevanje občutljivih polj kot na seznamu:
+    // neposredni URL z ID-jem ne sme zaobiti pravic monterja.
+    const visible = await scopeRows(key, [row], req);
+    if (!visible.length) return res.status(404).json({ error: 'Zapis ni najden.' });
+    res.json(withComputed(cfg.table, visible, { sig: true })[0]);
   });
 
   app.post(base, auth, guard(key, 'create'), async (req, res) => {
     const body = { ...(req.body || {}) };
     if (typeof cfg.beforeCreate === 'function') Object.assign(body, await cfg.beforeCreate(req, body));
+    const fieldError = await validateFieldWrite(req, key, body);
+    if (fieldError) return res.status(403).json({ error: fieldError });
     for (const f of cfg.required) {
       if (!body[f] || String(body[f]).trim() === '') {
         const labels = { title: 'Naziv', name: 'Ime', number: 'Številka', date: 'Datum' };
@@ -745,6 +827,22 @@ for (const [key, cfg] of Object.entries(RESOURCES)) {
     const stamp = () => new Date().toISOString().slice(0, 19).replace('T', ' ');
     if (cfg.fields.includes('created_at') && !body.created_at) body.created_at = stamp();
     if (cfg.fields.includes('updated_at') && !body.updated_at) body.updated_at = body.created_at || stamp();
+    if (key === 'quotes') {
+      const fail = (status, message) => Object.assign(new Error(message), { status });
+      try {
+        const row = await db.transactionSteps(function* () {
+          yield* lockQuoteOperations();
+          const vals = cfg.fields.map(f => normalize(f, body[f]));
+          const projectId = normalize('project_id', body.project_id);
+          if (projectId && !(yield { sql: 'SELECT id FROM projects WHERE id=?', args: [projectId] })) throw fail(409, 'Povezan projekt ne obstaja več.');
+          const info = yield { sql: `INSERT INTO quotes (${cfg.fields.join(',')},group_no,rev) VALUES (${cfg.fields.map(() => '?').join(',')},?,?)`, args: [...vals, body.number, 'A'], method: 'run' };
+          const created = yield { sql: 'SELECT * FROM quotes WHERE id=?', args: [info.lastInsertRowid] };
+          yield { sql: 'INSERT INTO activity (user_name,text) VALUES (?,?)', args: [req.user.name || '', `doda ponudbo »${created.number}«`], method: 'run' };
+          return created;
+        });
+        return res.status(201).json(withComputed('quotes', [row])[0]);
+      } catch (err) { if (err.status) return res.status(err.status).json({ error: err.message }); throw err; }
+    }
     const vals = cfg.fields.map((f) => normalize(f, body[f]));
     const info = await dbq.run(`INSERT INTO ${cfg.table} (${cfg.fields.join(',')}) VALUES (${cfg.fields.map(() => '?').join(',')})`, ...vals);
     // nova ponudba je vedno svoja skupina z različico A
@@ -768,19 +866,49 @@ for (const [key, cfg] of Object.entries(RESOURCES)) {
 
   // monter ureja in briše le svoje zajeme (tuje vidi, če mu jih pisarna dodeli)
   const ownOnly = async (req, res, next) => {
-    if (!req.user || req.user.role !== 'monter' || !OWN_TABLES.includes(key)) return next();
-    const row = await dbq.get(`SELECT created_by FROM ${cfg.table} WHERE id=?`, req.params.id);
+    if (!isMonter(req) || (!OWN_TABLES.includes(key) && key !== 'field_reports')) return next();
+    const col = key === 'field_reports' ? 'crew' : 'created_by';
+    const row = await dbq.get(`SELECT ${col} FROM ${cfg.table} WHERE id=?`, req.params.id);
     if (!row) return res.status(404).json({ error: 'Zapis ni najden.' });
-    if (String(row.created_by || '') && String(row.created_by).toLowerCase() !== String(req.user.name).toLowerCase()) {
-      return res.status(403).json({ error: 'Ta zapis je shranil nekdo drug — ureja ga lahko le on ali pisarna.' });
-    }
+    const owner = String(row[col] || ''), me = String(req.user.name || '').trim().toLowerCase();
+    const allowed = !!me && (key === 'field_reports' ? owner.toLowerCase().includes(me) : owner.toLowerCase() === me);
+    if (!allowed) return res.status(404).json({ error: 'Zapis ni najden.' });
+    req.fieldOwner = { col, value: owner };
     next();
   };
 
   app.put(`${base}/:id`, auth, guard(key, 'update'), ownOnly, async (req, res) => {
     const body = req.body || {};
+    if (key === 'quotes') {
+      const fail = (status, message) => Object.assign(new Error(message), { status });
+      try {
+        const row = await db.transactionSteps(function* () {
+          yield* lockQuoteOperations();
+          const existing = yield { sql: 'SELECT * FROM quotes WHERE id=?', args: [req.params.id] };
+          if (!existing) throw fail(404, 'Zapis ni najden.');
+          if (existing.accepted_at) throw fail(409, 'Spletno potrjene ponudbe ni mogoče urejati.');
+          const vals = cfg.fields.map(f => normalize(f, body[f] !== undefined ? body[f] : existing[f]));
+          const projectId = vals[cfg.fields.indexOf('project_id')];
+          if (projectId && !(yield { sql: 'SELECT id FROM projects WHERE id=?', args: [projectId] })) throw fail(409, 'Povezan projekt ne obstaja več.');
+          yield { sql: `UPDATE quotes SET ${cfg.fields.map(f => `${f}=?`).join(',')} WHERE id=?`, args: [...vals, req.params.id], method: 'run' };
+          const fresh = yield { sql: 'SELECT * FROM quotes WHERE id=?', args: [req.params.id] };
+          yield { sql: 'INSERT INTO activity (user_name,text) VALUES (?,?)', args: [req.user.name || '', `uredi ponudbo »${fresh.number}«`], method: 'run' };
+          return fresh;
+        });
+        return res.json(withComputed('quotes', [row])[0]);
+      } catch (err) { if (err.status) return res.status(err.status).json({ error: err.message }); throw err; }
+    }
     const existing = await dbq.get(`SELECT * FROM ${cfg.table} WHERE id=?`, req.params.id);
     if (!existing) return res.status(404).json({ error: 'Zapis ni najden.' });
+    const fieldError = await validateFieldWrite(req, key, body, existing);
+    if (fieldError) return res.status(403).json({ error: fieldError });
+    if (key === 'quotes' && existing.accepted_at) return res.status(409).json({ error: 'Spletno potrjene ponudbe ni mogoče urejati.' });
+    if (key === 'materials' && Object.prototype.hasOwnProperty.call(body, 'stock')) {
+      return res.status(409).json({ error: 'Zalogo spreminjajte z namenskim popravkom, ne z urejanjem materiala.' });
+    }
+    if (key === 'material_returns' && (existing.status !== 'za_knjizenje' || (body.status !== undefined && body.status !== 'za_knjizenje') || body.booked_at || body.booked_by)) {
+      return res.status(409).json({ error: 'Vračilo knjižite z namenskim gumbom; knjiženega zapisa ni mogoče urejati.' });
+    }
 
     // ── v3.14: izdan načrt je zaklenjen (Sklop 3)
     if (cfg.table === 'drawings') {
@@ -808,22 +936,108 @@ for (const [key, cfg] of Object.entries(RESOURCES)) {
       }
     }
 
-    const sets = cfg.fields.map((f) => `${f}=?`).join(',');
-    const vals = cfg.fields.map((f) => normalize(f, body[f] !== undefined ? body[f] : existing[f]));
+    // Podatki materiala ne smejo prepisati sočasno spremenjene zaloge.
+    const updateFields = key === 'materials' ? cfg.fields.filter(f => f !== 'stock') : cfg.fields;
+    const sets = updateFields.map((f) => `${f}=?`).join(',');
+    const vals = updateFields.map((f) => normalize(f, body[f] !== undefined ? body[f] : existing[f]));
     const touch = cfg.table === 'drawings' ? `, updated_at=?` : '';
-    await dbq.run(`UPDATE ${cfg.table} SET ${sets}${touch} WHERE id=?`, ...vals, ...(touch ? [new Date().toISOString().slice(0, 19).replace('T', ' ')] : []), req.params.id);
+    const pendingOnly = key === 'material_returns' ? " AND status='za_knjizenje'" : key === 'quotes' ? " AND (accepted_at IS NULL OR accepted_at='')" : '';
+    const ownClause = req.fieldOwner ? ` AND ${req.fieldOwner.col}=?` : '';
+    const result = await dbq.run(`UPDATE ${cfg.table} SET ${sets}${touch} WHERE id=?${pendingOnly}${ownClause}`, ...vals, ...(touch ? [new Date().toISOString().slice(0, 19).replace('T', ' ')] : []), req.params.id, ...(req.fieldOwner ? [req.fieldOwner.value] : []));
+    if (req.fieldOwner && !result.changes) return res.status(409).json({ error: 'Zapis se je medtem spremenil. Osvežite stran.' });
+    if (pendingOnly && !result.changes) return res.status(409).json({ error: key === 'quotes' ? 'Ponudba je medtem že potrjena ali odstranjena.' : 'Vračilo je medtem že knjiženo.' });
     const row = await dbq.get(`SELECT * FROM ${cfg.table} WHERE id=?`, req.params.id);
     await logActivity(req.user, `uredi ${cfg.label} »${row.title || row.name || row.number || ''}«`);
     res.json(withComputed(cfg.table, [row])[0]);
   });
 
   app.delete(`${base}/:id`, auth, guard(key, 'delete'), ownOnly, async (req, res) => {
+    if (key === 'quotes') {
+      const fail = (status, message) => Object.assign(new Error(message), { status });
+      try {
+        await db.transactionSteps(function* () {
+          yield* lockQuoteOperations();
+          const row = yield { sql: 'SELECT * FROM quotes WHERE id=?', args: [req.params.id] };
+          if (!row) throw fail(404, 'Zapis ni najden.');
+          const group = yield { sql: 'SELECT * FROM quotes WHERE group_no=? OR id=?', args: [row.group_no || row.number, row.id], method: 'all' };
+          if (group.some(r => r.accepted_at)) throw fail(409, 'Ponudbe v skupini s spletno potrditvijo ni mogoče izbrisati.');
+          const children = yield { sql: 'SELECT id FROM quotes WHERE parent_id=? LIMIT 1', args: [row.id] };
+          if (children) throw fail(409, 'Ponudbe ni mogoče izbrisati, ker je osnova za druge različice.');
+          yield { sql: 'DELETE FROM quotes WHERE id=?', args: [row.id], method: 'run' };
+          yield { sql: 'INSERT INTO activity (user_name,text) VALUES (?,?)', args: [req.user.name || '', `izbriše ponudbo »${row.number}«`], method: 'run' };
+        });
+        return res.json({ ok: true });
+      } catch (err) { if (err.status) return res.status(err.status).json({ error: err.message }); throw err; }
+    }
+    if (key === 'projects') {
+      const fail = (status, message) => Object.assign(new Error(message), { status });
+      try {
+        await db.transactionSteps(function* () {
+          yield* lockQuoteOperations();
+          yield { sql: 'UPDATE projects SET id=id WHERE id=?', args: [req.params.id], method: 'run' };
+          const project = yield { sql: 'SELECT * FROM projects WHERE id=?', args: [req.params.id] };
+          if (!project) throw fail(404, 'Zapis ni najden.');
+          // Namesto kaskadnega izbrisa ali izgube povezav v različnih bazah
+          // blokiramo izbris projekta, ki že vsebuje poslovne zapise.
+          const refs = [
+            ['quotes','ponudbe'], ['invoices','računi'], ['schedule','termini'], ['measurements','izmere'],
+            ['sketches','skice'], ['drawings','načrti'], ['field_reports','poročila'], ['field_messages','sporočila'],
+            ['time_entries','evidence časa'], ['project_costs','stroški'], ['purchase_orders','naročilnice'],
+            ['material_returns','vračila'], ['warranty_claims','garancijske prijave'], ['notifications','obvestila'],
+          ];
+          const counts = yield { sql: refs.map(([table]) => `SELECT ? AS label, COUNT(*) AS c FROM ${table} WHERE project_id=?`).join(' UNION ALL '), args: refs.flatMap(([, label]) => [label, req.params.id]), method: 'all' };
+          const found = counts.filter(row => Number(row.c)).map(row => row.label);
+          if (found.length) throw fail(409, `Projekta ni mogoče izbrisati, ker so nanj vezani zapisi: ${found.join(', ')}. Obrnite se na skrbnika; zapisi se ne izbrišejo samodejno.`);
+          yield { sql: 'DELETE FROM projects WHERE id=?', args: [req.params.id], method: 'run' };
+          yield { sql: 'INSERT INTO activity (user_name,text) VALUES (?,?)', args: [req.user.name || '', `izbriše projekt »${project.title || ''}«`], method: 'run' };
+        });
+        return res.json({ ok: true });
+      } catch (err) { if (err.status) return res.status(err.status).json({ error: err.message }); throw err; }
+    }
     const row = await dbq.get(`SELECT * FROM ${cfg.table} WHERE id=?`, req.params.id);
     if (!row) return res.status(404).json({ error: 'Zapis ni najden.' });
-    await dbq.run(`DELETE FROM ${cfg.table} WHERE id=?`, req.params.id);
+    const deleted = await dbq.run(`DELETE FROM ${cfg.table} WHERE id=?${key === 'quotes' ? " AND (accepted_at IS NULL OR accepted_at='')" : ''}${req.fieldOwner ? ` AND ${req.fieldOwner.col}=?` : ''}`, req.params.id, ...(req.fieldOwner ? [req.fieldOwner.value] : []));
+    if (req.fieldOwner && !deleted.changes) return res.status(409).json({ error: 'Zapis se je medtem spremenil. Osvežite stran.' });
+    if (key === 'quotes' && !deleted.changes) return res.status(409).json({ error: 'Spletno potrjene ponudbe ni mogoče izbrisati.' });
     await logActivity(req.user, `izbriše ${cfg.label} »${row.title || row.name || row.number || ''}«`);
     res.json({ ok: true });
   });
+}
+
+// Knjiženje vračila je ena transakcija in je varno pri ponovnem kliku.
+app.post('/api/material_returns/:id/book', auth, guard('material_returns', 'update'), async (req, res) => {
+  const fail = (status, message) => Object.assign(new Error(message), { status });
+  try {
+    const row = await db.transactionSteps(function* () {
+      // Pogojni UPDATE hkrati serializira sočasne zahteve na PostgreSQL.
+      const stamp = new Date().toISOString().slice(0, 19).replace('T', ' ');
+      const changed = yield { sql: "UPDATE material_returns SET status='knjizeno', booked_at=?, booked_by=? WHERE id=? AND status='za_knjizenje'", args: [stamp, req.user.name || '', req.params.id], method: 'run' };
+      if (!changed.changes) {
+        const existing = yield { sql: 'SELECT * FROM material_returns WHERE id=?', args: [req.params.id] };
+        if (!existing) throw fail(404, 'Vračilo ni najdeno.');
+        throw fail(409, 'Vračilo je že knjiženo ali ni pripravljeno za knjiženje.');
+      }
+      const entry = yield { sql: 'SELECT * FROM material_returns WHERE id=?', args: [req.params.id] };
+      const qty = Number(entry.qty);
+      if (!Number.isFinite(qty) || qty <= 0) throw fail(400, 'Vračilo mora imeti pozitivno količino.');
+      if (entry.material_id) {
+        const stock = yield { sql: 'UPDATE materials SET stock=stock+? WHERE id=?', args: [qty, entry.material_id], method: 'run' };
+        if (!stock.changes) throw fail(409, 'Povezanega materiala ni več v skladišču. Vračilo ni bilo knjiženo.');
+      }
+      yield { sql: 'INSERT INTO activity (user_name, text) VALUES (?,?)', args: [req.user.name || '', `knjiži vračilo »${entry.name || ''}« (${qty} ${entry.unit || ''})`], method: 'run' };
+      return entry;
+    });
+    res.json(row);
+  } catch (err) {
+    if (err.status) return res.status(err.status).json({ error: err.message });
+    throw err;
+  }
+});
+
+// Skupni vrstni red zaklepanja za potrditev, urejanje/ustvarjanje ponudbe in brisanje projekta.
+function* lockQuoteOperations() {
+  yield { sql: 'INSERT INTO quote_accept_lock (id) VALUES (?) ON CONFLICT (id) DO NOTHING', args: [1], method: 'run' };
+  yield { sql: 'UPDATE quote_accept_lock SET id=id WHERE id=?', args: [1], method: 'run' };
 }
 
 // ── spletna potrditev ponudbe (v2.1) ────────────────────────────────────────
@@ -832,78 +1046,71 @@ for (const [key, cfg] of Object.entries(RESOURCES)) {
 const quoteByToken = async (token) =>
   token ? await dbq.get('SELECT * FROM quotes WHERE accept_token = ?', String(token)) : null;
 
-async function publicQuotePayload(quote) {
-  const items = JSON.parse(quote.items || '[]');
-  const project = quote.project_id ? await dbq.get('SELECT * FROM projects WHERE id=?', quote.project_id) : null;
-  const client = quote.client_id
-    ? await dbq.get('SELECT * FROM clients WHERE id=?', quote.client_id)
-    : (project ? await dbq.get('SELECT * FROM clients WHERE id=?', project.client_id) : null);
-  // vse različice iste ponudbe (A/B/C) — stranka lahko preklaplja
-  const siblings = await dbq.all('SELECT * FROM quotes WHERE group_no = ? ORDER BY rev', quote.group_no || quote.number);
-  const ensureToken = async (row) => {
-    if (row.accept_token) return row.accept_token;
-    const t = crypto.randomBytes(12).toString('hex');
-    await dbq.run('UPDATE quotes SET accept_token=? WHERE id=?', t, row.id);
-    return t;
-  };
-  const group = await Promise.all(siblings.map(async (row) => {
-    const its = JSON.parse(row.items || '[]');
-    return {
-      rev: row.rev || 'A',
-      variant: row.variant || '',
-      number: row.number,
-      total: quoteTotal(its),
-      token: await ensureToken(row),
-      status: row.status,
-      accepted: !!row.accepted_at,
-      accepted_at: row.accepted_at || '',
-      is_current: row.id === quote.id,
-    };
-  }));
-  // 3D predogled: parametri iz povezane delavniške risbe (ali najnovejše risbe projekta)
-  let drawing = quote.drawing_id ? await dbq.get('SELECT * FROM drawings WHERE id=?', quote.drawing_id) : null;
-  if (!drawing && quote.project_id) {
-    drawing = await dbq.get('SELECT * FROM drawings WHERE project_id=? ORDER BY id DESC LIMIT 1', quote.project_id);
-  }
-  const model = drawing ? {
-    system: drawing.system,
-    length_cm: drawing.length_cm,
-    height_cm: drawing.height_cm,
-    post_spacing: drawing.post_spacing,
-    post_size: drawing.post_size,
-    board_w: drawing.board_w,
-    board_gap: drawing.board_gap,
-    board_dir: drawing.board_dir,
-    title: drawing.title,
-    rev: drawing.rev || 1,
-  } : null;
+// Pogojni zapis prepreči, da vzporedno ustvarjanje razveljavi že izdano povezavo.
+async function ensureQuoteToken(id) {
+  const candidate = crypto.randomBytes(12).toString('hex');
+  await dbq.run("UPDATE quotes SET accept_token=? WHERE id=? AND (accept_token IS NULL OR accept_token='')", candidate, id);
+  const row = await dbq.get('SELECT accept_token FROM quotes WHERE id=?', id);
+  return row && row.accept_token;
+}
 
+// Skupina mora tvoriti eno povezano drevo različnih različic istega posla.
+function validQuoteGroup(rows, quote) {
+  if (!rows.length || rows.some(r => String(r.client_id || '') !== String(quote.client_id || '') || String(r.project_id || '') !== String(quote.project_id || ''))) return false;
+  const byId = new Map(rows.map(r => [Number(r.id), r]));
+  if (byId.size !== rows.length || rows.filter(r => !r.parent_id).length !== 1) return false;
+  for (const row of rows) {
+    let cur = row; const seen = new Set();
+    while (cur.parent_id) {
+      if (seen.has(Number(cur.id))) return false;
+      seen.add(Number(cur.id)); cur = byId.get(Number(cur.parent_id));
+      if (!cur) return false;
+    }
+  }
+  return true;
+}
+
+// Kanonična vsebina izbrane različice: enaka funkcija za prikaz in shranjevanje.
+function quoteTerms(quote, project, client, drawing) {
+  const items = JSON.parse(quote.items || '[]');
   return {
     number: quote.number,
-    status: quote.status,
     group_no: quote.group_no || quote.number,
-    model,
-    rev: quote.rev || 'A',
-    variant: quote.variant || '',
-    group,
-    items: items.map((i) => ({ desc: i.desc, qty: i.qty, unit: i.unit, price: i.price })),
-    total: quoteTotal(items),
-    notes: quote.notes || '',
-    valid_until: quote.valid_until || '',
+    model: drawing ? { system: drawing.system, length_cm: drawing.length_cm, height_cm: drawing.height_cm,
+      post_spacing: drawing.post_spacing, post_size: drawing.post_size, board_w: drawing.board_w,
+      board_gap: drawing.board_gap, board_dir: drawing.board_dir, title: drawing.title, rev: drawing.rev || 1 } : null,
+    rev: quote.rev || 'A', variant: quote.variant || '',
+    items: items.map(i => ({ desc: i.desc, qty: i.qty, unit: i.unit, price: i.price })),
+    total: quoteTotal(items), notes: quote.notes || '', valid_until: quote.valid_until || '',
+    disclaimer: 'Cene so v EUR. DDV se obračuna po veljavni zakonodaji. V ceni montaže je zajeta izvedba po priloženi risbi; morebitna odstopanja na terenu se obračunajo po dogovoru.',
     client: client ? { name: client.name, city: client.city, address: client.address, tax_no: client.tax_no } : null,
     project: project ? { title: project.title, address: project.address, kind: project.kind } : null,
-    accepted: !!quote.accepted_at,
-    accepted_at: quote.accepted_at || '',
-    accepted_by: quote.accepted_by || '',
-    has_sig: !!quote.accepted_sig,
-    signature: quote.accepted_sig || '',
-    company: {
-      name: 'Roksal d.o.o.',
-      line: 'WPC WoodCore · terase, ograje, fasade, pregradne stene, napušči',
-      address: 'Ljubljanska cesta 24, 4000 Kranj',
-      contact: '04 201 55 20 · info@roksal.si',
-      tax_no: 'SI11223344',
-    },
+    company: { name: 'Roksal d.o.o.', line: 'WPC WoodCore · terase, ograje, fasade, pregradne stene, napušči',
+      address: 'Ljubljanska cesta 24, 4000 Kranj', contact: '04 201 55 20 · info@roksal.si', tax_no: 'SI11223344' },
+  };
+}
+function quoteTermsHash(terms) { return crypto.createHash('sha256').update(JSON.stringify(terms)).digest('hex'); }
+
+async function publicQuotePayload(quote) {
+  const project = quote.project_id ? await dbq.get('SELECT * FROM projects WHERE id=?', quote.project_id) : null;
+  const clientId = quote.client_id || (project && project.client_id);
+  const client = clientId ? await dbq.get('SELECT * FROM clients WHERE id=?', clientId) : null;
+  const siblings = await dbq.all('SELECT * FROM quotes WHERE group_no = ? OR id=? ORDER BY rev', quote.group_no || quote.number, quote.id);
+  if (!validQuoteGroup(siblings, quote)) return null;
+  const group = await Promise.all(siblings.map(async (row) => ({
+    rev: row.rev || 'A', variant: row.variant || '', number: row.number,
+    total: quoteTotal(JSON.parse(row.items || '[]')), token: await ensureQuoteToken(row.id),
+    status: row.status, accepted: !!row.accepted_at, accepted_at: row.accepted_at || '', is_current: row.id === quote.id,
+  })));
+  let drawing = quote.drawing_id ? await dbq.get('SELECT * FROM drawings WHERE id=?', quote.drawing_id) : null;
+  if (!drawing && quote.project_id) drawing = await dbq.get('SELECT * FROM drawings WHERE project_id=? ORDER BY id DESC LIMIT 1', quote.project_id);
+  const stored = quote.accepted_at ? await dbq.get('SELECT * FROM quote_acceptance_snapshots WHERE quote_id=?', quote.id) : null;
+  const terms = stored ? JSON.parse(stored.terms_json) : quoteTerms(quote, project, client, drawing);
+  if (stored && quoteTermsHash(terms) !== stored.terms_hash) throw new Error('Posnetek ponudbe ni skladen s shranjenim kontrolnim zapisom.');
+  return {
+    ...terms, terms_hash: stored ? stored.terms_hash : quoteTermsHash(terms), snapshot_recorded: !!stored,
+    status: quote.status, group, accepted: !!quote.accepted_at, accepted_at: quote.accepted_at || '',
+    accepted_by: quote.accepted_by || '', has_sig: !!quote.accepted_sig, signature: quote.accepted_sig || '',
   };
 }
 
@@ -911,12 +1118,9 @@ async function publicQuotePayload(quote) {
 app.post('/api/quotes/:id/share', auth, guard('quotes', 'write'), async (req, res) => {
   const q = await dbq.get('SELECT * FROM quotes WHERE id=?', req.params.id);
   if (!q) return res.status(404).json({ error: 'Ponudba ni najdena.' });
-  let token = q.accept_token;
-  if (!token) {
-    token = crypto.randomBytes(12).toString('hex');
-    await dbq.run('UPDATE quotes SET accept_token=? WHERE id=?', token, q.id);
-    await logActivity(req.user, `ustvari spletno potrditev za ponudbo ${q.number}`);
-  }
+  const token = await ensureQuoteToken(q.id);
+  if (!token) return res.status(404).json({ error: 'Ponudba ni najdena.' });
+  if (!q.accept_token) await logActivity(req.user, `ustvari spletno potrditev za ponudbo ${q.number}`);
   const proto = (req.headers['x-forwarded-proto'] || req.protocol || 'http').split(',')[0];
   const host = req.headers['x-forwarded-host'] || req.headers.host || 'localhost:3000';
   res.json({
@@ -1211,11 +1415,8 @@ app.post('/api/quotes/:id/remind', auth, guard('quotes', 'update'), async (req, 
   const recipient = String(b.recipient || (client && client.email) || '').trim();
   if (!recipient) return res.status(400).json({ error: 'Stranka nima e-pošte — vnesite naslov.' });
 
-  let token = q.accept_token || '';
-  if (!token) {
-    token = crypto.randomBytes(12).toString('hex');
-    await dbq.run('UPDATE quotes SET accept_token=? WHERE id=?', token, q.id);
-  }
+  const token = await ensureQuoteToken(q.id);
+  if (!token) return res.status(404).json({ error: 'Ponudba ni najdena.' });
   const proto = (req.headers['x-forwarded-proto'] || req.protocol || 'http').split(',')[0];
   const host = req.headers['x-forwarded-host'] || req.headers.host || 'localhost:3000';
   const url = `${proto}://${host}/potrditev.html?t=${token}`;
@@ -1263,64 +1464,108 @@ app.get('/api/public/quote/:token', async (req, res) => {
   if (!q.viewed_at) {
     await dbq.run("UPDATE quotes SET viewed_at=? WHERE id=?", new Date().toISOString().slice(0, 19).replace('T', ' '), q.id);
   }
-  res.json(await publicQuotePayload(q));
+  const payload = await publicQuotePayload(q);
+  if (!payload) return res.status(409).json({ error: 'Skupina ponudbe ni usklajena. Obrnite se na pisarno.' });
+  res.json(payload);
 });
 
 // javno: potrditev ponudbe (podpis ali ime + datum + ura + IP)
 app.post('/api/public/quote/:token/accept', async (req, res) => {
-  const q = await quoteByToken(req.params.token);
-  if (!q) return res.status(404).json({ error: 'Ponudba ne obstaja ali je povezava preklicana.' });
-  if (q.accepted_at) return res.status(409).json({ error: 'Ta ponudba je že potrjena.', accepted_at: q.accepted_at, accepted_by: q.accepted_by });
   const body = req.body || {};
   const name = String(body.name || '').trim();
   const sig = String(body.signature || '');
-  if (name.length < 3) return res.status(400).json({ error: 'Vnesite ime in priimek (najmanj 3 znake).' });
+  if (name.length < 3 || name.length > 200) return res.status(400).json({ error: 'Vnesite ime in priimek (3–200 znakov).' });
   if (!sig && !body.confirm_typed) return res.status(400).json({ error: 'Dodajte podpis ali potrdite z vpisanim imenom.' });
   if (sig.length > 400000) return res.status(413).json({ error: 'Podpis je prevelik.' });
+  if (sig && !/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(sig)) return res.status(400).json({ error: 'Podpis ni veljaven PNG.' });
+  if (typeof body.terms_hash !== 'string' || !/^[a-f0-9]{64}$/.test(body.terms_hash)) return res.status(400).json({ error: 'Ponudbo ponovno odprite in preverite pogoje pred potrditvijo.' });
   const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
   const ip = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || '';
-  await dbq.run(`UPDATE quotes SET status='sprejeto', accepted_at=?, accepted_by=?, accepted_ip=?, accepted_sig=? WHERE id=?`, now, name, ip, sig, q.id);
+  const fail = (status, message) => Object.assign(new Error(message), { status });
+  try {
+    const result = await db.transactionSteps(function* () {
+      // Ena vrstica serializira vse javne potrditve tudi med instancami.
+      yield* lockQuoteOperations();
+      // Zaklenemo vrstico pred branjem, da je pisarna ne more sočasno spremeniti.
+      yield { sql: 'UPDATE quotes SET id=id WHERE accept_token=?', args: [req.params.token], method: 'run' };
+      const q = yield { sql: 'SELECT * FROM quotes WHERE accept_token=?', args: [req.params.token] };
+      if (!q) throw fail(404, 'Ponudba ne obstaja ali je povezava preklicana.');
+      const group = q.group_no || q.number;
+      yield { sql: 'UPDATE quotes SET id=id WHERE group_no=? OR id=?', args: [group, q.id], method: 'run' };
+      const siblings = yield { sql: 'SELECT * FROM quotes WHERE group_no=? OR id=?', args: [group, q.id], method: 'all' };
+      // Različice različnih kupcev/projektov niso varna skupina. Brez ugibanja.
+      if (!validQuoteGroup(siblings, q))
+        throw fail(409, 'Skupina ponudbe ni usklajena. Obrnite se na pisarno.');
+      if (siblings.some(x => x.accepted_at)) throw fail(409, 'Ponudba ali druga različica je že potrjena. Osvežite stran in preverite stanje.');
+      if (q.status === 'ni_izbrana' || q.status === 'zavrnjeno') throw fail(409, 'Te različice ni mogoče potrditi. Obrnite se na pisarno.');
+      // Zaklenemo obstoječe povezane zapise pred ponovnim branjem prikazanih pogojev.
+      let project = null, client = null, drawing = null;
+      if (q.project_id) {
+        yield { sql: 'UPDATE projects SET id=id WHERE id=?', args: [q.project_id], method: 'run' };
+        project = yield { sql: 'SELECT * FROM projects WHERE id=?', args: [q.project_id] };
+      }
+      const clientId = q.client_id || (project && project.client_id);
+      if (clientId) {
+        yield { sql: 'UPDATE clients SET id=id WHERE id=?', args: [clientId], method: 'run' };
+        client = yield { sql: 'SELECT * FROM clients WHERE id=?', args: [clientId] };
+      }
+      if (q.drawing_id) drawing = yield { sql: 'SELECT * FROM drawings WHERE id=?', args: [q.drawing_id] };
+      if (!drawing && q.project_id) drawing = yield { sql: 'SELECT * FROM drawings WHERE project_id=? ORDER BY id DESC LIMIT 1', args: [q.project_id] };
+      if (drawing) {
+        yield { sql: 'UPDATE drawings SET id=id WHERE id=?', args: [drawing.id], method: 'run' };
+        drawing = yield { sql: 'SELECT * FROM drawings WHERE id=?', args: [drawing.id] };
+      }
+      const terms = quoteTerms(q, project, client, drawing), hash = quoteTermsHash(terms);
+      if (hash !== body.terms_hash) throw fail(409, 'Ponudba se je spremenila. Znova jo odprite in preverite pogoje pred potrditvijo.');
+      yield { sql: 'INSERT INTO quote_acceptance_snapshots (quote_id,terms_hash,terms_json,accepted_at) VALUES (?,?,?,?)', args: [q.id, hash, JSON.stringify(terms), now], method: 'run' };
+      const changed = yield { sql: "UPDATE quotes SET status='sprejeto', accepted_at=?, accepted_by=?, accepted_ip=?, accepted_sig=? WHERE id=? AND accept_token=? AND (accepted_at IS NULL OR accepted_at='')", args: [now, name, ip, sig, q.id, req.params.token], method: 'run' };
+      if (!changed.changes) throw fail(409, 'Stanje ponudbe se je spremenilo. Osvežite stran.');
+      let advanced = false;
+      if (q.project_id) {
+        const change = yield { sql: "UPDATE projects SET status='narocilo' WHERE id=? AND status IN ('povprasevanje','ponudba')", args: [q.project_id], method: 'run' };
+        advanced = !!change.changes;
+      }
+      const others = yield { sql: "UPDATE quotes SET status='ni_izbrana' WHERE group_no=? AND id<>? AND (accepted_at IS NULL OR accepted_at='')", args: [group, q.id], method: 'run' };
+      const revLabel = q.rev && q.rev !== 'A' ? ` (različica ${q.rev})` : '';
+      yield { sql: 'INSERT INTO activity (user_name,text) VALUES (?,?)', args: [name, `potrdi ponudbo ${q.number}${revLabel} na spletu (${now.slice(0, 16).replace('T', ' ')})${others.changes ? ` — ${others.changes} drugih različic ni izbranih` : ''}${advanced ? ' — naročilo prešlo v »Naročeno«' : ''}`], method: 'run' };
+      return { ok: true, accepted_at: now, accepted_by: name, advanced };
+    });
+    res.json(result);
+  } catch (err) { if (err.status) return res.status(err.status).json({ error: err.message }); throw err; }
+});
 
-  // naročilo napreduje iz »ponudba« v »naročeno«
-  let advanced = false;
-  if (q.project_id) {
-    const p = await dbq.get('SELECT * FROM projects WHERE id=?', q.project_id);
-    if (p && (p.status === 'povprasevanje' || p.status === 'ponudba')) {
-      await dbq.run("UPDATE projects SET status='narocilo' WHERE id=?", p.id);
-      advanced = true;
-    }
-  }
-  // ostale različice iste ponudbe niso izbrane
-  const others = await dbq.all("SELECT id, number FROM quotes WHERE group_no = ? AND id <> ? AND (accepted_at IS NULL OR accepted_at = '')", q.group_no || q.number, q.id);
-  for (const o of others) {
-    await dbq.run("UPDATE quotes SET status='ni_izbrana' WHERE id=?", o.id);
-  }
-
-  const revLabel = q.rev && q.rev !== 'A' ? ` (različica ${q.rev})` : '';
-  await dbq.run('INSERT INTO activity (user_name, text) VALUES (?,?)', 
-    name, `potrdi ponudbo ${q.number}${revLabel} na spletu (${now.slice(0, 16).replace('T', ' ')})${others.length ? ` — ${others.length} drugih različic ni izbranih` : ''}${advanced ? ' — naročilo prešlo v »Naročeno«' : ''}`
-  );
-  res.json({ ok: true, accepted_at: now, accepted_by: name, advanced });
+// Pisarna lahko prebere zabeležene pogoje neodvisno od kasnejših sprememb podatkov.
+app.get('/api/quotes/:id/acceptance-snapshot', auth, guard('quotes', 'read'), async (req, res) => {
+  const snapshot = await dbq.get(`SELECT s.* FROM quote_acceptance_snapshots s
+    JOIN quotes q ON q.id=s.quote_id WHERE q.id=? AND q.accepted_at IS NOT NULL AND q.accepted_at<>''`, req.params.id);
+  if (!snapshot) return res.status(404).json({ error: 'Shranjeni posnetek potrditve ni na voljo.' });
+  const terms = JSON.parse(snapshot.terms_json);
+  if (quoteTermsHash(terms) !== snapshot.terms_hash) throw new Error('Posnetek ponudbe ni skladen s shranjenim kontrolnim zapisom.');
+  res.json({ quote_id: snapshot.quote_id, terms_hash: snapshot.terms_hash, accepted_at: snapshot.accepted_at, terms });
 });
 
 // nova revizija ponudbe (A → B → C …) z kopijo postavk
 app.post('/api/quotes/:id/revision', auth, guard('quotes', 'write'), async (req, res) => {
-  const src = await dbq.get('SELECT * FROM quotes WHERE id=?', req.params.id);
-  if (!src) return res.status(404).json({ error: 'Ponudba ni najdena.' });
-  const group = src.group_no || src.number;
-  const rows = await dbq.all('SELECT * FROM quotes WHERE group_no = ?', group);
-  const lastRev = rows.map((r) => r.rev || 'A').sort().pop() || 'A';
-  if (lastRev >= 'F') return res.status(400).json({ error: 'Največ šest različic (A–F).' });
-  const rev = String.fromCharCode(lastRev.charCodeAt(0) + 1);
-  const variant = String((req.body || {}).variant || '').trim().slice(0, 120);
-  const info = await dbq.run(`INSERT INTO quotes (project_id, client_id, number, status, items, notes, valid_until,
-      group_no, rev, variant, parent_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)`, 
-    src.project_id, src.client_id, `${group}-${rev}`, 'osnutek', src.items, src.notes, src.valid_until,
-    group, rev, variant, src.id
-  );
-  await logActivity(req.user, `ustvari različico ${rev} ponudbe ${group}${variant ? ` (${variant})` : ''}`);
-  const created = await dbq.get('SELECT * FROM quotes WHERE id=?', info.lastInsertRowid);
-  res.status(201).json(withComputed('quotes', [created], { sig: false })[0]);
+  const fail = (status, message) => Object.assign(new Error(message), { status });
+  try {
+    const row = await db.transactionSteps(function* () {
+      yield* lockQuoteOperations();
+      const src = yield { sql: 'SELECT * FROM quotes WHERE id=?', args: [req.params.id] };
+      if (!src) throw fail(404, 'Ponudba ni najdena.');
+      const group = src.group_no || src.number;
+      const rows = yield { sql: 'SELECT * FROM quotes WHERE group_no=? OR id=?', args: [group, src.id], method: 'all' };
+      if (!validQuoteGroup(rows, src)) throw fail(409, 'Skupina ponudbe ni usklajena. Obrnite se na skrbnika.');
+      if (rows.some(r => r.accepted_at)) throw fail(409, 'Ponudba je že spletno potrjena. Za nov dogovor pripravite novo ponudbo.');
+      const lastRev = rows.map(r => r.rev || 'A').sort().pop() || 'A';
+      if (lastRev >= 'F') throw fail(400, 'Največ šest različic (A–F).');
+      const rev = String.fromCharCode(lastRev.charCodeAt(0) + 1);
+      const variant = String((req.body || {}).variant || '').trim().slice(0, 120);
+      const info = yield { sql: `INSERT INTO quotes (project_id,client_id,number,status,items,notes,valid_until,group_no,rev,variant,parent_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)`, args: [src.project_id,src.client_id,`${group}-${rev}`,'osnutek',src.items,src.notes,src.valid_until,group,rev,variant,src.id], method: 'run' };
+      yield { sql: 'INSERT INTO activity (user_name,text) VALUES (?,?)', args: [req.user.name || '', `ustvari različico ${rev} ponudbe ${group}${variant ? ` (${variant})` : ''}`], method: 'run' };
+      return yield { sql: 'SELECT * FROM quotes WHERE id=?', args: [info.lastInsertRowid] };
+    });
+    res.status(201).json(withComputed('quotes', [row], { sig: false })[0]);
+  } catch (err) { if (err.status) return res.status(err.status).json({ error: err.message }); throw err; }
 });
 
 // ── obveščanje stranke iz termina (v2.5) ─────────────────────────────────────
@@ -1400,7 +1645,9 @@ async function poItems(poId) {
 }
 async function poWithItems(row) {
   if (!row) return row;
-  const items = await poItems(row.id);
+  return poWithGivenItems(row, await poItems(row.id));
+}
+function poWithGivenItems(row, items) {
   const total = items.reduce((s, i) => s + Number(i.qty || 0) * Number(i.price || 0), 0);
   const receivedValue = items.reduce((s, i) => s + Number(i.received_qty || 0) * Number(i.price || 0), 0);
   const openQty = items.reduce((s, i) => s + Math.max(0, Number(i.qty || 0) - Number(i.received_qty || 0)), 0);
@@ -1428,116 +1675,229 @@ app.get('/api/purchase_orders/:id', auth, guard('purchase_orders', 'read'), asyn
   res.json(await poWithItems(row));
 });
 
-async function nextPoNumber() {
-  const year = new Date().getFullYear();
-  const rows = await dbq.all("SELECT number FROM purchase_orders WHERE number LIKE ?", `NAR-${year}-%`);
-  const max = rows.reduce((m, r) => Math.max(m, Number(String(r.number).split('-')[2]) || 0), 0);
-  return `NAR-${year}-${String(max + 1).padStart(3, '0')}`;
+app.post('/api/purchase_orders', auth, guard('purchase_orders', 'write'), async (req, res) => {
+  const b = req.body || {}, key = b.request_key;
+  if (typeof key !== 'string' || !/^[A-Za-z0-9_-]{16,100}$/.test(key))
+    return res.status(400).json({ error: 'Manjka ključ naročilnice. Osvežite aplikacijo in poskusite znova.' });
+  if (!Array.isArray(b.items) || !b.items.length || b.items.length > 500)
+    return res.status(400).json({ error: 'Naročilnica potrebuje vsaj eno postavko.' });
+  const asId = (value) => value === null || value === undefined || value === '' ? null : Number(value);
+  const validId = (id) => id === null || (Number.isSafeInteger(id) && id > 0);
+  const data = {
+    number: String(b.number || '').trim(), supplier_id: asId(b.supplier_id), project_id: asId(b.project_id), drawing_id: asId(b.drawing_id),
+    expected_date: String(b.expected_date || ''), note: String(b.note || ''),
+    items: b.items.map((i) => ({ material_id: asId(i && i.material_id), name: String(i && i.name || '').trim(), sku: String(i && i.sku || ''), unit: String(i && i.unit || 'kos'), qty: Number(i && i.qty), price: Number(i && i.price || 0), note: String(i && i.note || '') })),
+  };
+  if ((b.status && b.status !== 'osnutek') || data.number.length > 100 || data.note.length > 10000 ||
+      !validId(data.supplier_id) || !validId(data.project_id) || !validId(data.drawing_id) ||
+      data.items.some(i => !validId(i.material_id) || !i.name || !Number.isFinite(i.qty) || i.qty <= 0 || !Number.isFinite(i.price) || i.price < 0))
+    return res.status(400).json({ error: 'Preverite podatke, postavke, količine in cene naročilnice.' });
+  const hash = crypto.createHash('sha256').update(JSON.stringify(data)).digest('hex');
+  const fail = (status, message) => Object.assign(new Error(message), { status });
+  try {
+    const response = await db.transactionSteps(function* () {
+      const inserted = yield { sql: 'INSERT INTO purchase_creation_requests (request_key,request_hash) VALUES (?,?) ON CONFLICT (request_key) DO NOTHING', args: [key, hash], method: 'run' };
+      if (!inserted.changes) {
+        const prior = yield { sql: 'SELECT * FROM purchase_creation_requests WHERE request_key=?', args: [key] };
+        if (!prior || prior.request_hash !== hash) throw fail(409, 'Ključ naročilnice je že uporabljen za druge podatke.');
+        if (!prior.response_json) throw fail(409, 'Rezultat naročilnice ni potrjen. Preverite seznam.');
+        return JSON.parse(prior.response_json);
+      }
+      // Skupna vrstica serializira dodelitev številk tudi med različnimi strežniki.
+      yield { sql: 'INSERT INTO purchase_number_lock (id) VALUES (?) ON CONFLICT (id) DO NOTHING', args: [1], method: 'run' };
+      yield { sql: 'UPDATE purchase_number_lock SET id=id WHERE id=?', args: [1], method: 'run' };
+      for (const [table, id] of [['suppliers', data.supplier_id], ['projects', data.project_id], ['drawings', data.drawing_id]]) {
+        if (id && !(yield { sql: `SELECT id FROM ${table} WHERE id=?`, args: [id] })) throw fail(400, 'Povezanega dobavitelja, projekta ali načrta ni mogoče najti.');
+      }
+      let number = data.number;
+      const year = new Date().getFullYear();
+      yield { sql: 'INSERT INTO purchase_number_counters (id) VALUES (?) ON CONFLICT (id) DO NOTHING', args: [year], method: 'run' };
+      const counter = yield { sql: 'SELECT * FROM purchase_number_counters WHERE id=?', args: [year] };
+      const rows = yield { sql: 'SELECT number FROM purchase_orders WHERE number LIKE ?', args: [`NAR-${year}-%`], method: 'all' };
+      const maxExisting = rows.reduce((m, r) => Math.max(m, Number(String(r.number).split('-')[2]) || 0), 0);
+      const previous = Number(counter.last_number || 0);
+      let high = Math.max(previous, maxExisting);
+      if (number) {
+        if (yield { sql: 'SELECT id FROM purchase_orders WHERE number=?', args: [number] }) throw fail(409, 'Številka naročilnice že obstaja.');
+        const match = number.match(new RegExp(`^NAR-${year}-(\\d+)$`));
+        if (match) {
+          const manual = Number(match[1]);
+          if (manual <= high) throw fail(409, 'Te številke ni mogoče ponovno uporabiti.');
+          high = manual;
+        }
+      } else {
+        if (!Number.isSafeInteger(high + 1)) throw fail(409, 'Naslednje številke ni mogoče določiti.');
+        number = `NAR-${year}-${String(++high).padStart(3, '0')}`;
+      }
+      if (!Number.isSafeInteger(high) || high > 2147483647) throw fail(400, 'Številka naročilnice je prevelika.');
+      yield { sql: 'UPDATE purchase_number_counters SET last_number=? WHERE id=?', args: [high, year], method: 'run' };
+      const info = yield { sql: `INSERT INTO purchase_orders (number,supplier_id,project_id,drawing_id,status,expected_date,note) VALUES (?,?,?,?,?,?,?)`, args: [number, data.supplier_id, data.project_id, data.drawing_id, 'osnutek', data.expected_date, data.note], method: 'run' };
+      for (const item of data.items) {
+        if (item.material_id && !(yield { sql: 'SELECT id FROM materials WHERE id=?', args: [item.material_id] })) throw fail(400, 'Materiala iz postavke ni mogoče najti.');
+        yield { sql: `INSERT INTO purchase_order_items (po_id,material_id,name,sku,unit,qty,price,received_qty,note) VALUES (?,?,?,?,?,?,?,?,?)`, args: [info.lastInsertRowid, item.material_id, item.name, item.sku, item.unit, item.qty, item.price, 0, item.note], method: 'run' };
+      }
+      yield { sql: 'INSERT INTO activity (user_name,text) VALUES (?,?)', args: [req.user.name || '', `pripravi naročilnico ${number}`], method: 'run' };
+      const row = yield { sql: `${PO_JOIN} WHERE po.id=?`, args: [info.lastInsertRowid] };
+      const items = yield { sql: 'SELECT * FROM purchase_order_items WHERE po_id=? ORDER BY id', args: [info.lastInsertRowid], method: 'all' };
+      const snapshot = poWithGivenItems(row, items);
+      yield { sql: 'UPDATE purchase_creation_requests SET response_json=? WHERE request_key=?', args: [JSON.stringify(snapshot), key], method: 'run' };
+      return snapshot;
+    });
+    res.status(201).json(response);
+  } catch (err) { if (err.status) return res.status(err.status).json({ error: err.message }); throw err; }
+});
+
+// Vsa dejanja nad obstoječo naročilnico uporabljajo isto zaklenitev glave.
+// SQLite serializira pisanje; PostgreSQL zaklene vrstico do konca transakcije.
+const poFail = (status, message) => Object.assign(new Error(message), { status });
+function* lockPurchaseOrder(id) {
+  const locked = yield { sql: 'UPDATE purchase_orders SET status=status WHERE id=?', args: [id], method: 'run' };
+  if (!locked.changes) throw poFail(404, 'Naročilnica ni najdena.');
+  return yield { sql: 'SELECT * FROM purchase_orders WHERE id=?', args: [id] };
+}
+function* purchaseSnapshot(id) {
+  const row = yield { sql: `${PO_JOIN} WHERE po.id=?`, args: [id] };
+  const items = yield { sql: 'SELECT * FROM purchase_order_items WHERE po_id=? ORDER BY id', args: [id], method: 'all' };
+  return poWithGivenItems(row, items);
+}
+async function purchaseAction(req, res, makeSteps) {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id <= 0) return res.status(404).json({ error: 'Naročilnica ni najdena.' });
+  try { res.json(await db.transactionSteps(() => makeSteps(id))); }
+  catch (err) { if (err.status) return res.status(err.status).json({ error: err.message }); throw err; }
 }
 
-app.post('/api/purchase_orders', auth, guard('purchase_orders', 'write'), async (req, res) => {
-  const b = req.body || {};
-  const items = Array.isArray(b.items) ? b.items : [];
-  if (!items.length) return res.status(400).json({ error: 'Naročilnica brez postavk.' });
-  const number = b.number || await nextPoNumber();
-  const info = await dbq.run(`INSERT INTO purchase_orders (number, supplier_id, project_id, drawing_id, status, expected_date, note)
-    VALUES (?,?,?,?,?,?,?)`, 
-    number, b.supplier_id || null, b.project_id || null, b.drawing_id || null,
-    PO_STATUS.includes(b.status) ? b.status : 'osnutek', b.expected_date || '', b.note || ''
-  );
-  for (const i of items) {
-    await dbq.run(`INSERT INTO purchase_order_items (po_id, material_id, name, sku, unit, qty, price, note)
-      VALUES (?,?,?,?,?,?,?,?)`, info.lastInsertRowid, i.material_id || null, String(i.name || 'Postavka'), String(i.sku || ''),
-      String(i.unit || 'kos'), Number(i.qty) || 0, Number(i.price) || 0, String(i.note || ''));
-  }
-  await logActivity(req.user, `pripravi naročilnico ${number}`);
-  res.status(201).json(await poWithItems(await dbq.get(`${PO_JOIN} WHERE po.id=?`, info.lastInsertRowid)));
-});
-
 app.put('/api/purchase_orders/:id', auth, guard('purchase_orders', 'write'), async (req, res) => {
-  const po = await dbq.get('SELECT * FROM purchase_orders WHERE id=?', req.params.id);
-  if (!po) return res.status(404).json({ error: 'Naročilnica ni najdena.' });
   const b = req.body || {};
-  const fields = ['supplier_id', 'project_id', 'drawing_id', 'expected_date', 'note'];
-  for (const f of fields) {
-    if (b[f] !== undefined) await dbq.run(`UPDATE purchase_orders SET ${f}=? WHERE id=?`, b[f], po.id);
-  }
-  if (Array.isArray(b.items)) {
-    await dbq.run('DELETE FROM purchase_order_items WHERE po_id=?', po.id);
-    for (const i of b.items) {
-      await dbq.run(`INSERT INTO purchase_order_items (po_id, material_id, name, sku, unit, qty, price, received_qty, note)
-        VALUES (?,?,?,?,?,?,?,?,?)`, po.id, i.material_id || null, String(i.name || 'Postavka'), String(i.sku || ''),
-        String(i.unit || 'kos'), Number(i.qty) || 0, Number(i.price) || 0, Number(i.received_qty) || 0, String(i.note || ''));
+  if (b.items !== undefined && (!Array.isArray(b.items) || !b.items.length || b.items.length > 500))
+    return res.status(400).json({ error: 'Naročilnica mora imeti vsaj eno veljavno postavko.' });
+  if (Array.isArray(b.items) && b.items.some(i => !i || !Number.isFinite(Number(i.qty)) || Number(i.qty) <= 0 || !Number.isFinite(Number(i.price || 0)) || Number(i.price || 0) < 0 || Number(i.received_qty || 0) !== 0))
+    return res.status(400).json({ error: 'Preverite količine in cene; prevzetih količin ni mogoče nastaviti ročno.' });
+  return purchaseAction(req, res, function* (id) {
+    const po = yield* lockPurchaseOrder(id);
+    if (po.status !== 'osnutek') throw poFail(409, 'Urejati je mogoče le osnutek naročilnice.');
+    const current = yield { sql: 'SELECT * FROM purchase_order_items WHERE po_id=?', args: [id], method: 'all' };
+    if (current.some(i => Number(i.received_qty || 0) > 0)) throw poFail(409, 'Naročilnice z že prevzetim blagom ni mogoče urejati.');
+    for (const f of ['supplier_id', 'project_id', 'drawing_id', 'expected_date', 'note']) {
+      if (b[f] !== undefined) yield { sql: `UPDATE purchase_orders SET ${f}=? WHERE id=?`, args: [b[f], id], method: 'run' };
     }
-  }
-  res.json(await poWithItems(await dbq.get(`${PO_JOIN} WHERE po.id=?`, po.id)));
+    if (Array.isArray(b.items)) {
+      yield { sql: 'DELETE FROM purchase_order_items WHERE po_id=?', args: [id], method: 'run' };
+      for (const item of b.items) yield { sql: `INSERT INTO purchase_order_items (po_id, material_id, name, sku, unit, qty, price, received_qty, note) VALUES (?,?,?,?,?,?,?,?,?)`,
+        args: [id, item.material_id || null, String(item.name || 'Postavka'), String(item.sku || ''), String(item.unit || 'kos'), Number(item.qty), Number(item.price || 0), 0, String(item.note || '')], method: 'run' };
+    }
+    yield { sql: 'INSERT INTO activity (user_name, text) VALUES (?,?)', args: [req.user.name || '', `uredi osnutek naročilnice ${po.number}`], method: 'run' };
+    return yield* purchaseSnapshot(id);
+  });
 });
 
-app.delete('/api/purchase_orders/:id', auth, guard('purchase_orders', 'write'), async (req, res) => {
-  const po = await dbq.get('SELECT * FROM purchase_orders WHERE id=?', req.params.id);
-  if (!po) return res.status(404).json({ error: 'Naročilnica ni najdena.' });
-  if (Number((await poItems(po.id)).reduce((s, i) => s + Number(i.received_qty || 0), 0)) > 0) {
-    return res.status(400).json({ error: 'Naročilnice z že prevzetim blagom ne brišemo — prekličite ostanek.' });
-  }
-  await dbq.run('DELETE FROM purchase_orders WHERE id=?', po.id);
-  await logActivity(req.user, `izbriše naročilnico ${po.number}`);
-  res.json({ ok: true });
-});
+app.delete('/api/purchase_orders/:id', auth, guard('purchase_orders', 'write'), async (req, res) => purchaseAction(req, res, function* (id) {
+  const po = yield* lockPurchaseOrder(id);
+  const items = yield { sql: 'SELECT * FROM purchase_order_items WHERE po_id=?', args: [id], method: 'all' };
+  if (po.status !== 'osnutek' || items.some(i => Number(i.received_qty || 0) > 0))
+    throw poFail(409, 'Brišete lahko le osnutek brez prevzetega blaga.');
+  // PostgreSQL shema v starejših bazah nima ON DELETE CASCADE.
+  yield { sql: 'DELETE FROM purchase_order_items WHERE po_id=?', args: [id], method: 'run' };
+  yield { sql: 'DELETE FROM purchase_orders WHERE id=?', args: [id], method: 'run' };
+  yield { sql: 'INSERT INTO activity (user_name, text) VALUES (?,?)', args: [req.user.name || '', `izbriše osnutek naročilnice ${po.number}`], method: 'run' };
+  return { ok: true };
+}));
 
-app.post('/api/purchase_orders/:id/issue', auth, guard('purchase_orders', 'write'), async (req, res) => {
-  const po = await dbq.get('SELECT * FROM purchase_orders WHERE id=?', req.params.id);
-  if (!po) return res.status(404).json({ error: 'Naročilnica ni najdena.' });
-  if (po.status !== 'osnutek') return res.status(400).json({ error: 'Ta naročilnica je že poslana.' });
+app.post('/api/purchase_orders/:id/issue', auth, guard('purchase_orders', 'write'), async (req, res) => purchaseAction(req, res, function* (id) {
+  const po = yield* lockPurchaseOrder(id);
+  if (po.status !== 'osnutek') throw poFail(409, 'Označite lahko le osnutek naročilnice.');
   const stamp = new Date().toISOString().slice(0, 19).replace('T', ' ');
-  await dbq.run("UPDATE purchase_orders SET status='poslano', ordered_at=? WHERE id=?", stamp, po.id);
-  await logActivity(req.user, `pošlje naročilnico ${po.number} dobavitelju`);
-  res.json(await poWithItems(await dbq.get(`${PO_JOIN} WHERE po.id=?`, po.id)));
-});
+  yield { sql: "UPDATE purchase_orders SET status='poslano', ordered_at=? WHERE id=?", args: [stamp, id], method: 'run' };
+  yield { sql: 'INSERT INTO activity (user_name, text) VALUES (?,?)', args: [req.user.name || '', `označi naročilnico ${po.number} kot poslano`], method: 'run' };
+  return yield* purchaseSnapshot(id);
+}));
 
 app.post('/api/purchase_orders/:id/receive', auth, guard('purchase_orders', 'write'), async (req, res) => {
-  const po = await dbq.get('SELECT * FROM purchase_orders WHERE id=?', req.params.id);
-  if (!po) return res.status(404).json({ error: 'Naročilnica ni najdena.' });
-  if (['preklicano', 'zakljuceno'].includes(po.status)) return res.status(400).json({ error: 'Naročilnica je zaprta.' });
-  const lines = Array.isArray(req.body && req.body.lines) ? req.body.lines : [];
-  if (!lines.length) return res.status(400).json({ error: 'Ni postavk za prevzem.' });
-  const stamp = new Date().toISOString().slice(0, 19).replace('T', ' ');
-  let took = 0;
-  for (const l of lines) {
-    const item = await dbq.get('SELECT * FROM purchase_order_items WHERE id=? AND po_id=?', l.id, po.id);
-    const qty = Number(l.qty) || 0;
-    if (!item || qty <= 0) return;
-    const maxQty = Math.max(0, Number(item.qty) - Number(item.received_qty));
-    const take = Math.min(qty, maxQty);
-    await dbq.run('UPDATE purchase_order_items SET received_qty = received_qty + ? WHERE id=?', take, item.id);
-    if (item.material_id) {
-      await dbq.run('UPDATE materials SET stock = stock + ? WHERE id=?', take, item.material_id);
-    }
-    took += take;
+  const key = req.body && req.body.request_key;
+  const lines = req.body && req.body.lines;
+  if (typeof key !== 'string' || !/^[A-Za-z0-9_-]{16,100}$/.test(key))
+    return res.status(400).json({ error: 'Manjka ključ prevzema. Osvežite aplikacijo in poskusite znova.' });
+  if (!Array.isArray(lines) || !lines.length || lines.length > 500)
+    return res.status(400).json({ error: 'Vnesite postavke za prevzem.' });
+  const seen = new Set(), normalized = [];
+  for (const line of lines) {
+    const id = Number(line && line.id), qty = Number(line && line.qty);
+    if (!Number.isSafeInteger(id) || id <= 0 || !Number.isFinite(qty) || qty < 0 || seen.has(id))
+      return res.status(400).json({ error: 'Preverite postavke in količine prevzema.' });
+    seen.add(id); normalized.push({ id, qty });
   }
-  if (!took) return res.status(400).json({ error: 'Vnesite količino za vsaj eno postavko.' });
-  const items = await poItems(po.id);
-  const complete = items.every((i) => Number(i.received_qty) >= Number(i.qty));
-  await dbq.run('UPDATE purchase_orders SET status=?, received_at=? WHERE id=?', complete ? 'prejeto' : 'delno_prejeto', stamp, po.id);
-  await logActivity(req.user, `prevzame ${took} ${complete ? '— naročilnica' : 'od'} ${po.number}${complete ? ' zaključena' : ' (delni prevzem)'}`);
-  res.json(await poWithItems(await dbq.get(`${PO_JOIN} WHERE po.id=?`, po.id)));
+  normalized.sort((a, b) => a.id - b.id);
+  if (!normalized.some(l => l.qty > 0)) return res.status(400).json({ error: 'Vnesite količino za vsaj eno postavko.' });
+  const orderId = Number(req.params.id);
+  if (!Number.isSafeInteger(orderId) || orderId <= 0) return res.status(404).json({ error: 'Naročilnica ni najdena.' });
+  const hash = crypto.createHash('sha256').update(JSON.stringify({ orderId, lines: normalized })).digest('hex');
+  const fail = (status, message) => Object.assign(new Error(message), { status });
+  try {
+    const result = await db.transactionSteps(function* () {
+      // Unikatni ključ počaka na sočasno transakcijo z istim ključem.
+      const inserted = yield { sql: 'INSERT INTO purchase_receipts (request_key, order_id, request_hash) VALUES (?,?,?) ON CONFLICT (request_key) DO NOTHING', args: [key, orderId, hash], method: 'run' };
+      if (!inserted.changes) {
+        const prior = yield { sql: 'SELECT * FROM purchase_receipts WHERE request_key=?', args: [key] };
+        if (!prior || prior.request_hash !== hash || Number(prior.order_id) !== orderId)
+          throw fail(409, 'Ključ prevzema je že uporabljen za druge podatke.');
+        if (!prior.response_json) throw fail(409, 'Prevzem še ni potrjen. Preverite stanje naročilnice.');
+        return JSON.parse(prior.response_json);
+      }
+      // Zakleni glavo naročilnice v PostgreSQL; SQLite serializira zapisovalce.
+      const locked = yield { sql: 'UPDATE purchase_orders SET status=status WHERE id=?', args: [orderId], method: 'run' };
+      if (!locked.changes) throw fail(404, 'Naročilnica ni najdena.');
+      const po = yield { sql: 'SELECT * FROM purchase_orders WHERE id=?', args: [orderId] };
+      if (['preklicano', 'zakljuceno', 'prejeto'].includes(po.status)) throw fail(409, 'Naročilnica je zaprta ali v celoti prejeta.');
+      let took = 0;
+      for (const line of normalized) {
+        const item = yield { sql: 'SELECT * FROM purchase_order_items WHERE id=? AND po_id=?', args: [line.id, orderId] };
+        if (!item) throw fail(400, 'Postavka ne pripada tej naročilnici.');
+        const available = Number(item.qty) - Number(item.received_qty);
+        if (!Number.isFinite(available) || line.qty > available + 1e-9)
+          throw fail(409, 'Količina presega preostanek. Osvežite naročilnico in preverite dobavo.');
+        if (!line.qty) continue;
+        yield { sql: 'UPDATE purchase_order_items SET received_qty=COALESCE(received_qty,0)+? WHERE id=? AND po_id=?', args: [line.qty, item.id, orderId], method: 'run' };
+        if (item.material_id) {
+          const stock = yield { sql: 'UPDATE materials SET stock=stock+? WHERE id=?', args: [line.qty, item.material_id], method: 'run' };
+          if (!stock.changes) throw fail(409, 'Povezanega materiala ni več v skladišču; prevzem ni knjižen.');
+        }
+        took += line.qty;
+      }
+      const items = yield { sql: 'SELECT * FROM purchase_order_items WHERE po_id=? ORDER BY id', args: [orderId], method: 'all' };
+      const complete = items.every(i => Number(i.received_qty) >= Number(i.qty));
+      const stamp = new Date().toISOString().slice(0, 19).replace('T', ' ');
+      yield { sql: 'UPDATE purchase_orders SET status=?, received_at=? WHERE id=?', args: [complete ? 'prejeto' : 'delno_prejeto', stamp, orderId], method: 'run' };
+      yield { sql: 'INSERT INTO activity (user_name, text) VALUES (?,?)', args: [req.user.name || '', `prevzame ${took} od naročilnice ${po.number}`], method: 'run' };
+      const joined = yield { sql: `${PO_JOIN} WHERE po.id=?`, args: [orderId] };
+      const response = poWithGivenItems(joined, items);
+      yield { sql: 'UPDATE purchase_receipts SET response_json=? WHERE request_key=?', args: [JSON.stringify(response), key], method: 'run' };
+      return response;
+    });
+    res.json(result);
+  } catch (err) {
+    if (err.status) return res.status(err.status).json({ error: err.message });
+    throw err;
+  }
 });
 
-app.post('/api/purchase_orders/:id/close', auth, guard('purchase_orders', 'write'), async (req, res) => {
-  const po = await dbq.get('SELECT * FROM purchase_orders WHERE id=?', req.params.id);
-  if (!po) return res.status(404).json({ error: 'Naročilnica ni najdena.' });
-  await dbq.run("UPDATE purchase_orders SET status='zakljuceno' WHERE id=?", po.id);
-  await logActivity(req.user, `zaključi naročilnico ${po.number}`);
-  res.json(await poWithItems(await dbq.get(`${PO_JOIN} WHERE po.id=?`, po.id)));
-});
+app.post('/api/purchase_orders/:id/close', auth, guard('purchase_orders', 'write'), async (req, res) => purchaseAction(req, res, function* (id) {
+  const po = yield* lockPurchaseOrder(id);
+  if (po.status !== 'prejeto') throw poFail(409, 'Zaključiti je mogoče le v celoti prejeto naročilnico.');
+  const items = yield { sql: 'SELECT * FROM purchase_order_items WHERE po_id=?', args: [id], method: 'all' };
+  if (!items.length || items.some(i => Number(i.received_qty || 0) < Number(i.qty || 0)))
+    throw poFail(409, 'Naročilnica ima še neprevzete postavke.');
+  yield { sql: "UPDATE purchase_orders SET status='zakljuceno' WHERE id=?", args: [id], method: 'run' };
+  yield { sql: 'INSERT INTO activity (user_name, text) VALUES (?,?)', args: [req.user.name || '', `zaključi naročilnico ${po.number}`], method: 'run' };
+  return yield* purchaseSnapshot(id);
+}));
 
-app.post('/api/purchase_orders/:id/cancel', auth, guard('purchase_orders', 'write'), async (req, res) => {
-  const po = await dbq.get('SELECT * FROM purchase_orders WHERE id=?', req.params.id);
-  if (!po) return res.status(404).json({ error: 'Naročilnica ni najdena.' });
-  if (po.status === 'zakljuceno') return res.status(400).json({ error: 'Zaključene naročilnice ne preklicujemo.' });
-  await dbq.run("UPDATE purchase_orders SET status='preklicano' WHERE id=?", po.id);
-  await logActivity(req.user, `prekliče ostanek naročilnice ${po.number}`);
-  res.json(await poWithItems(await dbq.get(`${PO_JOIN} WHERE po.id=?`, po.id)));
-});
+app.post('/api/purchase_orders/:id/cancel', auth, guard('purchase_orders', 'write'), async (req, res) => purchaseAction(req, res, function* (id) {
+  const po = yield* lockPurchaseOrder(id);
+  if (!['osnutek', 'poslano', 'delno_prejeto'].includes(po.status)) throw poFail(409, 'Preklicati je mogoče le odprto naročilnico.');
+  yield { sql: "UPDATE purchase_orders SET status='preklicano' WHERE id=?", args: [id], method: 'run' };
+  yield { sql: 'INSERT INTO activity (user_name, text) VALUES (?,?)', args: [req.user.name || '', `prekliče ostanek naročilnice ${po.number}`], method: 'run' };
+  return yield* purchaseSnapshot(id);
+}));
 
 // ── čas montaže: začetek in konec (v2.6) ─────────────────────────────────────
 const nowStamp = () => new Date().toISOString().slice(0, 19).replace('T', ' ');
@@ -1620,11 +1980,8 @@ app.post('/api/quotes/:id/send', auth, guard('quotes', 'write'), async (req, res
   if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(recipient)) return res.status(400).json({ error: 'Vnesite veljaven e-poštni naslov prejemnika.' });
 
   // povezava za spletno potrditev (v2.1) — ustvari se ob prvem pošiljanju
-  let tok = q.accept_token;
-  if (!tok) {
-    tok = crypto.randomBytes(12).toString('hex');
-    await dbq.run('UPDATE quotes SET accept_token=? WHERE id=?', tok, q.id);
-  }
+  const tok = await ensureQuoteToken(q.id);
+  if (!tok) return res.status(404).json({ error: 'Ponudba ni najdena.' });
   const items = JSON.parse(q.items || '[]');
   const total = quoteTotal(items);
   const subject = String(b.subject || `Ponudba ${q.number} – Roksal`).slice(0, 160);
@@ -1672,10 +2029,38 @@ app.post('/api/invoices/:id/pay', auth, guard('invoices', 'write'), async (req, 
 });
 
 app.post('/api/materials/:id/adjust', auth, guard('materials', 'write'), async (req, res) => {
-  const { delta } = req.body || {};
-  await dbq.run('UPDATE materials SET stock = MAX(0, stock + ?) WHERE id=?', Number(delta) || 0, req.params.id);
-  const row = await dbq.get('SELECT * FROM materials WHERE id=?', req.params.id);
-  res.json(row);
+  const { delta, request_key: key } = req.body || {};
+  const id = Number(req.params.id), n = Number(delta);
+  if (!Number.isSafeInteger(id) || id <= 0) return res.status(404).json({ error: 'Material ni najden.' });
+  if (delta === '' || delta === null || delta === undefined || !Number.isFinite(n) || n === 0)
+    return res.status(400).json({ error: 'Vnesite veljavno neničelno spremembo zaloge.' });
+  if (typeof key !== 'string' || !/^[A-Za-z0-9_-]{16,100}$/.test(key))
+    return res.status(400).json({ error: 'Manjka ključ popravka. Osvežite aplikacijo in poskusite znova.' });
+  const fail = (status, message) => Object.assign(new Error(message), { status });
+  try {
+    const row = await db.transactionSteps(function* () {
+      const inserted = yield { sql: 'INSERT INTO stock_adjustments (request_key,material_id,user_id,user_name,delta) VALUES (?,?,?,?,?) ON CONFLICT (request_key) DO NOTHING', args: [key, id, req.user.id || null, req.user.name || '', n], method: 'run' };
+      if (!inserted.changes) {
+        const prior = yield { sql: 'SELECT * FROM stock_adjustments WHERE request_key=?', args: [key] };
+        if (!prior || Number(prior.material_id) !== id || Number(prior.delta) !== n || Number(prior.user_id) !== Number(req.user.id)) throw fail(409, 'Ključ popravka je že uporabljen za druge podatke.');
+        if (!prior.response_json) throw fail(409, 'Rezultat popravka ni potrjen.');
+        return JSON.parse(prior.response_json);
+      }
+      // Pogojni UPDATE je atomaren; ne prikrije nezadostne zaloge z 0.
+      const change = yield { sql: 'UPDATE materials SET stock=stock+? WHERE id=? AND stock+?>=0', args: [n, id, n], method: 'run' };
+      if (!change.changes) {
+        const existing = yield { sql: 'SELECT id FROM materials WHERE id=?', args: [id] };
+        if (!existing) throw fail(404, 'Material ni najden.');
+        throw fail(409, 'Sprememba bi povzročila negativno zalogo. Osvežite stanje in preverite količino.');
+      }
+      const material = yield { sql: 'SELECT * FROM materials WHERE id=?', args: [id] };
+      const after = Number(material.stock), before = after - n;
+      yield { sql: 'UPDATE stock_adjustments SET before_stock=?,after_stock=?,response_json=? WHERE request_key=?', args: [before, after, JSON.stringify(material), key], method: 'run' };
+      yield { sql: 'INSERT INTO activity (user_name,text) VALUES (?,?)', args: [req.user.name || '', `popravi zalogo ${material.name}: ${before} → ${after} ${material.unit || ''}`], method: 'run' };
+      return material;
+    });
+    res.json((await scopeRows('materials', [row], req))[0]);
+  } catch (err) { if (err.status) return res.status(err.status).json({ error: err.message }); throw err; }
 });
 
 // ── obravnava napak ─────────────────────────────────────────────────────────

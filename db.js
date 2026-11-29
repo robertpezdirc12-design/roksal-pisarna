@@ -284,6 +284,36 @@ CREATE TABLE IF NOT EXISTS purchase_order_items (
   note TEXT DEFAULT ''
 );
 
+-- Trdno shranjeni ključi za varno ponavljanje prevzema naročilnice.
+CREATE TABLE IF NOT EXISTS purchase_creation_requests (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  request_key TEXT NOT NULL UNIQUE,
+  request_hash TEXT NOT NULL,
+  response_json TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS quote_acceptance_snapshots (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  quote_id INTEGER NOT NULL UNIQUE,
+  terms_hash TEXT NOT NULL,
+  terms_json TEXT NOT NULL,
+  accepted_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS quote_accept_lock (id INTEGER PRIMARY KEY);
+
+CREATE TABLE IF NOT EXISTS purchase_number_lock (id INTEGER PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS purchase_number_counters (id INTEGER PRIMARY KEY, last_number INTEGER NOT NULL DEFAULT 0);
+
+CREATE TABLE IF NOT EXISTS purchase_receipts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  request_key TEXT NOT NULL UNIQUE,
+  order_id INTEGER NOT NULL,
+  request_hash TEXT NOT NULL,
+  response_json TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE TABLE IF NOT EXISTS time_entries (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   schedule_id INTEGER,
@@ -354,6 +384,19 @@ CREATE TABLE IF NOT EXISTS warranty_claims (
   rating INTEGER DEFAULT 0,
   rating_text TEXT DEFAULT '',
   rated_at TEXT DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS stock_adjustments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  request_key TEXT NOT NULL UNIQUE,
+  material_id INTEGER NOT NULL,
+  user_id INTEGER,
+  user_name TEXT NOT NULL DEFAULT '',
+  delta REAL NOT NULL,
+  before_stock REAL,
+  after_stock REAL,
+  response_json TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
 CREATE TABLE IF NOT EXISTS activity (

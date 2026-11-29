@@ -226,7 +226,7 @@
         '</tr></thead><tbody>' + rows + '</tbody></table>' +
         '<div class="total"><span>Skupaj</span><b>' + fmt(q.total) + '</b></div>' +
         (q.model ? '<p class="fine" style="margin-top:6px">Konstrukcija: 3D predogled spodaj je izdelan iz istih mer, kot jih uporablja delavnica pri razrezu.</p>' : '') +
-        '<p class="fine">Cene so v EUR. DDV se obračuna po veljavni zakonodaji. V ceni montaže je zajeta izvedba po priloženi risbi; morebitna odstopanja na terenu se obračunajo po dogovoru.</p>' +
+        '<p class="fine">' + esc(q.disclaimer || '') + '</p>' +
         (q.notes ? '<div class="terms">' + esc(q.notes) + '</div>' : '') +
       '</div>';
 
@@ -234,13 +234,14 @@
     if (accepted) {
       foot = '<div class="card accept">' +
         '<h3>Ponudba je potrjena</h3>' +
+        (q.snapshot_recorded ? '<p class="sub">Prikazana je vsebina, zabeležena ob potrditvi.</p>' : '<p class="sub">Za to starejšo potrditev ni shranjenega posnetka pogojev; prikazani so trenutni podatki.</p>') +
         '<div class="ok-panel">' +
           '<h4>✓ Hvala za zaupanje</h4>' +
           '<p><b>' + esc(q.accepted_by) + '</b> · ' + esc(fmtDateTime(q.accepted_at)) + '</p>' +
           '<p>Potrjena različica <b>' + esc(q.rev) + '</b>' + (q.variant ? ' — ' + esc(q.variant) : '') +
             ' · ponudba ' + esc(q.number) + '.</p>' +
           (multi ? '<p>Ostale različice te ponudbe ne veljajo več.</p>' : '') +
-          (q.signature ? '<img src="' + q.signature + '" alt="podpis" />' : '') +
+          (q.signature ? '<img src="' + esc(q.signature) + '" alt="podpis" />' : '') +
         '</div>' +
         '<div class="row"><button class="btn primary" id="print">Natisni / shrani PDF</button>' +
           '<span class="sub">Vprašanja? 04 201 55 20 · info@roksal.si</span></div>' +
@@ -407,7 +408,9 @@
     // ── potrditev
     var btn = document.getElementById('confirm');
     var err = document.getElementById('err');
+    var checking = false;
     btn.addEventListener('click', function () {
+      if (checking) { load(curToken, true); return; }
       var name = document.getElementById('name').value.trim();
       err.style.display = 'none';
       if (name.length < 3) {
@@ -427,7 +430,7 @@
       fetch('/api/public/quote/' + encodeURIComponent(curToken) + '/accept', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: name, signature: sig }),
+        body: JSON.stringify({ name: name, signature: sig, terms_hash: q.terms_hash }),
       })
         .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
         .then(function (out) {
@@ -436,8 +439,9 @@
         })
         .catch(function (e) {
           btn.disabled = false;
-          btn.textContent = 'Potrdi';
-          err.textContent = e.message;
+          btn.textContent = 'Preveri stanje ponudbe';
+          checking = true;
+          err.textContent = 'Potrditve ni mogoče zanesljivo preveriti: ' + e.message + ' Preverite stanje ponudbe, preden poskusite znova.';
           err.style.display = 'block';
         });
     });

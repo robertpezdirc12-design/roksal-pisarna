@@ -30,6 +30,11 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 * Števec v meniju pri *Moj dan* = nova (še neprevzeta) sporočila s terena.
 * `db.js`: demo sporočila s terena (novo / v prevzemu / rešeno).
 
+### Prenosi
+
+* `Roksal-3.3.0-win-x64-portable.zip` — namizna aplikacija za Windows (razširi, zaženi `Roksal.exe`).
+* `Roksal-demo-v3.3.0.html` — samostojna različica za brskalnik.
+
 ### Preverjeno
 
 * Vloge × strani: administrator 16/16, prodaja 16/16, računovodstvo 10/10, monter 7 v meniju + nadzorna

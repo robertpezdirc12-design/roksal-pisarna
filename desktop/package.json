@@ -1,7 +1,7 @@
 {
   "name": "roksal-pisarna",
   "productName": "Roksal",
-  "version": "3.2.0",
+  "version": "3.3.0",
   "description": "Roksal - prodajna pisarna (WPC ograje, Kranj)",
   "main": "main.js",
   "author": "Roksal d.o.o.",

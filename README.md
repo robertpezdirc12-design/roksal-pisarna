@@ -432,6 +432,8 @@ dostop pa omogoča 96-bitni naključni token. Podrobnosti o pravicah:
 - **Odziven dizajn** — namizje, tablica in telefon (drsni meni, prilagojene tabele in obrazci).
 - **Vdelani predogled** — seja se ob blokiranem `localStorage` lahko hrani v pomnilniku. Odjemalec pošilja prijavni žeton v glavi `Authorization`, ne v URL-ju. Predogled ali posrednik mora to glavo ohraniti. Strežnik prijavnih žetonov v poizvedbi ali telesu ne sprejme. Na Vercelu in pri `NODE_ENV=production` mora biti `JWT_SECRET` nastavljen in drugačen od razvojne privzete vrednosti; nastavite dolgo naključno skrivnost.
 
+**Napake zahtevkov:** napačen JSON vrne HTTP 400, preveliko telo pa HTTP 413 (lokalni Express dovoljuje do 15 MB). Na Vercelu lahko omejitev velikosti uveljavi že sama platforma, zato sta lahko omejitev in oblika njenega odgovora drugačni. Podrobnosti notranjih napak niso del odgovora.
+
 ## Struktura
 
 ```

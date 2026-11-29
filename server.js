@@ -2076,21 +2076,19 @@ app.post('/api/materials/:id/adjust', auth, guard('materials', 'write'), async (
   } catch (err) { if (err.status) return res.status(err.status).json({ error: err.message }); throw err; }
 });
 
-// ── obravnava napak ─────────────────────────────────────────────────────────
-app.use((err, req, res, next) => {
-  console.error(err.message);
-  if (res.headersSent) return next(err);
-  res.status(500).json({ error: 'Napaka na strežniku. Poskusite znova.' });
-});
-
 // ── SPA fallback ─────────────────────────────────────────────────────────────
-app.use((err, req, res, next) => {
-  console.error('strežnik:', err && err.message ? err.message : err);
-  if (res.headersSent) return next(err);
-  res.status(500).json({ error: 'Napaka na strežniku. Poskusi znova.' });
-});
-
 app.get('*', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
+
+// ── obravnava napak ─────────────────────────────────────────────────────────
+// Ne razkrivamo vsebine zahtevka ali internih napak v odgovoru. Tudi znane
+// napake razčlenjevalnika ostanejo napake odjemalca, ne lažni strežniški 500.
+app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Neveljaven zapis JSON.' });
+  if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Zahtevek je prevelik.' });
+  console.error('strežnik:', err && err.message ? err.message : err);
+  return res.status(500).json({ error: 'Napaka na strežniku. Poskusite znova.' });
+});
 
 // Na Vercelu (in drugih brezstrežniških okoljih) aplikacijo izvozimo —
 // poslušalca tam prevzame platforma. Lokalno in na VPS tečemo kot običajno.

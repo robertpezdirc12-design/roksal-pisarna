@@ -12,7 +12,7 @@ const store = {
 };
 
 // ── stanje ───────────────────────────────────────────────────────────────────
-const APP_VERSION = 'v3.14.0';
+const APP_VERSION = 'v3.15.0';
 
 const S = {
   token: store.get('roksal_token') || null,
@@ -702,6 +702,7 @@ const NAV = [
   { key: 'quotes', label: 'Ponudbe', icon: 'file' },
   { key: 'measure', label: 'Izmere', icon: 'ruler' },
   { key: 'workshop', label: 'Delavnica', icon: 'layers' },
+  { key: 'potek', label: 'Potek objektov', icon: 'check' },
   { key: 'schedule', label: 'Dobave in montaže', icon: 'truck' },
   { key: 'planer', label: 'Planer', icon: 'calendar' },
   { key: 'margins', label: 'Čas in marža', icon: 'clock' },
@@ -1284,6 +1285,7 @@ const ROUTE_VIEWS = {
   quotes: () => renderListPage(QUOTE_CFG),
   measure: () => (typeof renderMeasure === 'function' ? renderMeasure() : missingModule('measure.js')),
   workshop: () => (typeof renderWorkshop === 'function' ? renderWorkshop() : missingModule('workshop.js')),
+  potek: () => (typeof renderPotek === 'function' ? renderPotek() : missingModule('workflow.js')),
   schedule: () => renderListPage(SCHEDULE_CFG),
   planer: () => renderPlanner(),
   margins: () => (typeof renderMargins === 'function' ? renderMargins() : missingModule('margins.js')),
@@ -1297,6 +1299,7 @@ const CRUMBS = {
   dashboard: 'Nadzorna plošča', capture: 'Zajem s terena — fotografija, mere, material, montaža', projects: 'Naročila', clients: 'Kupci', quotes: 'Ponudbe',
   schedule: 'Dobave in montaže', planer: 'Planer — teden in ekipe', margins: 'Čas in marža — ure, stroški, marža', materials: 'Skladišče', orders: 'Naročilnice — dobava materiala', invoices: 'Računi', measure: 'Izmere iz fotografije',
   workshop: 'Delavnica — risbe in razrez',
+  potek: 'Potek objektov — osem korakov tehničnega paketa',
   sketch: 'Skica s terena — ročno risanje z orodji, ki vstavljajo',
   montaza: 'Montaža — pogoji, razmiki in izračun za objekt',
   garancija: 'Garancijski list in navodila za vzdrževanje — za stranko',
@@ -1911,6 +1914,7 @@ function rowActions(endpoint, r) {
     btns.push(`<button data-sendq="${r.id}" title="Pošlji ponudbo po e-pošti"${r.sent_at ? ' style="color:#15703a"' : ''}>${icon('mail', 15)}</button>`);
   }
   if (endpoint === 'projects') {
+    btns.push(`<button data-tp="${r.id}" title="Potek objekta — 8 korakov tehničnega paketa">${icon('layers', 15)}</button>`);
     btns.push(`<button data-techpack="${r.id}" title="Tehnični paket objekta (izmere + risbe + kosovnica + garancija)">${icon('file', 15)}</button>`);
     btns.push(`<button data-pack="${r.id}" title="Terenski paket (A4)">${icon('clipboard', 15)}</button>`);
   }
@@ -2070,6 +2074,10 @@ function bindRowActions(root, endpoint) {
     if (row) openQuoteShare(row);
   }));
   root.querySelectorAll('[data-stock]').forEach((b) => b.addEventListener('click', () => adjustStock(Number(b.dataset.id), Number(b.dataset.stock))));
+  root.querySelectorAll('[data-tp]').forEach((b) => b.addEventListener('click', () => {
+    if (typeof openTechPackCard === 'function') openTechPackCard(Number(b.dataset.tp));
+    else toast('Modul poteka ni naložen.', 'err');
+  }));
   root.querySelectorAll('[data-techpack]').forEach((b) => b.addEventListener('click', () => {
     openTechPack(Number(b.dataset.techpack), {});
   }));

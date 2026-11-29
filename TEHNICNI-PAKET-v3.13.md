@@ -3,7 +3,8 @@
 > (`length_basis`, `accuracy_pct`, `checked_at`, `segments`, razviti pogled, razrez čez odseke),
 > Sklop 3+4 v **v3.14.0** (revizija z razliko in zaklepom izdanega, obvestila v Obvestila,
 > tehnična mapa z nogami strani, QR na papirju + javna stran `risba.html`).
-> Ostane le še **Sklop 5** — workflow kartica z 8 koraki.
+> **Sklop 5** je v **v3.15.0** — stran »Potek objektov«, kartica osmih korakov s kontrolami,
+> gumb v Naročilih in kartica na Moj dan za pisarno. **Serija v3.13–v3.15 je zaključena.**
 
 Predlog za v3.13 · 29. 11. 2026 · vezano na analizo Contractor Foreman (`ANALIZA-CONTRACTOR-FOREMAN.md`)
 

@@ -5,6 +5,43 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.15.0 — 29. 11. 2026
+
+**Tema:** tehnični paket objekta, 5. sklop — **potek objekta v osmih korakih**.
+Ena kartica na naročilo pove, kje smo, kaj manjka in kaj je naslednje dejanje; rdeč korak
+pomeni »tu se ustavi«. S tem je **celotna serija v3.13–v3.15 zaključena**.
+
+### Nove zmogljivosti
+
+* **Nova stran »Potek objektov«** (`#/potek`, v meniju pod Delavnico) — vsa odprta naročila
+  v enem pogledu: ime in naslov, **traku osmih točk** (zeleno / oranžno / rdeče / sivo) in
+  oznaka prvega koraka, ki ne štima. Zgoraj KPI: koliko korakov **blokira**, koliko je še
+  nezačetih, koliko čaka preveritev in koliko je odprtih naročil.
+* **Kartica osmih korakov** (klik na vrstico, gumb v vrstici Naročil, kartica na Moj dan) —
+  vsak korak ima **kontrolo z razlago** in **natanko en gumb** za naslednje dejanje:
+  1. **Izmera** (Nina/Rok) — izmera obstaja · kontrolna mera ±% · odseki označeni
+  2. **Skica** (monter) — skica obstaja · elementi vneseni · pregledana v pisarni
+  3. **Načrt** (pisarna) — načrt obstaja · sistem/višina/razmik/smer desk · izdan delavnici
+  4. **Kosovnica** (pisarna) — količine iz razrezne liste · **ni dvojnega vnosa** (ponudbe
+     vezane na risbo) · odpadek pod nadzorom
+  5. **Ponudba** (prodaja) — ponudba · povezana na risbo · poslana · odgovor stranke
+  6. **Naročilnica / razrez** (delavnica) — naročilnica · **povezana na revizijo risbe** · razrez
+  7. **Montaža** (monter) — termin · **shema + QR pri monterju** · poročilo s fotografijami
+  8. **Prevzem → garancija** (pisarna) — prevzem zaprt · garancijski list izdan
+* **Moj dan (pisarna)** — nova kartica *„Tehnični paket — kje se ustavi“* s petimi najbolj
+  kritičnimi objekti; monterju se ne prikazuje (njemu je namenjen njegov seznam terminov).
+* Iz kartice je **en klik do tiskanja tehničnega paketa** (v3.14) — brez iskanja po menijih.
+
+### Preizkus
+
+* 9 odprtih naročil: 54 korakov še nezačetih, 13 čaka preveritev, KPI se ujema s seznamom.
+* Ponudba PON-2026-041 postavljena na *zavrnjeno* → kartica takoj **rdeča**: *„Tu se ustavi:
+  5. Ponudba“*, korak 5 označen **ustavi**, KPI **1 korakov blokira**; po vrnitvi v *sprejeto*
+  se stanja vrnejo.
+* Demo in vloge: 19/19 strani brez napak (rok, nina), 10/10 (petra, igor).
+
+---
+
 ## v3.14.0 — 29. 11. 2026
 
 **Tema:** tehnični paket objekta, 3. in 4. sklop — **revizije z razliko in zaklepom**

@@ -330,6 +330,8 @@ async function renderDay() {
         </div>
       </div>` : ''}
 
+      <div id="day-tp-host"></div>
+
       ${role !== 'monter' ? `<p class="day-foot">Pogled s terena. Za urejanje terminov obrni na <a href="#/schedule">Dobave in montaže</a> ali <a href="#/planer">Planer</a>.</p>` : ''}
     </div>`;
 
@@ -356,6 +358,9 @@ async function renderDay() {
     const row = todayTerms[0] || open[0] || {};
     openFieldMessage(row.id || null, row.project_id || null);
   });
+
+  // v3.15: pisarna na Moj dan vidi, kje se objekti ustavljajo (monterju to ni v pomoč)
+  if (role !== 'monter' && typeof renderPotekDayCard === 'function') renderPotekDayCard().catch(() => {});
 }
 
 // ── pisarna: sporočila s terena na nadzorni plošči ──────────────────────────

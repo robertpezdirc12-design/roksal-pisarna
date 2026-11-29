@@ -15,6 +15,7 @@ const qrjs = read('vendor-qr.js');
 const measurejs = read('measure.js');
 const fieldpack = read('fieldpack.js');
 const workshop = read('workshop.js');
+const paketjs = read('paket.js');
 const quote3d = read('quote3d.js');
 const appjs = read('app.js');
 const notifyjs = read('notify.js');
@@ -60,6 +61,9 @@ ${fieldpack}
   </script>
   <script>
 ${workshop}
+  </script>
+  <script>
+${paketjs}
   </script>
   <script>
 ${quote3d}

@@ -1,8 +1,9 @@
 # Tehnični paket objekta — meritve, skice, risbe, workflowi
-> **Stanje 29. 11. 2026:** Sklop 1 (**odseki in obseg**) in Sklop 2 (**kontrolna mera in
-> tolerance**) sta vgrajena in izdana v **v3.13.0** — `length_basis`, `accuracy_pct`,
-> `checked_at` na izmerah, `segments` na načrtih, razviti pogled v delavniški risbi, razrez
-> čez vse odseke, varovalka pri izdaji nepreverjene izmere. Sklopi 3–5 sledijo.
+> **Stanje 29. 11. 2026:** sklopi **1–4 so vgrajeni in izdani** — Sklop 1+2 v **v3.13.0**
+> (`length_basis`, `accuracy_pct`, `checked_at`, `segments`, razviti pogled, razrez čez odseke),
+> Sklop 3+4 v **v3.14.0** (revizija z razliko in zaklepom izdanega, obvestila v Obvestila,
+> tehnična mapa z nogami strani, QR na papirju + javna stran `risba.html`).
+> Ostane le še **Sklop 5** — workflow kartica z 8 koraki.
 
 Predlog za v3.13 · 29. 11. 2026 · vezano na analizo Contractor Foreman (`ANALIZA-CONTRACTOR-FOREMAN.md`)
 

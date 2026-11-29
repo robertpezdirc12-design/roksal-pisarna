@@ -60,7 +60,7 @@ const js = `/* Vgrajeno demo zaledje — posnema REST API aplikacije Roksal.
     invoices: { fields: ['project_id', 'client_id', 'number', 'amount', 'status', 'issued_date', 'due_date'], required: ['number'], label: 'račun' },
     measurements: { fields: ['project_id', 'title', 'image', 'scale', 'segments', 'kind', 'outline', 'board_dir', 'height_cm', 'post_spacing', 'persp', 'notes', 'length_cm', 'system', 'substrate', 'payload', 'status', 'created_by', 'drawing_id', 'quote_id', 'length_basis', 'accuracy_pct', 'checked_at'], required: ['title'], label: 'izmero' },
     sketches: { fields: ['project_id', 'title', 'elements', 'setup', 'system', 'notes', 'status', 'created_by', 'drawing_id', 'quote_id'], required: ['title'], label: 'skico' },
-    drawings: { fields: ['project_id', 'measurement_id', 'title', 'system', 'length_cm', 'height_cm', 'post_spacing', 'post_size', 'board_w', 'board_gap', 'board_dir', 'status', 'rev', 'rev_note', 'rev_log', 'segments', 'notes'], required: ['title'], label: 'načrt' },
+    drawings: { fields: ['project_id', 'measurement_id', 'title', 'system', 'length_cm', 'height_cm', 'post_spacing', 'post_size', 'board_w', 'board_gap', 'board_dir', 'status', 'rev', 'rev_note', 'rev_log', 'segments', 'issued_at', 'notes'], required: ['title'], label: 'načrt' },
     field_reports: { fields: ['schedule_id', 'project_id', 'number', 'crew', 'checklist', 'photos_before', 'photos_after', 'signature', 'signed_by', 'issues', 'notes', 'invoice_id', 'finished_at'], required: ['number'], label: 'poročilo' },
     field_messages: { fields: ['schedule_id', 'project_id', 'user_id', 'user_name', 'kind', 'message', 'photo', 'status', 'resolved_at', 'resolved_by'], required: ['message'], label: 'sporočilo s terena' },
     notifications: { fields: ['schedule_id', 'project_id', 'client_id', 'channel', 'template', 'recipient', 'subject', 'body', 'status', 'error', 'sent_at', 'sent_by'], required: ['channel', 'recipient', 'body'], label: 'obvestilo' },
@@ -371,6 +371,52 @@ const js = `/* Vgrajeno demo zaledje — posnema REST API aplikacije Roksal.
       log('pošlje ponudbo ' + q.number + ' na ' + recipient);
       return [201, { quote: decorate('quotes', [q])[0], delivered: 'demo', link: '/potrditev.html?t=' + q.accept_token, token: q.accept_token }];
     }
+    // v3.14: javna povezava na risbo (QR na papirju) — demo
+    if (parts[0] === 'drawings' && parts[1] && parts[2] === 'share') {
+      const d = DB.drawings.find((x) => x.id === Number(parts[1]));
+      if (!d) return [404, { error: 'Načrt ni najden.' }];
+      if (!d.public_token) d.public_token = token();
+      return [200, { token: d.public_token, path: '/risba.html?t=' + d.public_token, url: '', rev: Number(d.rev) || 1 }];
+    }
+    if (parts[0] === 'public' && parts[1] === 'drawing' && parts[2]) {
+      const d = DB.drawings.find((x) => x.public_token === String(parts[2]));
+      if (!d) return [404, { error: 'Povezava ni veljavna.' }];
+      const mm = d.measurement_id ? DB.measurements.find((x) => x.id === Number(d.measurement_id)) : null;
+      const proj = d.project_id ? DB.projects.find((x) => x.id === Number(d.project_id)) : null;
+      const cli = proj ? DB.clients.find((c) => c.id === Number(proj.client_id)) : null;
+      const revLog = Array.isArray(d.rev_log) ? d.rev_log : [];
+      return [200, {
+        id: d.id, title: d.title, system: d.system, status: d.status, rev: Number(d.rev) || 1,
+        rev_log: revLog, issued_at: d.issued_at || '', updated_at: d.updated_at || '',
+        length_cm: Number(d.length_cm) || 0, height_cm: Number(d.height_cm) || 0,
+        post_spacing: Number(d.post_spacing) || 0, post_size: Number(d.post_size) || 0,
+        board_w: Number(d.board_w) || 0, board_gap: Number(d.board_gap) || 0, board_dir: d.board_dir || 'vzdolz',
+        segments: typeof d.segments === 'string' ? JSON.parse(d.segments || '[]') : (d.segments || []),
+        notes: d.notes || '', project_title: proj ? proj.title : '', project_address: proj ? (proj.address || '') : '',
+        client_name: cli ? cli.name : '',
+        measurement: mm ? { title: mm.title, accuracy_pct: Number(mm.accuracy_pct) || 0, checked_at: mm.checked_at || '', length_basis: mm.length_basis || 'obseg' } : null,
+        valid: ['izdan', 'izdelava', 'zakljucen'].indexOf(String(d.status)) >= 0 && !!d.issued_at,
+      }];
+    }
+    if (parts[0] === 'drawings' && parts[1] && parts[2] === 'announce') {
+      if (!can('drawings', 'write')) return [403, { error: 'Za to vlogo ni dovoljenja.' }];
+      const d = DB.drawings.find((x) => x.id === Number(parts[1]));
+      if (!d) return [404, { error: 'Načrt ni najden.' }];
+      const kind = String((b && b.kind) || 'revizija');
+      const changes = Array.isArray(b && b.changes) ? b.changes : [];
+      const rev = Number(d.rev) || 1;
+      const proj = d.project_id ? DB.projects.find((x) => x.id === Number(d.project_id)) : null;
+      const now2 = now();
+      const subject = kind === 'izdaja' ? ('Načrt izdan: ' + d.title + ' R' + rev) : ('Nova revizija R' + rev + ': ' + d.title);
+      const body2 = kind === 'izdaja'
+        ? ('Delavnica in monter: načrt »' + d.title + '« je izdan v izdelavo kot R' + rev + '. Prejšnje revizije ne veljajo.')
+        : ('Delavnica in monter: načrt »' + d.title + '« je dobil revizijo R' + rev + (changes.length ? (' — spremenjeno: ' + changes.join(', ')) : '') + '.');
+      DB.notifications.unshift({ id: nextId++, schedule_id: null, project_id: d.project_id || null,
+        client_id: proj ? proj.client_id || null : null, channel: 'interno',
+        template: kind === 'izdaja' ? 'risba_izdana' : 'risba_revizija', recipient: 'delavnica + monter',
+        subject: subject, body: body2, status: 'sent', error: '', sent_at: now2, sent_by: USER.name, created_at: now2 });
+      return [201, { notification: DB.notifications[0] }];
+    }
     if (parts[0] === 'quotes' && parts[1] && parts[2] === 'share') {
       if (!can('quotes', 'write')) return [403, { error: 'Za to vlogo ni dovoljenja.' }];
       const q = DB.quotes.find((x) => x.id === Number(parts[1]));
@@ -627,6 +673,8 @@ const js = `/* Vgrajeno demo zaledje — posnema REST API aplikacije Roksal.
       const row = { id: nextId++, created_at: now(), rev: 'A' };
       cfg.fields.forEach((f) => { row[f] = normalize(f, b[f]); });
       if (parts[0] === 'quotes') row.group_no = row.number;
+      // v3.14: načrt, ki nastane kot »izdan«, dobi datum izdaje
+      if (parts[0] === 'drawings' && String(row.status) === 'izdan' && !row.issued_at) row.issued_at = new Date().toISOString().slice(0, 10);
       // v3.8: številka garancijske prijave in začetno stanje (kot na strežniku)
       if (parts[0] === 'warranty_claims') {
         const year = new Date().getFullYear();

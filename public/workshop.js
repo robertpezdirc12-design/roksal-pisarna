@@ -426,9 +426,17 @@ function buildWorkshopSvg(d, model, opt = {}) {
     stockSet ? `Razrez iz palic: ${stockSet}. Mere v mm, risba ni v merilu.` : 'Mere v mm; risba ni v merilu.',
     d.notes ? String(d.notes).slice(0, 120) : '',
   ]).filter(Boolean).slice(0, 3).concat([revLine.slice(0, 160)]);
+  const qrW = opt.link ? 74 : 0;
   noteLines.slice(0, 4).forEach((line, i) => {
-    el.push(t(notes.x + 10, notes.y + 34 + i * 13, '· ' + line, 8.8, '400', 'start', MUT));
+    const cut = qrW ? line.slice(0, 96) : line;
+    el.push(t(notes.x + 10, notes.y + 34 + i * 13, '· ' + cut, 8.8, '400', 'start', MUT));
   });
+  if (opt.link && typeof qrSvg === 'function') {
+    const qs = 54, qx = notes.x + notes.w - qs - 12, qy = notes.y + 6;
+    const q = qrSvg(opt.link, qs, 1);
+    el.push(`<g transform="translate(${qx},${qy})">${q.el}</g>`);
+    el.push(t(qx + qs / 2, qy + qs + 8, 'trenutna revizija', 6.4, '600', 'middle', MUT));
+  }
 
   // ── razrezna lista
   el.push(`<rect x="${cutBox.x}" y="${cutBox.y}" width="${cutBox.w}" height="${cutBox.h}" fill="none" stroke="${LINE}"/>`);
@@ -501,6 +509,7 @@ function buildWorkshopSvg(d, model, opt = {}) {
       ? `${Math.round(m.Wmm)} × ${Math.round(m.Hmm)} mm · ${m.posts} stebrov ${m.post} mm`
       : `${Math.round(m.Wmm)} × ${Math.round(m.Dmm || m.Hmm)} mm`],
     ['Revizija', `R${rev} · ${fmtDate(d.updated_at || d.created_at || new Date().toISOString())}`],
+    ['Izdaja', d.issued_at ? fmtDate(d.issued_at) : '— (osnutek)'],
   ];
   tb.forEach(([k, v], i) => {
     const y = tbBox.y + 16 + i * 19;
@@ -508,6 +517,13 @@ function buildWorkshopSvg(d, model, opt = {}) {
     el.push(t(tbBox.x + 78, y, v, 8.8, '600'));
   });
   el.push(`<line x1="${tbBox.x}" y1="${tbBox.y + 108}" x2="${tbBox.x + tbBox.w}" y2="${tbBox.y + 108}" stroke="${INK}"/>`);
+  // v3.14: žig veljavnosti — na papirju mora pisati, katera revizija velja
+  const validNow = !!d.issued_at && ['izdan', 'izdelava', 'zakljucen'].includes(String(d.status));
+  if (validNow) {
+    el.push(t(tbBox.x + 8, tbBox.y + 98, `VELJAVNO · R${rev}`, 8.6, '700', 'start', '#166534'));
+  } else if (rev > 1) {
+    el.push(t(tbBox.x + 8, tbBox.y + 98, `OSNUTEK R${rev} — ne velja za izdelavo`, 8.6, '700', 'start', ACC));
+  }
   el.push(t(tbBox.x + 8, tbBox.y + 122, `Izdelal: ${(S.user && S.user.name) || 'Roksal'}`, 8.4, '400', 'start', MUT));
   el.push(t(tbBox.x + tbBox.w - 8, tbBox.y + 122, `List 1/1 · ${APP_VERSION}`, 8.4, '400', 'end', MUT));
   el.push(t(tbBox.x + 8, tbBox.y + 138, 'Roksal d.o.o. · WPC WoodCore terase, ograje, fasade', 7.8, '400', 'start', '#a8a29a'));
@@ -715,6 +731,61 @@ function wsNeedsAccuracyCheck(d) {
   return !(Number(mm.accuracy_pct) > 0 && mm.checked_at);
 }
 
+// ─── v3.14: zaklep izdanega načrta in razlika med revizijama (Sklop 3) ──────
+const WS_LOCKED = ['izdan', 'izdelava', 'zakljucen'];
+const wsLocked = (row) => !!row && WS_LOCKED.includes(String(row.status));
+
+function wsFmtDelta(cm) {
+  const v = Number(cm) || 0;
+  return (v > 0 ? '+' : '−') + Math.abs(v).toFixed(0).replace('.', ',') + ' cm';
+}
+// kaj se je med dvema različicama načrta zares spremenilo (mere + denar)
+function wsDiff(row, v) {
+  const changes = [];
+  const diff = {};
+  const numKeys = [
+    ['length_cm', 'dolžina', 'cm'], ['height_cm', 'višina', 'cm'],
+    ['post_spacing', 'razmik stebrov', 'cm'], ['post_size', 'steber', 'mm'],
+    ['board_w', 'deska', 'mm'], ['board_gap', 'reža', 'mm'],
+  ];
+  numKeys.forEach(([k, label, unit]) => {
+    const a = Number(row[k]) || 0, b = Number(v[k]) || 0;
+    if (a === b) return;
+    const d = b - a;
+    diff[k] = d;
+    changes.push(unit === 'cm' && Math.abs(d) >= 100
+      ? `${label} ${(d > 0 ? '+' : '−')}${(Math.abs(d) / 100).toFixed(2).replace('.', ',')} m`
+      : `${label} ${(d > 0 ? '+' : '−')}${Math.abs(d)} ${unit}`);
+  });
+  if (String(row.board_dir || '') !== String(v.board_dir || '')) {
+    diff.board_dir = v.board_dir;
+    changes.push(`smer desk: ${v.board_dir === 'pokoncno' ? 'pokončno' : 'vzdolžno'}`);
+  }
+  if (String(row.system || '') !== String(v.system || '')) {
+    diff.system = v.system;
+    changes.push(`sistem: ${wsSys(v.system).label}`);
+  }
+  const segA = wsSegs(row), segB = wsSegs(v);
+  const key = (arr) => arr.map((x) => `${x.label}:${Math.round(x.cm)}`).join('|');
+  if (key(segA) !== key(segB)) {
+    diff.segments = segB.map((x) => ({ label: x.label, cm: x.cm }));
+    const txt = (arr) => arr.map((x) => `${x.label} ${(x.cm / 100).toFixed(2).replace('.', ',')}`).join(' + ') || 'brez';
+    changes.push(`odseki: ${txt(segA)} → ${txt(segB)}`);
+  }
+  // denar: primerjaj oceno izdelave
+  try {
+    const before = wsCompute(row), after = wsCompute({ ...row, ...v });
+    const dP = Math.round(after.total - before.total);
+    if (dP !== 0) { diff.price = dP; changes.push(`cena ${dP > 0 ? '+' : '−'}${Math.abs(dP)} €`); }
+    if (after.posts !== before.posts && after.kind === 'fence') {
+      diff.posts = after.posts - before.posts;
+      const d = diff.posts;
+      changes.push(`stebri ${d > 0 ? '+' : '−'}${Math.abs(d)}`);
+    }
+  } catch (e) { /* ocena ni uspela — razlika mer je dovolj */ }
+  return { changes, diff };
+}
+
 // ── seznam načrtov ──────────────────────────────────────────────────────────
 async function renderWorkshop() {
   const view = document.getElementById('view');
@@ -727,6 +798,7 @@ async function renderWorkshop() {
     <div class="page-head">
       <div><h2>Delavnica</h2><p>Delavniške risbe in razrezne liste — iz meritev, brez ročnega risanja.</p></div>
       <div class="actions">
+        <button class="btn btn-ghost" id="ws-pack-all">${icon('file', 16)} Tehnični paket</button>
         <button class="btn btn-ghost" id="ws-from-measure">${icon('ruler', 16)} Iz izmere</button>
         <button class="btn btn-primary" id="ws-new">${icon('plus', 16)} Nov načrt</button>
       </div>
@@ -742,6 +814,13 @@ async function renderWorkshop() {
 
     <div id="ws-list"></div>`;
 
+  const packBtn = document.getElementById('ws-pack-all');
+  if (packBtn) packBtn.addEventListener('click', () => {
+    const rows = S.data.drawings || [];
+    if (!rows.length) return toast('Najprej ustvarite načrt.', 'err');
+    const withProject = rows.find((d) => d.project_id);
+    openTechPack(withProject ? withProject.project_id : null, { drawing: rows[0] });
+  });
   const list = document.getElementById('ws-list');
   const draw = () => {
     const rows = S.data.drawings || [];
@@ -886,6 +965,7 @@ function openWorkshopEditor(row = null, preset = null) {
 
   const body = `
     <form id="ws-form" novalidate>
+      <div id="ws-lock-bar"></div>
       <div class="form-error" id="ws-err"></div>
       <div class="form-grid">
         <div class="field" style="grid-column:1/-1"><label>Naziv načrta</label>
@@ -939,6 +1019,47 @@ function openWorkshopEditor(row = null, preset = null) {
   });
 
   const form = m.querySelector('#ws-form');
+
+  // ── v3.14: izdan načrt je zaklenjen; mere odpre le »Nova revizija« z razlogom
+  let revise = !isEdit;                     // pri novem načrtu je urejanje vedno dovoljeno
+  const lockedRow = isEdit && wsLocked(row);
+  const dimFields = () => ['system', 'length_cm', 'height_cm', 'post_spacing', 'post_size', 'board_w', 'board_gap', 'board_dir'];
+  const applyLock = () => {
+    const bar = m.querySelector('#ws-lock-bar');
+    const on = lockedRow && !revise;
+    dimFields().forEach((k) => {
+      const el = form.querySelector(`[name="${k}"]`);
+      if (el) { el.disabled = on; el.style.background = on ? '#f7f4ef' : ''; }
+    });
+    form.querySelector('#ws-seg-add').style.display = on ? 'none' : '';
+    form.querySelectorAll('#ws-segs input, #ws-segs button').forEach((el) => { el.disabled = on; });
+    const st = form.querySelector('[name="status"]');
+    if (st) st.disabled = on;
+    const btn = m.querySelector('#ws-save');
+    if (btn) btn.textContent = on ? 'Zaklenjeno' : (isEdit && revise ? 'Shrani novo revizijo' : isEdit ? 'Shrani' : 'Ustvari načrt');
+    btn.disabled = on;
+    m.querySelector('#ws-save-preview').disabled = on;
+    bar.innerHTML = on
+      ? `<div class="ws-lock">${icon('lock', 14) || ''}
+          <div><b>Načrt R${Number(row.rev) || 1} je ${esc((WS_STATUS[row.status] || {}).label || 'izdan')} — mere so zaklenjene.</b>
+          <div class="muted" style="font-size:12.5px">Delavnica izdeluje po tej reviziji. Sprememba mer je mogoča le z novo revizijo (R${(Number(row.rev) || 1) + 1}) in obveznim razlogom.</div></div>
+          <button type="button" class="btn btn-sm btn-primary" id="ws-revise">${icon('plus', 13)} Nova revizija</button></div>`
+      : (isEdit && revise
+        ? `<div class="ws-lock is-revise">${icon('alert', 14) || ''}
+            <div><b>Nova revizija R${(Number(row.rev) || 1) + 1}</b>
+            <div class="muted" style="font-size:12.5px">Vpišite razlog spremembe — ob shranjevanju gre obvestilo v Obvestila (delavnica + monter), prejšnji listi ne veljajo več.</div></div></div>`
+        : '');
+    if (on) {
+      bar.querySelector('#ws-revise').addEventListener('click', () => {
+        revise = true;
+        applyLock();
+        // razlog mora biti nov — stara opomba ne sme tiho postati razlog nove revizije
+        const noteEl = form.querySelector('[name="rev_note"]');
+        if (noteEl) { noteEl.value = ''; noteEl.placeholder = 'razlog spremembe (obvezno) — npr. kupec podaljšal za 40 cm'; noteEl.focus(); }
+        refresh();
+      });
+    }
+  };
 
   // ── v3.13: odseki (A/B/C …)
   let segs = wsSegs(src);
@@ -1043,22 +1164,28 @@ function openWorkshopEditor(row = null, preset = null) {
       err.classList.add('show');
       return;
     }
-    // revizija: vsaka sprememba mer ali sistema dvigne R
+    // ── v3.14: revizija z razliko — vsaka sprememba mer dvigne R, zapiše razliko
+    const by = (typeof S !== 'undefined' && S.user && S.user.name) || '';
+    const stamp = (typeof todayStamp === 'function') ? todayStamp() : new Date().toISOString().slice(0, 10);
+    const d = isEdit ? wsDiff(row, v) : { changes: [], diff: {} };
     let rev = isEdit ? Number(row.rev) || 1 : 1;
     let log = (isEdit && Array.isArray(row.rev_log)) ? row.rev_log.slice() : [];
+    let revChanged = false;
     if (isEdit) {
-      const dimKeys = ['length_cm', 'height_cm', 'post_spacing', 'post_size', 'board_w', 'board_gap', 'board_dir', 'system'];
-      const segKey = (arr) => (arr || []).map((x) => `${x.label}:${Math.round(Number(x.cm) || Number(x.length_cm) || 0)}`).join('|');
-      const changed = dimKeys.some((k) => String(Number(row[k]) || row[k] || '') !== String(Number(v[k]) || v[k] || ''))
-        || segKey(wsSegs(row)) !== segKey(v.segments);
-      if (changed) {
+      if (d.changes.length) {
+        if (!String(v.rev_note || '').trim()) {
+          err.textContent = `Sprememba mer (${d.changes.slice(0, 2).join(', ')}) zahteva razlog — vpišite »Opomba k reviziji«.`;
+          err.classList.add('show');
+          return;
+        }
         rev += 1;
-        log.push({ rev, at: new Date().toISOString().slice(0, 10), note: v.rev_note || 'sprememba mer' });
+        revChanged = true;
+        log.push({ rev, at: stamp, by, note: v.rev_note, changes: d.changes, diff: d.diff });
       } else if (v.rev_note && log.length && log[log.length - 1].rev === rev) {
         log[log.length - 1].note = v.rev_note;
       }
     } else {
-      log = [{ rev: 1, at: new Date().toISOString().slice(0, 10), note: v.rev_note || 'prva izdaja' }];
+      log = [{ rev: 1, at: stamp, by, note: v.rev_note || 'prva izdaja', changes: [], diff: {} }];
     }
     const payload = { ...v, segments: JSON.stringify(v.segments || []), rev, rev_log: log };
     const btn = m.querySelector('#ws-save');
@@ -1077,6 +1204,16 @@ function openWorkshopEditor(row = null, preset = null) {
         S.data.drawings = [saved, ...(S.data.drawings || [])];
         toast('Načrt je ustvarjen — risba in razrezna lista sta pripravljeni.');
       }
+      // ── obvestilo v Obvestila (Sklop 3): revizija ali izdaja
+      const issuedNow = String(v.status) === 'izdan' && (!isEdit || String(row.status) !== 'izdan');
+      try {
+        if (revChanged) await api(`/drawings/${saved.id}/announce`, { method: 'POST', body: { kind: 'revizija', changes: d.changes } });
+        else if (issuedNow) await api(`/drawings/${saved.id}/announce`, { method: 'POST', body: { kind: 'izdaja' } });
+      } catch (e) { /* obvestilo ne sme preprečiti shranjevanja risbe */ }
+      if (revChanged) {
+        const last = log[log.length - 1];
+        toast(`Nova revizija R${rev}: ${(last.changes || []).join(', ')} — obvestilo poslano delavnici.`);
+      }
       closeModal();
       if (currentRoute() === 'workshop') await renderWorkshop();
       if (openAfter) openWorkshopSheet(saved);
@@ -1091,25 +1228,47 @@ function openWorkshopEditor(row = null, preset = null) {
   m.querySelector('#ws-save').addEventListener('click', () => save(false));
   m.querySelector('#ws-save-preview').addEventListener('click', () => save(true));
   renderSegs();
+  applyLock();
   refresh();
   setTimeout(() => form.querySelector('[name="title"]')?.focus(), 60);
 }
 
 // ── predogled risbe + tiskanje + izvozi ─────────────────────────────────────
-function openWorkshopSheet(row) {
+async function openWorkshopSheet(row) {
   const model = wsCompute(row);
-  const svg = buildWorkshopSvg(row, model);
+  // v3.14: javna povezava za QR na papirju (trenutna revizija na telefonu)
+  let link = '';
+  try { const sh = await api(`/drawings/${row.id}/share`, { method: 'POST', body: {} }); link = sh.url; } catch (e) { link = ''; }
+  const svg = buildWorkshopSvg(row, model, { link });
+  const rev = Number(row.rev) || 1;
+  const log = (Array.isArray(row.rev_log) ? row.rev_log.slice() : []).reverse();
+  const hist = log.length ? log : [{ rev: 1, at: row.created_at || '', note: 'prva izdaja' }];
+  const histHtml = `<div class="ws-hist">
+    <div class="ws-hist-title">Revizije načrta — velja le najnovejša</div>
+    ${hist.map((r) => {
+      const cur = Number(r.rev) === rev;
+      const ch = Array.isArray(r.changes) && r.changes.length ? r.changes.join(' · ') : (r.note || '');
+      return `<div class="ws-hist-row ${cur ? 'is-cur' : 'is-old'}">
+        <span class="ws-hist-r">R${Number(r.rev) || 1}</span>
+        <span class="ws-hist-date">${esc(r.at || '')}</span>
+        <span class="ws-hist-note">${esc(ch)}</span>
+        <span class="badge ${cur ? 'b-green' : 'b-gray'}">${cur ? 'veljavno' : 'ne velja'}</span></div>`;
+    }).join('')}
+  </div>`;
   const m = openModal({
     title: `Delavniška risba · ${row.title}`,
-    subtitle: `${wsSys(row.system).label} · R${Number(row.rev) || 1} · ${model.piecesCount} kosov · ${Math.round(model.kg)} kg`,
-    body: `<div class="ws-sheet">${svg}</div>`,
+    subtitle: `${wsSys(row.system).label} · R${rev} · ${model.piecesCount} kosov · ${Math.round(model.kg)} kg${wsLocked(row) ? ' · zaklenjeno' : ''}`,
+    body: `<div class="ws-sheet">${svg}</div>${histHtml}`,
     size: 'wide',
     footer: `<button class="btn btn-ghost" data-close>Zapri</button>
              <button class="btn btn-ghost" id="ws-csv">${icon('file', 15)} Razrez (CSV)</button>
              <button class="btn btn-ghost" id="ws-dl">${icon('file', 15)} Prenesi SVG</button>
              <button class="btn btn-ghost" id="ws-quote">${icon('file', 15)} V ponudbo</button>
+             <button class="btn btn-ghost" id="ws-pack">${icon('file', 15)} Tehnični paket</button>
              <button class="btn btn-primary" id="ws-print">${icon('file', 15)} Natisni / PDF</button>`,
   });
+  const packBtn = m.querySelector('#ws-pack');
+  if (packBtn) packBtn.addEventListener('click', () => openTechPack(row.project_id || null, { drawing: row }));
   m.querySelector('#ws-print').addEventListener('click', () => wsPrintSvg(svg, `Delavniška risba ${row.title}`));
   m.querySelector('#ws-dl').addEventListener('click', () => {
     try {

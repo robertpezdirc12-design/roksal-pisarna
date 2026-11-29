@@ -484,8 +484,11 @@ const RESOURCES = {
   },
   drawings: {
     table: 'drawings',
+    // public_token nastavlja strežnik sam (javna povezava za QR) — ni med polji urejanja,
+    // da popravek načrta ne bi izbrisal QR kode s papirja. issued_at določi strežnik ob izdaji.
     fields: ['project_id', 'measurement_id', 'title', 'system', 'length_cm', 'height_cm', 'post_spacing',
-      'post_size', 'board_w', 'board_gap', 'board_dir', 'status', 'rev', 'rev_note', 'rev_log', 'segments', 'notes'],
+      'post_size', 'board_w', 'board_gap', 'board_dir', 'status', 'rev', 'rev_note', 'rev_log', 'segments',
+      'issued_at', 'notes'],
     required: ['title'],
     label: 'načrt',
     join: `SELECT d.*, p.title AS project_title FROM drawings d LEFT JOIN projects p ON p.id=d.project_id`,
@@ -740,7 +743,12 @@ for (const [key, cfg] of Object.entries(RESOURCES)) {
     if (cfg.table === 'quotes') {
       await dbq.run("UPDATE quotes SET group_no=?, rev=COALESCE(NULLIF(rev,''),'A') WHERE id=? AND (group_no IS NULL OR group_no='')", body.number, info.lastInsertRowid);
     }
-    const row = await dbq.get(`SELECT * FROM ${cfg.table} WHERE id=?`, info.lastInsertRowid);
+    let row = await dbq.get(`SELECT * FROM ${cfg.table} WHERE id=?`, info.lastInsertRowid);
+    // v3.14: načrt, ki nastane že kot »izdan«, dobi datum izdaje (žig veljavnosti na papirju)
+    if (cfg.table === 'drawings' && String(row.status) === 'izdan' && !row.issued_at) {
+      await dbq.run('UPDATE drawings SET issued_at=? WHERE id=?', new Date().toISOString().slice(0, 10), row.id);
+      row = await dbq.get('SELECT * FROM drawings WHERE id=?', row.id);
+    }
     if (cfg.table === 'field_messages') {
       const kinds = { manjka: 'manjka material', dodatno: 'dodatno delo', ovira: 'ovira na terenu', stranka: 'stranka', opomba: 'opomba' };
       await logActivity(req.user, `sporoči s terena (${kinds[row.kind] || row.kind}): ${String(row.message || '').slice(0, 70)}`);
@@ -765,6 +773,33 @@ for (const [key, cfg] of Object.entries(RESOURCES)) {
     const body = req.body || {};
     const existing = await dbq.get(`SELECT * FROM ${cfg.table} WHERE id=?`, req.params.id);
     if (!existing) return res.status(404).json({ error: 'Zapis ni najden.' });
+
+    // ── v3.14: izdan načrt je zaklenjen (Sklop 3)
+    if (cfg.table === 'drawings') {
+      const LOCKED = ['izdan', 'izdelava', 'zakljucen'];
+      const dimKeys = ['system', 'length_cm', 'height_cm', 'post_spacing', 'post_size', 'board_w',
+        'board_gap', 'board_dir', 'segments'];
+      const pick = (k) => String(body[k] !== undefined ? body[k] : (existing[k] === null ? '' : existing[k]));
+      const changed = dimKeys.filter((k) => pick(k) !== String(existing[k] === null ? '' : existing[k]));
+      const revUp = Number(body.rev || 0) > Number(existing.rev || 1);
+      if (LOCKED.includes(String(existing.status)) && changed.length && !revUp) {
+        return res.status(409).json({
+          locked: true,
+          rev: Number(existing.rev) || 1,
+          error: `Načrt R${Number(existing.rev) || 1} je izdan in zaklenjen — sprememba mer je mogoča le z novo revizijo (R${(Number(existing.rev) || 1) + 1}) in razlogom.`,
+        });
+      }
+      if (revUp && !String(body.rev_note || '').trim()) {
+        return res.status(400).json({ error: 'Nova revizija potrebuje razlog — vpišite ga v »Opomba k reviziji«.' });
+      }
+      // nova revizija pomeni, da prejšnja izdaja ne velja več
+      if (revUp) body.issued_at = '';
+      // datum izdaje zapiše strežnik ob prehodu v »izdan«
+      if (String(body.status || existing.status) === 'izdan' && !existing.issued_at && !revUp) {
+        body.issued_at = new Date().toISOString().slice(0, 10);
+      }
+    }
+
     const sets = cfg.fields.map((f) => `${f}=?`).join(',');
     const vals = cfg.fields.map((f) => normalize(f, body[f] !== undefined ? body[f] : existing[f]));
     const touch = cfg.table === 'drawings' ? `, updated_at=?` : '';
@@ -887,6 +922,98 @@ app.post('/api/quotes/:id/share', auth, guard('quotes', 'write'), async (req, re
     viewed_at: q.viewed_at || '',
     has_sig: !!q.accepted_sig,
   });
+});
+
+// ── v3.14: tehnična mapa — javna povezava na delavniško risbo (QR na papirju) ─
+// Vsaka risba dobi svoj žeton; natisnjen list nosi QR, ki na telefonu pokaže
+// TRENUTNO revizijo. Če je risba medtem dobila R2, papir z R1 na telefonu
+// izpiše »ne velja« — brez prijave in brez klica v pisarno.
+const safeJson = (v, def) => {
+  if (Array.isArray(v) || (v && typeof v === 'object')) return v;
+  try { const out = JSON.parse(v || ''); return out === undefined ? def : out; } catch (e) { return def; }
+};
+
+const drawingByToken = async (token) =>
+  token ? await dbq.get('SELECT * FROM drawings WHERE public_token = ?', String(token)) : null;
+
+app.post('/api/drawings/:id/share', auth, guard('drawings', 'write'), async (req, res) => {
+  const d = await dbq.get('SELECT * FROM drawings WHERE id=?', req.params.id);
+  if (!d) return res.status(404).json({ error: 'Načrt ni najden.' });
+  let token = d.public_token;
+  if (!token) {
+    token = crypto.randomBytes(12).toString('hex');
+    await dbq.run('UPDATE drawings SET public_token=? WHERE id=?', token, d.id);
+    await logActivity(req.user, `ustvari javno povezavo na načrt »${d.title}« R${d.rev || 1}`);
+  }
+  const proto = (req.headers['x-forwarded-proto'] || req.protocol || 'http').split(',')[0];
+  const host = req.headers['x-forwarded-host'] || req.headers.host || 'localhost:3000';
+  res.json({ token, path: `/risba.html?t=${token}`, url: `${proto}://${host}/risba.html?t=${token}`, rev: Number(d.rev) || 1 });
+});
+
+app.get('/api/public/drawing/:token', async (req, res) => {
+  const d = await drawingByToken(req.params.token);
+  if (!d) return res.status(404).json({ error: 'Povezava ni veljavna.' });
+  const mm = d.measurement_id ? await dbq.get('SELECT accuracy_pct, checked_at, length_basis, title FROM measurements WHERE id=?', Number(d.measurement_id)) : null;
+  const proj = d.project_id ? await dbq.get('SELECT title, address, client_id FROM projects WHERE id=?', Number(d.project_id)) : null;
+  const cli = proj && proj.client_id ? await dbq.get('SELECT name FROM clients WHERE id=?', Number(proj.client_id)) : null;
+  const LOCKED = ['izdan', 'izdelava', 'zakljucen'];
+  res.json({
+    id: d.id,
+    title: d.title,
+    system: d.system,
+    status: d.status,
+    rev: Number(d.rev) || 1,
+    rev_log: safeJson(d.rev_log, []),
+    issued_at: d.issued_at || '',
+    updated_at: d.updated_at || '',
+    length_cm: Number(d.length_cm) || 0,
+    height_cm: Number(d.height_cm) || 0,
+    post_spacing: Number(d.post_spacing) || 0,
+    post_size: Number(d.post_size) || 0,
+    board_w: Number(d.board_w) || 0,
+    board_gap: Number(d.board_gap) || 0,
+    board_dir: d.board_dir || 'vzdolz',
+    segments: safeJson(d.segments, []),
+    notes: d.notes || '',
+    project_title: proj ? proj.title : '',
+    project_address: proj ? proj.address || '' : '',
+    client_name: cli ? cli.name : '',
+    measurement: mm ? { title: mm.title, accuracy_pct: Number(mm.accuracy_pct) || 0, checked_at: mm.checked_at || '', length_basis: mm.length_basis || 'obseg' } : null,
+    valid: LOCKED.includes(String(d.status)) && !!d.issued_at,
+  });
+});
+
+// ── v3.14: obvestilo o novi reviziji / izdaji (Sklop 3) ─────────────────────
+// Isti kanal kot v3.11 (Obvestila) — brez novih mehanizmov: zapis je viden,
+// pripisljiv in ponovno posljiv. Prejemnika sta delavnica in monter.
+app.post('/api/drawings/:id/announce', auth, guard('drawings', 'write'), async (req, res) => {
+  const d = await dbq.get('SELECT * FROM drawings WHERE id=?', req.params.id);
+  if (!d) return res.status(404).json({ error: 'Načrt ni najden.' });
+  const kind = String(req.body && req.body.kind || 'revizija');
+  const changes = Array.isArray(req.body && req.body.changes) ? req.body.changes.filter(Boolean) : [];
+  const rev = Number(d.rev) || 1;
+  const log = safeJson(d.rev_log, []);
+  const last = log.length ? log[log.length - 1] : null;
+  const diffTxt = changes.length ? changes.join(', ') : (last && Array.isArray(last.changes) ? last.changes.join(', ') : '');
+  const subject = kind === 'izdaja'
+    ? `Načrt izdan: ${d.title} R${rev}`
+    : `Nova revizija R${rev}: ${d.title}`;
+  const body = kind === 'izdaja'
+    ? `Delavnica in monter: načrt »${d.title}« je izdan v izdelavo kot R${rev}${d.issued_at ? ` (${d.issued_at})` : ''}. `
+      + `Prejšnje revizije ne veljajo — natisnite R${rev}.`
+    : `Delavnica in monter: načrt »${d.title}« je dobil revizijo R${rev}${diffTxt ? ` — spremenjeno: ${diffTxt}` : ''}. `
+      + `Prejšnji listi (R${Math.max(1, rev - 1)}) ne veljajo več.`;
+  const proj = d.project_id ? await dbq.get('SELECT client_id FROM projects WHERE id=?', Number(d.project_id)) : null;
+  const stamp = new Date().toISOString().slice(0, 19).replace('T', ' ');
+  const info = await dbq.run(
+    `INSERT INTO notifications (schedule_id, project_id, client_id, channel, template, recipient, subject, body, status, error, sent_at, sent_by)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+    null, d.project_id || null, proj ? proj.client_id || null : null,
+    'interno', kind === 'izdaja' ? 'risba_izdana' : 'risba_revizija',
+    'delavnica + monter', subject, body, 'sent', '', stamp, req.user.name || ''
+  );
+  await logActivity(req.user, `${kind === 'izdaja' ? 'izda' : 'objavi revizijo'} načrta »${d.title}« R${rev}`);
+  res.status(201).json({ notification: await dbq.get('SELECT * FROM notifications WHERE id=?', info.lastInsertRowid) });
 });
 
 // ── javna stran garancijske prijave (v3.9) ──────────────────────────────────

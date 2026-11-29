@@ -49,6 +49,8 @@ CREATE TABLE IF NOT EXISTS drawings (
   rev_note text,
   rev_log text,
   segments text DEFAULT '[]',
+  public_token text DEFAULT '',
+  issued_at text DEFAULT '',
   notes text,
   created_at text DEFAULT to_char(now() AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI:SS'),
   updated_at text

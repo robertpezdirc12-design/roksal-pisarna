@@ -12,7 +12,7 @@ const store = {
 };
 
 // ── stanje ───────────────────────────────────────────────────────────────────
-const APP_VERSION = 'v3.13.0';
+const APP_VERSION = 'v3.14.0';
 
 const S = {
   token: store.get('roksal_token') || null,
@@ -1911,6 +1911,7 @@ function rowActions(endpoint, r) {
     btns.push(`<button data-sendq="${r.id}" title="Pošlji ponudbo po e-pošti"${r.sent_at ? ' style="color:#15703a"' : ''}>${icon('mail', 15)}</button>`);
   }
   if (endpoint === 'projects') {
+    btns.push(`<button data-techpack="${r.id}" title="Tehnični paket objekta (izmere + risbe + kosovnica + garancija)">${icon('file', 15)}</button>`);
     btns.push(`<button data-pack="${r.id}" title="Terenski paket (A4)">${icon('clipboard', 15)}</button>`);
   }
   if (endpoint === 'schedule') {
@@ -2069,6 +2070,9 @@ function bindRowActions(root, endpoint) {
     if (row) openQuoteShare(row);
   }));
   root.querySelectorAll('[data-stock]').forEach((b) => b.addEventListener('click', () => adjustStock(Number(b.dataset.id), Number(b.dataset.stock))));
+  root.querySelectorAll('[data-techpack]').forEach((b) => b.addEventListener('click', () => {
+    openTechPack(Number(b.dataset.techpack), {});
+  }));
   root.querySelectorAll('[data-pack]').forEach((b) => b.addEventListener('click', () => {
     if (endpoint === 'schedule') {
       const row = (S.data.schedule || []).find((x) => x.id === Number(b.dataset.pack));

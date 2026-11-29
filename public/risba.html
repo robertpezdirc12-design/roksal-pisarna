@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="sl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Delavniška risba — Roksal</title>
+<style>
+  :root { --ink:#1c1917; --soft:#57534e; --mut:#8a827b; --line:#e7e2db; --acc:#b45309; --bg:#f7f4ef; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+    font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 18px 16px 40px; }
+  .brand { display:flex; align-items:center; gap:10px; margin-bottom:14px; }
+  .logo { width:34px; height:34px; border-radius:9px; background:var(--acc); color:#fff; display:grid; place-items:center;
+    font-weight:800; font-size:15px; letter-spacing:.5px; }
+  .brand b { font-size:15px; }
+  .brand span { display:block; font-size:11px; color:var(--mut); letter-spacing:.06em; text-transform:uppercase; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:14px; padding:16px; margin-bottom:12px; }
+  h1 { font-size:19px; margin:0 0 4px; }
+  .sub { color:var(--soft); font-size:13px; }
+  .verdict { display:flex; gap:10px; align-items:center; border-radius:12px; padding:12px 14px; margin-bottom:12px;
+    font-size:14px; font-weight:600; border:1px solid; }
+  .verdict.ok { background:#f0fdf4; border-color:#bbf7d0; color:#166534; }
+  .verdict.old { background:#fef2f2; border-color:#fecaca; color:#b91c1c; }
+  .verdict.draft { background:#fffaf1; border-color:#f3c98b; color:#92400e; }
+  .verdict .big { font-size:22px; font-weight:800; letter-spacing:-.02em; }
+  .grid { display:grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap:10px; }
+  .kv { border:1px solid var(--line); border-radius:10px; padding:8px 10px; background:#fcfbf9; }
+  .kv small { display:block; font-size:10.5px; text-transform:uppercase; letter-spacing:.05em; color:var(--mut); font-weight:600; }
+  .kv b { font-size:14px; font-variant-numeric: tabular-nums; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:right; padding:6px 4px; border-bottom:1px solid var(--line); }
+  th:first-child, td:first-child { text-align:left; }
+  th { font-size:10.5px; text-transform:uppercase; letter-spacing:.04em; color:var(--mut); }
+  .rev { display:flex; gap:8px; align-items:center; font-size:13px; padding:7px 0; border-bottom:1px dashed var(--line); }
+  .rev:last-child { border-bottom:0; }
+  .rev .r { font-weight:800; color:var(--acc); width:34px; }
+  .rev .n { flex:1; color:var(--soft); }
+  .tag { font-size:11px; font-weight:700; border-radius:999px; padding:2px 8px; border:1px solid; }
+  .tag.ok { background:#f0fdf4; border-color:#bbf7d0; color:#166534; }
+  .tag.old { background:#f7f4ef; border-color:var(--line); color:var(--mut); }
+  .h { font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--mut); font-weight:700; margin:0 0 8px; }
+  .foot { text-align:center; color:var(--mut); font-size:11.5px; margin-top:18px; line-height:1.6; }
+  .err { text-align:center; padding:40px 16px; }
+  .err h1 { font-size:17px; }
+  .muted { color:var(--mut); font-size:12px; }
+  @media (max-width:520px) { .grid { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="brand">
+    <div class="logo">R</div>
+    <div><b>Roksal d.o.o.</b><span>WPC Woodcore · Kranj</span></div>
+  </div>
+  <div id="app"><div class="card"><p class="muted">Nalagam risbo …</p></div></div>
+  <div class="foot">
+    Povezava je javna in ne vsebuje osebnih podatkov.<br />
+    Vprašanja: 04 201 55 20 · info@roksal.si
+  </div>
+</div>
+
+<!-- računanje razreza je isto kot v delavnici: uporabimo isti model, brez prijave -->
+<script>
+  window.APP_VERSION = 'v3.14.0';
+  // shramba za prijavljeno aplikacijo — na javni strani ne potrebujemo ničesar
+  if (typeof window.S === 'undefined') window.S = { data: {}, user: null };
+  if (typeof window.api !== 'function') window.api = async () => { throw new Error('offline'); };
+  if (typeof window.icon !== 'function') window.icon = () => '';
+  if (typeof window.toast !== 'function') window.toast = () => {};
+  if (typeof window.esc !== 'function') window.esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  if (typeof window.num !== 'function') window.num = (n) => String(Math.round((Number(n) || 0) * 100) / 100).replace('.', ',');
+  if (typeof window.money !== 'function') window.money = (n) => new Intl.NumberFormat('sl-SI', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(Number(n) || 0);
+</script>
+<script src="vendor-qr.js"></script>
+<script src="workshop.js"></script>
+<script src="risba.js"></script>
+</body>
+</html>

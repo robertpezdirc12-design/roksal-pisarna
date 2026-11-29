@@ -1420,3 +1420,26 @@ body.touch-big .day-outbox { font-size: 15px; padding: 14px 16px; }
 .ws-seg-row { display: grid; grid-template-columns: 26px 1fr auto 34px; gap: 8px; align-items: center; }
 .ws-seg-l { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 7px;
   background: #fff7ea; color: #92400e; font-weight: 700; font-size: 12px; border: 1px solid #f3c98b; }
+
+/* ─── v3.14: zaklep načrta, revizije, tehnični paket ─────────────────────── */
+.ws-lock { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 10px;
+  background: #fffaf1; border: 1px solid #f3c98b; color: #7c4a03; margin: 0 0 12px; font-size: 13px; }
+.ws-lock > div { flex: 1; }
+.ws-lock b { color: #92400e; }
+.ws-lock.is-revise { background: #fff; border-style: dashed; }
+.ws-lock svg { flex: 0 0 auto; }
+.ws-hist { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
+.ws-hist-title { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); font-weight: 600; margin-bottom: 6px; }
+.ws-hist-row { display: grid; grid-template-columns: 40px 92px 1fr auto; gap: 8px; align-items: center;
+  font-size: 12.5px; padding: 5px 0; border-bottom: 1px dashed var(--line); }
+.ws-hist-row:last-child { border-bottom: 0; }
+.ws-hist-r { font-weight: 700; color: var(--accent, #b45309); }
+.ws-hist-row.is-old { opacity: .62; }
+.ws-hist-row.is-old .ws-hist-note { text-decoration: line-through; }
+.ws-hist-date { color: var(--muted); font-variant-numeric: tabular-nums; }
+.pk-prev { display: grid; gap: 18px; max-height: 68vh; overflow: auto; padding: 4px; background: #f4f1ec; }
+.pk-page { background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 10px; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
+.pk-label { font-size: 10.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); font-weight: 600; margin-bottom: 6px; }
+.pk-page svg { width: 100%; height: auto; display: block; }
+.pk-page .pk-foot { margin-top: 6px; border-top: 1px solid var(--line); padding-top: 5px; font-size: 10.5px; color: var(--muted); }
+.pk-page.is-port { max-width: 62%; }

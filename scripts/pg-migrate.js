@@ -46,6 +46,9 @@ const STATEMENTS = [
   `ALTER TABLE measurements ADD COLUMN IF NOT EXISTS accuracy_pct double precision DEFAULT 0`,
   `ALTER TABLE measurements ADD COLUMN IF NOT EXISTS checked_at text DEFAULT ''`,
   `ALTER TABLE measurements ADD COLUMN IF NOT EXISTS length_basis text DEFAULT 'obseg'`,
+  // v3.14 — javna povezava na risbo (QR) in datum izdaje (zaklep mere)
+  `ALTER TABLE drawings ADD COLUMN IF NOT EXISTS public_token text DEFAULT ''`,
+  `ALTER TABLE drawings ADD COLUMN IF NOT EXISTS issued_at text DEFAULT ''`,
 ];
 
 (async () => {

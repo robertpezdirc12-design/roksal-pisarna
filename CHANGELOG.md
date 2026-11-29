@@ -5,6 +5,55 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.14.0 — 29. 11. 2026
+
+**Tema:** tehnični paket objekta, 3. in 4. sklop — **revizije z razliko in zaklepom**
+ter **tehnična mapa s QR kodo**. Izdana risba se ne more več tiho spremeniti; vsaka
+sprememba ima razlog, razliko in obvestilo. Na papirju pa QR pove, ali list, ki ga ima
+monter v roki, še velja.
+
+### Nove zmogljivosti
+
+* **Revizija z razliko (Sklop 3)** — ko se spremeni katera koli mera, odsek, sistem ali smer
+  desk, aplikacija sama sestavi razliko: *„dolžina +80 cm · cena +140 € · stebri +1“*.
+  Zapis gre v `rev_log` kot `{rev, at, by, note, changes, diff}` in se izpiše v opombah
+  risbe ter v pogledu revizij (najnovejša **veljavno**, starejše **ne velja**).
+* **Zaklep izdanega (Sklop 3)** — ko je načrt *izdan / v izdelavi / zaključen*, so mere v
+  urejevalniku zaklenjene; odpre jih gumb **Nova revizija**, ki zahteva **razlog**. Pravilo
+  velja tudi na strežniku: poskus spremembe mer brez dviga revizije vrne **409**, nova
+  revizija brez razloga **400**. Ob prehodu v »izdan« strežnik zapiše `issued_at` (datum
+  izdaje), nova revizija pa izdajo razveljavi — list mora biti izdan na novo.
+* **Obvestila o risbah (Sklop 3)** — vsaka nova revizija in vsaka izdaja zapišeta obvestilo
+  v **Obvestila** (kanal *interno*, prejemnika *delavnica + monter*, vrsti
+  `risba_revizija` / `risba_izdana`) z besedilom razlike — isti kanal kot v3.11, brez novih
+  mehanizmov, zato je vsako sporočilo sledljivo in ponovno posljivo.
+* **Tehnični paket (Sklop 4)** — ena datoteka za papir: **naslovnica z indeksom**, meritveni
+  list, delavniška risba, **kosovnica z razrezom**, **montažna shema** in — če je izdan —
+  garancijski list. Vsaka stranica nosi nogo *projekt · objekt · revizija · datum · stran x/y*;
+  mešana lega (A4 ležeče za risbe, pokončno za garancijo) je izvedena z imenovanimi stranmi.
+  Gumb **Tehnični paket** je v Delavnici (v glavi in na risbi) in pri vsakem naročilu.
+* **QR na papirju (Sklop 4)** — risba, kosovnica in shema dobijo QR, ki vodi na novo javno
+  stran **`risba.html?t=…`**: na telefonu brez prijave pokaže **trenutno revizijo**,
+  sodbo *»Ta risba je veljavna — R2, 29. 11. 2026«*, mere, odseke, razrez in opombe ter
+  seznam revizij (starejše označene **ne velja**). Povezava je javna, brez osebnih podatkov,
+  in je vezana na risbo (`drawings.public_token`), ne na naročilo.
+
+### Podatkovni model
+
+* `drawings` +`public_token TEXT DEFAULT ''`, +`issued_at TEXT DEFAULT ''`
+  (SQLite in Postgres; migracija se izvede samodejno).
+
+### Preizkus
+
+* Izdan načrt R1 → sprememba dolžine brez revizije: **409**; z revizijo brez razloga:
+  **400**; z razlogom: **R2**, `issued_at` počiščen, obvestilo *„dolžina +80 cm · cena +140 € ·
+  stebri +1“* v Obvestilih; javna stran na telefonu: **R2 veljavno**, R1 **ne velja**.
+* Tehnični paket za naročilo z 1 izmero in 3 načrti: **11 strani**, 11 nog s pravilnim
+  številčenjem, 3 QR kode, tiskanje v en dokument z imenovanimi stranmi.
+* Demo in vloge: 19/19 strani brez napak (rok, nina), 10/10 (petra, igor).
+
+---
+
 ## v3.13.0 — 29. 11. 2026
 
 **Tema:** tehnični paket objekta, 1. in 2. sklop — **odseki in obseg** ter

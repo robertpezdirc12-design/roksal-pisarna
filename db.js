@@ -189,6 +189,8 @@ CREATE TABLE IF NOT EXISTS drawings (
   rev_note TEXT DEFAULT '',
   rev_log TEXT NOT NULL DEFAULT '[]',
   segments TEXT NOT NULL DEFAULT '[]',
+  public_token TEXT NOT NULL DEFAULT '',
+  issued_at TEXT NOT NULL DEFAULT '',
   notes TEXT DEFAULT '',
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -375,6 +377,9 @@ try {
 try {
   const dcols = db.prepare('PRAGMA table_info(drawings)').all().map((c) => c.name);
   if (!dcols.includes('segments')) db.exec("ALTER TABLE drawings ADD COLUMN segments TEXT DEFAULT '[]'");
+  // migracija v3.14: javna povezava (QR na papirju) in datum izdaje (zaklep)
+  if (!dcols.includes('public_token')) db.exec("ALTER TABLE drawings ADD COLUMN public_token TEXT DEFAULT ''");
+  if (!dcols.includes('issued_at')) db.exec("ALTER TABLE drawings ADD COLUMN issued_at TEXT DEFAULT ''");
 } catch (e) { console.error('migracija drawings:', e.message); }
 
 // migracija v3.9: obvestilo stranki o rešeni garancijski prijavi

@@ -15,11 +15,14 @@ const NOTIFY_TPL = {
   prestavitev: { label: 'Prestavitev termina', cls: 'b-amber' },
   zakljucek: { label: 'Zaključek del', cls: 'b-green' },
   prosto: { label: 'Ročno sporočilo', cls: 'b-gray' },
+  risba_revizija: { label: 'Nova revizija načrta', cls: 'b-amber' },
+  risba_izdana: { label: 'Načrt izdan', cls: 'b-green' },
 };
 const NOTIFY_ST = {
   poslano: { label: 'Poslano', cls: 'b-green' },
   demo: { label: 'Zabeleženo', cls: 'b-amber' },
   napaka: { label: 'Napaka', cls: 'b-red' },
+  sent: { label: 'Poslano', cls: 'b-green' },
 };
 
 function notifyTpl(t) {
@@ -95,7 +98,7 @@ async function renderObvestila() {
             const tp = notifyTpl(r.template);
             return `<tr data-nt-row="${r.id}">
               <td><div class="strong nowrap">${esc(notifyWhen(r))}</div>
-                <div class="sub">${esc(r.channel === 'sms' ? 'SMS' : 'E-pošta')}${r.sent_by ? ' · ' + esc(r.sent_by) : ''}</div></td>
+                <div class="sub">${esc(r.channel === 'sms' ? 'SMS' : r.channel === 'interno' ? 'Interno (Obvestila)' : 'E-pošta')}${r.sent_by ? ' · ' + esc(r.sent_by) : ''}</div></td>
               <td><div class="strong">${esc(r.recipient || '—')}</div>
                 <div class="sub">${esc(r.client_name || r.project_title || '')}</div></td>
               <td><div class="nt-subj">${esc(r.subject || '(brez zadeve)')}</div>
@@ -144,7 +147,7 @@ function openNotifyDetail(id, done) {
     body: `<div class="claim-meta">
         <div><span class="lbl">Vrsta</span><span class="badge ${tp.cls}">${esc(tp.label)}</span></div>
         <div><span class="lbl">Status</span><span class="badge ${st.cls}">${esc(st.label)}</span></div>
-        <div><span class="lbl">Kanal</span><b>${esc(r.channel === 'sms' ? 'SMS' : 'E-pošta')}</b></div>
+        <div><span class="lbl">Kanal</span><b>${esc(r.channel === 'sms' ? 'SMS' : r.channel === 'interno' ? 'Interno (Obvestila)' : 'E-pošta')}</b></div>
         <div><span class="lbl">Poslal</span><b>${esc(r.sent_by || '—')}</b></div>
       </div>
       ${r.error ? `<div class="claim-block cl-warn"><h4>Napaka pri pošiljanju</h4><p>${esc(r.error)}</p></div>` : ''}

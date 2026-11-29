@@ -2,6 +2,7 @@
 // Zagon: node tests/offline-queue.test.js  (strežnik mora teči na :3000)
 const { chromium } = require('playwright');
 const assert = (c, m) => { if (!c) throw new Error('FAIL: ' + m); console.log('  ✔ ' + m); };
+const BASE = process.env.BASE || 'http://127.0.0.1:3000';
 
 (async () => {
   const br = await chromium.launch();
@@ -16,7 +17,7 @@ const assert = (c, m) => { if (!c) throw new Error('FAIL: ' + m); console.log(' 
   });
 
   // ── prijava kot monter ────────────────────────────────────────────────────
-  await p.goto('http://127.0.0.1:3000');
+  await p.goto(BASE);
   await p.fill('#email', 'igor@roksal.si');
   await p.fill('#password', 'demo123');
   await p.click('#login-btn');
@@ -75,7 +76,7 @@ const assert = (c, m) => { if (!c) throw new Error('FAIL: ' + m); console.log(' 
   // ── pisarna vidi sporočilo ────────────────────────────────────────────────
   const ctx2 = await br.newContext({ viewport: { width: 1440, height: 1000 } });
   const p2 = await ctx2.newPage();
-  await p2.goto('http://127.0.0.1:3000');
+  await p2.goto(BASE);
   await p2.fill('#email', 'rok@roksal.si');
   await p2.fill('#password', 'demo123');
   await p2.click('#login-btn');

@@ -1,7 +1,7 @@
 // regresija v3.4: demo način (samostojna datoteka + »vstopi brez strežnika«) + vloge
 const { chromium } = require('playwright');
 const assert = (c, m) => { if (!c) throw new Error('FAIL: ' + m); console.log('  ✔ ' + m); };
-const BASE = 'http://127.0.0.1:3000';
+const BASE = process.env.BASE || 'http://127.0.0.1:3000';
 const path = require('path');
 const STANDALONE = 'file://' + path.resolve(__dirname, '..', 'standalone', 'Roksal-demo.html');
 
@@ -65,7 +65,7 @@ const NAV = {
     let ok = 0;
     for (const r of routes) {
       await p.evaluate((h) => { location.hash = h; }, '#/' + r);
-      await p.waitForTimeout(750);
+      await p.waitForTimeout(1400);
       const html = await p.textContent('#view');
       if (html && html.trim().length > 20 && !/ne moreš|nimaš dostopa/i.test(html)) ok++;
     }

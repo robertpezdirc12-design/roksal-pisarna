@@ -4,9 +4,28 @@ const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const path = require('path');
 const crypto = require('crypto');
-const db = require('./db');
+const db = require('./store');
+
+// ── dostop do baze (počaka — deluje enako s SQLite in s PostgreSQL/Neon) ────
+const dbq = {
+  all: (sql, ...p) => db.prepare(sql).all(...p),
+  get: (sql, ...p) => db.prepare(sql).get(...p),
+  run: (sql, ...p) => db.prepare(sql).run(...p),
+  exec: (sql) => db.exec(sql),
+};
 
 const app = express();
+
+// Express 4 ne ujame napak iz async handlerjev — ovijemo jih, da strežnik
+// ne pade, ampak vrne 500 s sporočilom (pomembno tudi na Vercelu).
+for (const method of ['get', 'post', 'put', 'delete']) {
+  const original = app[method].bind(app);
+  app[method] = (routePath, ...handlers) => original(routePath, ...handlers.map((h) => (
+    typeof h === 'function' && h.length < 4
+      ? (req, res, next) => Promise.resolve(h(req, res, next)).catch(next)
+      : h
+  )));
+}
 const PORT = process.env.PORT || 3000;
 const SECRET = process.env.JWT_SECRET || 'roksal-dev-secret-2026';
 
@@ -29,15 +48,15 @@ app.use(express.static(path.join(__dirname, 'public'), {
 }));
 
 // ── preverjanje delovanja (javno, brez prijave) ─────────────────────────────
-app.get('/api/health', (req, res) => {
+app.get('/api/health', async (req, res) => {
   let dbOk = false;
-  try { dbOk = !!db.prepare('SELECT 1 AS x').get(); } catch (e) { dbOk = false; }
+  try { dbOk = !!await dbq.get('SELECT 1 AS x'); } catch (e) { dbOk = false; }
   res.json({ ok: dbOk, app: 'roksal-pisarna', version: 'v3.4', uptime: Math.round(process.uptime()), db: dbOk });
 });
 
 // ── pomočniki ────────────────────────────────────────────────────────────────
-function logActivity(user, text) {
-  db.prepare('INSERT INTO activity (user_name, text) VALUES (?,?)').run(user?.name || '', text);
+async function logActivity(user, text) {
+  await dbq.run('INSERT INTO activity (user_name, text) VALUES (?,?)', user?.name || '', text);
 }
 
 function auth(req, res, next) {
@@ -103,9 +122,9 @@ function withComputed(table, rows, opts = {}) {
 }
 
 // ── avtentikacija ────────────────────────────────────────────────────────────
-app.post('/api/auth/login', (req, res) => {
+app.post('/api/auth/login', async (req, res) => {
   const { email, password } = req.body || {};
-  const user = db.prepare('SELECT * FROM users WHERE email = ?').get((email || '').trim().toLowerCase());
+  const user = await dbq.get('SELECT * FROM users WHERE email = ?', String(email || '').trim().toLowerCase());
   if (!user || !bcrypt.compareSync(password || '', user.password_hash)) {
     return res.status(401).json({ error: 'Napačen e-poštni naslov ali geslo.' });
   }
@@ -113,88 +132,114 @@ app.post('/api/auth/login', (req, res) => {
   res.json({ token, user: { id: user.id, name: user.name, email: user.email, role: user.role, color: user.color } });
 });
 
-app.get('/api/auth/me', auth, (req, res) => res.json(req.user));
+app.get('/api/auth/me', auth, async (req, res) => res.json(req.user));
 
 // ── nadzorna plošča ──────────────────────────────────────────────────────────
-app.get('/api/dashboard', auth, (req, res) => {
-  const one = (sql, ...p) => db.prepare(sql).get(...p);
-  const all = (sql, ...p) => db.prepare(sql).all(...p);
+app.get('/api/dashboard', auth, async (req, res) => {
+  const one = (sql, ...p) => dbq.get(sql, ...p);
+  const all = (sql, ...p) => dbq.all(sql, ...p);
 
   if (req.user.role === 'monter') {
     // monter: samo njegovi termini, brez denarja
     const like = `%${String(req.user.name).toLowerCase()}%`;
-    const upcoming = all(`SELECT s.*, p.title AS project_title, p.address AS project_address,
+    const upcoming = await all(`SELECT s.*, p.title AS project_title, p.address AS project_address,
         c.name AS client_name, c.phone AS client_phone
       FROM schedule s LEFT JOIN projects p ON p.id=s.project_id LEFT JOIN clients c ON c.id=p.client_id
       WHERE LOWER(s.crew) LIKE ? AND s.date >= date('now') ORDER BY s.date, s.time LIMIT 8`, like);
-    const openTime = one("SELECT COUNT(*) c FROM time_entries t WHERE t.schedule_id IN (SELECT id FROM schedule WHERE LOWER(crew) LIKE ?) AND (t.ended_at IS NULL OR t.ended_at='')", like);
+    const openTime = await one("SELECT COUNT(*) c FROM time_entries t WHERE t.schedule_id IN (SELECT id FROM schedule WHERE LOWER(crew) LIKE ?) AND (t.ended_at IS NULL OR t.ended_at='')", like);
+    // preostale števce poberemo vzporedno
+    const [mojiTermini, taTeden, opravljeni, odprtaSporocilaM, messages, lowStockM, activityM] = await Promise.all([
+      one("SELECT COUNT(*) c FROM schedule WHERE LOWER(crew) LIKE ? AND date >= date('now')", like),
+      one("SELECT COUNT(*) c FROM schedule WHERE LOWER(crew) LIKE ? AND date >= date('now','weekday 0','-6 days') AND date < date('now','weekday 0','+1 day')", like),
+      one("SELECT COUNT(*) c FROM schedule WHERE LOWER(crew) LIKE ? AND status='opravljeno'", like),
+      one("SELECT COUNT(*) c FROM field_messages WHERE LOWER(user_name)=? AND status<>'reseno'", String(req.user.name || '').toLowerCase()),
+      all("SELECT * FROM field_messages WHERE LOWER(user_name)=? ORDER BY id DESC LIMIT 6", String(req.user.name || '').toLowerCase()),
+      all('SELECT * FROM materials WHERE stock <= min_stock ORDER BY stock LIMIT 5'),
+      all('SELECT * FROM activity ORDER BY id DESC LIMIT 6'),
+    ]);
     return res.json({
       role: 'monter',
       stats: {
-        mojiTermini: one("SELECT COUNT(*) c FROM schedule WHERE LOWER(crew) LIKE ? AND date >= date('now')", like).c,
-        taTeden: one("SELECT COUNT(*) c FROM schedule WHERE LOWER(crew) LIKE ? AND date >= date('now','weekday 0','-6 days') AND date < date('now','weekday 0','+1 day')", like).c,
+        mojiTermini: mojiTermini.c,
+        taTeden: taTeden.c,
         tece: openTime.c,
-        opravljeni: one("SELECT COUNT(*) c FROM schedule WHERE LOWER(crew) LIKE ? AND status='opravljeno'", like).c,
-        odprtaSporocila: one("SELECT COUNT(*) c FROM field_messages WHERE LOWER(user_name)=? AND status<>'reseno'", String(req.user.name || '').toLowerCase()).c,
+        opravljeni: opravljeni.c,
+        odprtaSporocila: odprtaSporocilaM.c,
       },
-      messages: all("SELECT * FROM field_messages WHERE LOWER(user_name)=? ORDER BY id DESC LIMIT 6", String(req.user.name || '').toLowerCase()),
+      messages,
       upcoming,
-      lowStock: all('SELECT * FROM materials WHERE stock <= min_stock ORDER BY stock LIMIT 5').map((m) => {
+      lowStock: lowStockM.map((m) => {
         const o = { ...m }; delete o.price; delete o.cost; return o;
       }),
-      activity: all('SELECT * FROM activity ORDER BY id DESC LIMIT 6'),
+      activity: activityM,
       pipeline: [], recentProjects: [],
     });
   }
 
+  // poizvedbe tečejo vzporedno (v oblaku je vsak krog do baze ~nekaj ms,
+  // 19 zaporednih poizvedb pa bi stran naredilo počasno)
+  const [
+    aktivniProjekti, novePojave, narocila, odprtePonudbe, ponudbeItems,
+    prihodkiMesec, zapadliRacuni, zapadliZnesek, nizkaZaloga, skupajStrank,
+    skupnaVrednost, novaSporocila, odprtaSporocila, pipeline, upcoming, lowStock,
+    recentProjects, activity, fieldMessages,
+  ] = await Promise.all([
+    one("SELECT COUNT(*) c FROM projects WHERE status IN ('povprasevanje','ponudba','narocilo','dobava')"),
+    one("SELECT COUNT(*) c FROM projects WHERE status='povprasevanje'"),
+    one("SELECT COUNT(*) c FROM projects WHERE status IN ('narocilo','dobava')"),
+    one("SELECT COUNT(*) c FROM quotes WHERE status IN ('osnutek','poslano')"),
+    all("SELECT items FROM quotes WHERE status IN ('osnutek','poslano','sprejeto')"),
+    one("SELECT COALESCE(SUM(amount),0) s FROM invoices WHERE status='placan' AND strftime('%Y-%m', issued_date) = strftime('%Y-%m','now')"),
+    one("SELECT COUNT(*) c FROM invoices WHERE status='zapadel'"),
+    one("SELECT COALESCE(SUM(amount),0) s FROM invoices WHERE status='zapadel'"),
+    one('SELECT COUNT(*) c FROM materials WHERE stock <= min_stock'),
+    one('SELECT COUNT(*) c FROM clients'),
+    one('SELECT COALESCE(SUM(budget),0) s FROM projects'),
+    one("SELECT COUNT(*) c FROM field_messages WHERE status='novo'"),
+    one("SELECT COUNT(*) c FROM field_messages WHERE status<>'reseno'"),
+    all(`SELECT status, COUNT(*) c FROM projects GROUP BY status
+      ORDER BY CASE status WHEN 'povprasevanje' THEN 1 WHEN 'ponudba' THEN 2 WHEN 'narocilo' THEN 3 WHEN 'dobava' THEN 4 ELSE 5 END`),
+    all(`SELECT s.*, p.title AS project_title FROM schedule s LEFT JOIN projects p ON p.id = s.project_id
+       WHERE s.date >= date('now') ORDER BY s.date, s.time LIMIT 6`),
+    all('SELECT * FROM materials WHERE stock <= min_stock ORDER BY stock ASC LIMIT 6'),
+    all(`SELECT p.*, c.name AS client_name FROM projects p LEFT JOIN clients c ON c.id = p.client_id
+       ORDER BY p.created_at DESC LIMIT 5`),
+    all('SELECT * FROM activity ORDER BY created_at DESC, id DESC LIMIT 8'),
+    all(`SELECT f.*, s.title AS schedule_title, s.date AS schedule_date, s.time AS schedule_time,
+        p.title AS project_title, p.address AS project_address
+      FROM field_messages f LEFT JOIN schedule s ON s.id=f.schedule_id LEFT JOIN projects p ON p.id=f.project_id
+      WHERE f.status <> 'reseno' ORDER BY CASE f.status WHEN 'novo' THEN 0 ELSE 1 END, f.id DESC LIMIT 6`),
+  ]);
+
   const stats = {
-    aktivniProjekti: one("SELECT COUNT(*) c FROM projects WHERE status IN ('povprasevanje','ponudba','narocilo','dobava')").c,
-    novePojave: one("SELECT COUNT(*) c FROM projects WHERE status='povprasevanje'").c,
-    narocila: one("SELECT COUNT(*) c FROM projects WHERE status IN ('narocilo','dobava')").c,
-    odprtePonudbe: one("SELECT COUNT(*) c FROM quotes WHERE status IN ('osnutek','poslano')").c,
-    vrednostPonudb: all("SELECT items FROM quotes WHERE status IN ('osnutek','poslano','sprejeto')")
-      .reduce((s, r) => s + quoteTotal(JSON.parse(r.items || '[]')), 0),
-    prihodkiMesec: one("SELECT COALESCE(SUM(amount),0) s FROM invoices WHERE status='placan' AND strftime('%Y-%m', issued_date) = strftime('%Y-%m','now')").s,
-    zapadliRacuni: one("SELECT COUNT(*) c FROM invoices WHERE status='zapadel'").c,
-    zapadliZnesek: one("SELECT COALESCE(SUM(amount),0) s FROM invoices WHERE status='zapadel'").s,
-    nizkaZaloga: one('SELECT COUNT(*) c FROM materials WHERE stock <= min_stock').c,
-    skupajStrank: one('SELECT COUNT(*) c FROM clients').c,
-    skupnaVrednost: one('SELECT COALESCE(SUM(budget),0) s FROM projects').s,
-    novaSporocila: one("SELECT COUNT(*) c FROM field_messages WHERE status='novo'").c,
-    odprtaSporocila: one("SELECT COUNT(*) c FROM field_messages WHERE status<>'reseno'").c,
+    aktivniProjekti: aktivniProjekti.c,
+    novePojave: novePojave.c,
+    narocila: narocila.c,
+    odprtePonudbe: odprtePonudbe.c,
+    vrednostPonudb: ponudbeItems.reduce((s, r) => s + quoteTotal(JSON.parse(r.items || '[]')), 0),
+    prihodkiMesec: prihodkiMesec.s,
+    zapadliRacuni: zapadliRacuni.c,
+    zapadliZnesek: zapadliZnesek.s,
+    nizkaZaloga: nizkaZaloga.c,
+    skupajStrank: skupajStrank.c,
+    skupnaVrednost: skupnaVrednost.s,
+    novaSporocila: novaSporocila.c,
+    odprtaSporocila: odprtaSporocila.c,
   };
-
-  const pipeline = all(`SELECT status, COUNT(*) c FROM projects GROUP BY status
-    ORDER BY CASE status WHEN 'povprasevanje' THEN 1 WHEN 'ponudba' THEN 2 WHEN 'narocilo' THEN 3 WHEN 'dobava' THEN 4 ELSE 5 END`);
-  const upcoming = all(
-    `SELECT s.*, p.title AS project_title FROM schedule s LEFT JOIN projects p ON p.id = s.project_id
-     WHERE s.date >= date('now') ORDER BY s.date, s.time LIMIT 6`
-  );
-  const lowStock = all('SELECT * FROM materials WHERE stock <= min_stock ORDER BY stock ASC LIMIT 6');
-  const recentProjects = all(
-    `SELECT p.*, c.name AS client_name FROM projects p LEFT JOIN clients c ON c.id = p.client_id
-     ORDER BY p.created_at DESC LIMIT 5`
-  );
-  const activity = all('SELECT * FROM activity ORDER BY created_at DESC, id DESC LIMIT 8');
-
-  const fieldMessages = all(`SELECT f.*, s.title AS schedule_title, s.date AS schedule_date, s.time AS schedule_time,
-      p.title AS project_title, p.address AS project_address
-    FROM field_messages f LEFT JOIN schedule s ON s.id=f.schedule_id LEFT JOIN projects p ON p.id=f.project_id
-    WHERE f.status <> 'reseno' ORDER BY CASE f.status WHEN 'novo' THEN 0 ELSE 1 END, f.id DESC LIMIT 6`);
 
   res.json({ stats, pipeline, upcoming, lowStock, recentProjects, activity, fieldMessages });
 });
 
 // ── globalno iskanje ─────────────────────────────────────────────────────────
-app.get('/api/search', auth, (req, res) => {
-  const q = `%${(req.query.q || '').trim()}%`;
+app.get('/api/search', auth, async (req, res) => {
+  const like = `%${(req.query.q || '').trim()}%`;
   if (!req.query.q?.trim()) return res.json({ projects: [], clients: [], quotes: [] });
-  const projects = db.prepare(
+  const projects = await dbq.all(
     `SELECT p.*, c.name AS client_name FROM projects p LEFT JOIN clients c ON c.id=p.client_id
      WHERE p.title LIKE ? OR p.address LIKE ? OR c.name LIKE ? LIMIT 6`
-  ).all(q, q, q);
-  const clients = db.prepare('SELECT * FROM clients WHERE name LIKE ? OR city LIKE ? LIMIT 6').all(q, q);
-  const quotes = db.prepare('SELECT * FROM quotes WHERE number LIKE ? LIMIT 6').all(q);
+  , like, like, like);
+  const clients = await dbq.all('SELECT * FROM clients WHERE name LIKE ? OR city LIKE ? LIMIT 6', like, like);
+  const quotes = await dbq.all('SELECT * FROM quotes WHERE number LIKE ? LIMIT 6', like);
   res.json({ projects, clients, quotes: withComputed('quotes', quotes) });
 });
 
@@ -205,10 +250,10 @@ const RESOURCES = {
     fields: ['name', 'type', 'tax_no', 'email', 'phone', 'address', 'city', 'notes'],
     required: ['name'],
     label: 'stranko',
-    after: (rows) => rows.map((r) => ({
+    after: async (rows) => Promise.all(rows.map(async (r) => ({
       ...r,
-      project_count: db.prepare('SELECT COUNT(*) c FROM projects WHERE client_id=?').get(r.id).c,
-    })),
+      project_count: (await dbq.get('SELECT COUNT(*) c FROM projects WHERE client_id=?', r.id)).c,
+    }))),
   },
   projects: {
     table: 'projects',
@@ -374,7 +419,7 @@ function guard(resource, action) {
 // monter vidi le svoje termine in naročila, na katerih dela
 const isMonter = (req) => req.user.role === 'monter';
 
-function scopeRows(resource, rows, req) {
+async function scopeRows(resource, rows, req) {
   const user = req.user;
   if (user.role === 'monter') {
     if (resource === 'schedule') {
@@ -382,13 +427,14 @@ function scopeRows(resource, rows, req) {
       return mine.map((r) => { const o = { ...r }; delete o.notify_channel; return o; });
     }
     if (resource === 'projects') {
-      const ids = new Set(db.prepare("SELECT DISTINCT project_id FROM schedule WHERE LOWER(crew) LIKE ?")
-        .all(`%${String(user.name).toLowerCase()}%`).map((r) => Number(r.project_id)));
+      const mineRows = await dbq.all("SELECT DISTINCT project_id FROM schedule WHERE LOWER(crew) LIKE ?", `%${String(user.name).toLowerCase()}%`);
+      const ids = new Set(mineRows.map((r) => Number(r.project_id)));
       return rows.filter((r) => ids.has(Number(r.id))).map((r) => { const o = { ...r }; delete o.budget; return o; });
     }
     if (resource === 'clients') {
-      const ids = new Set(db.prepare(`SELECT DISTINCT p.client_id FROM projects p JOIN schedule s ON s.project_id = p.id
-        WHERE LOWER(s.crew) LIKE ?`).all(`%${String(user.name).toLowerCase()}%`).map((r) => Number(r.client_id)));
+      const clRows = await dbq.all(`SELECT DISTINCT p.client_id FROM projects p JOIN schedule s ON s.project_id = p.id
+        WHERE LOWER(s.crew) LIKE ?`, `%${String(user.name).toLowerCase()}%`);
+      const ids = new Set(clRows.map((r) => Number(r.client_id)));
       return rows.filter((r) => ids.has(Number(r.id))).map((r) => { const o = { ...r }; delete o.notes; return o; });
     }
     if (resource === 'time_entries') {
@@ -421,20 +467,20 @@ const OWN_TABLES = ['measurements', 'sketches'];
 for (const [key, cfg] of Object.entries(RESOURCES)) {
   const base = `/api/${key}`;
 
-  app.get(base, auth, guard(key, 'read'), (req, res) => {
+  app.get(base, auth, guard(key, 'read'), async (req, res) => {
     let rows;
     if (cfg.join) {
-      rows = db.prepare(`${cfg.join} ORDER BY id DESC`).all();
+      rows = await dbq.all(`${cfg.join} ORDER BY id DESC`);
     } else {
-      rows = db.prepare(`SELECT * FROM ${cfg.table} ORDER BY id DESC`).all();
+      rows = await dbq.all(`SELECT * FROM ${cfg.table} ORDER BY id DESC`);
     }
-    if (cfg.after) rows = cfg.after(rows);
-    rows = scopeRows(key, rows, req);
+    if (cfg.after) rows = await cfg.after(rows);
+    rows = await scopeRows(key, rows, req);
     res.json(withComputed(cfg.table, rows, { sig: false }));
   });
 
-  app.get(`${base}/:id`, auth, guard(key, 'read'), (req, res) => {
-    const row = db.prepare(`SELECT * FROM ${cfg.table} WHERE id=?`).get(req.params.id);
+  app.get(`${base}/:id`, auth, guard(key, 'read'), async (req, res) => {
+    const row = await dbq.get(`SELECT * FROM ${cfg.table} WHERE id=?`, req.params.id);
     if (!row) return res.status(404).json({ error: 'Zapis ni najden.' });
     if (req.user.role === 'monter' && OWN_TABLES.includes(key) && row.created_by &&
         String(row.created_by).toLowerCase() !== String(req.user.name).toLowerCase()) {
@@ -443,7 +489,7 @@ for (const [key, cfg] of Object.entries(RESOURCES)) {
     res.json(withComputed(cfg.table, [row], { sig: true })[0]);
   });
 
-  app.post(base, auth, guard(key, 'create'), (req, res) => {
+  app.post(base, auth, guard(key, 'create'), async (req, res) => {
     const body = { ...(req.body || {}) };
     if (typeof cfg.beforeCreate === 'function') Object.assign(body, cfg.beforeCreate(req, body));
     for (const f of cfg.required) {
@@ -453,26 +499,25 @@ for (const [key, cfg] of Object.entries(RESOURCES)) {
       }
     }
     const vals = cfg.fields.map((f) => normalize(f, body[f]));
-    const info = db.prepare(`INSERT INTO ${cfg.table} (${cfg.fields.join(',')}) VALUES (${cfg.fields.map(() => '?').join(',')})`).run(...vals);
+    const info = await dbq.run(`INSERT INTO ${cfg.table} (${cfg.fields.join(',')}) VALUES (${cfg.fields.map(() => '?').join(',')})`, ...vals);
     // nova ponudba je vedno svoja skupina z različico A
     if (cfg.table === 'quotes') {
-      db.prepare("UPDATE quotes SET group_no=?, rev=COALESCE(NULLIF(rev,''),'A') WHERE id=? AND (group_no IS NULL OR group_no='')")
-        .run(body.number, info.lastInsertRowid);
+      await dbq.run("UPDATE quotes SET group_no=?, rev=COALESCE(NULLIF(rev,''),'A') WHERE id=? AND (group_no IS NULL OR group_no='')", body.number, info.lastInsertRowid);
     }
-    const row = db.prepare(`SELECT * FROM ${cfg.table} WHERE id=?`).get(info.lastInsertRowid);
+    const row = await dbq.get(`SELECT * FROM ${cfg.table} WHERE id=?`, info.lastInsertRowid);
     if (cfg.table === 'field_messages') {
       const kinds = { manjka: 'manjka material', dodatno: 'dodatno delo', ovira: 'ovira na terenu', stranka: 'stranka', opomba: 'opomba' };
-      logActivity(req.user, `sporoči s terena (${kinds[row.kind] || row.kind}): ${String(row.message || '').slice(0, 70)}`);
+      await logActivity(req.user, `sporoči s terena (${kinds[row.kind] || row.kind}): ${String(row.message || '').slice(0, 70)}`);
     } else {
-      logActivity(req.user, `doda ${cfg.label} »${row.title || row.name || row.number || ''}«`);
+      await logActivity(req.user, `doda ${cfg.label} »${row.title || row.name || row.number || ''}«`);
     }
     res.status(201).json(withComputed(cfg.table, [row])[0]);
   });
 
   // monter ureja in briše le svoje zajeme (tuje vidi, če mu jih pisarna dodeli)
-  const ownOnly = (req, res, next) => {
+  const ownOnly = async (req, res, next) => {
     if (!req.user || req.user.role !== 'monter' || !OWN_TABLES.includes(key)) return next();
-    const row = db.prepare(`SELECT created_by FROM ${cfg.table} WHERE id=?`).get(req.params.id);
+    const row = await dbq.get(`SELECT created_by FROM ${cfg.table} WHERE id=?`, req.params.id);
     if (!row) return res.status(404).json({ error: 'Zapis ni najden.' });
     if (String(row.created_by || '') && String(row.created_by).toLowerCase() !== String(req.user.name).toLowerCase()) {
       return res.status(403).json({ error: 'Ta zapis je shranil nekdo drug — ureja ga lahko le on ali pisarna.' });
@@ -480,24 +525,24 @@ for (const [key, cfg] of Object.entries(RESOURCES)) {
     next();
   };
 
-  app.put(`${base}/:id`, auth, guard(key, 'update'), ownOnly, (req, res) => {
+  app.put(`${base}/:id`, auth, guard(key, 'update'), ownOnly, async (req, res) => {
     const body = req.body || {};
-    const existing = db.prepare(`SELECT * FROM ${cfg.table} WHERE id=?`).get(req.params.id);
+    const existing = await dbq.get(`SELECT * FROM ${cfg.table} WHERE id=?`, req.params.id);
     if (!existing) return res.status(404).json({ error: 'Zapis ni najden.' });
     const sets = cfg.fields.map((f) => `${f}=?`).join(',');
     const vals = cfg.fields.map((f) => normalize(f, body[f] !== undefined ? body[f] : existing[f]));
     const touch = cfg.table === 'drawings' ? `, updated_at=?` : '';
-    db.prepare(`UPDATE ${cfg.table} SET ${sets}${touch} WHERE id=?`).run(...vals, ...(touch ? [new Date().toISOString().slice(0, 19).replace('T', ' ')] : []), req.params.id);
-    const row = db.prepare(`SELECT * FROM ${cfg.table} WHERE id=?`).get(req.params.id);
-    logActivity(req.user, `uredi ${cfg.label} »${row.title || row.name || row.number || ''}«`);
+    await dbq.run(`UPDATE ${cfg.table} SET ${sets}${touch} WHERE id=?`, ...vals, ...(touch ? [new Date().toISOString().slice(0, 19).replace('T', ' ')] : []), req.params.id);
+    const row = await dbq.get(`SELECT * FROM ${cfg.table} WHERE id=?`, req.params.id);
+    await logActivity(req.user, `uredi ${cfg.label} »${row.title || row.name || row.number || ''}«`);
     res.json(withComputed(cfg.table, [row])[0]);
   });
 
-  app.delete(`${base}/:id`, auth, guard(key, 'delete'), ownOnly, (req, res) => {
-    const row = db.prepare(`SELECT * FROM ${cfg.table} WHERE id=?`).get(req.params.id);
+  app.delete(`${base}/:id`, auth, guard(key, 'delete'), ownOnly, async (req, res) => {
+    const row = await dbq.get(`SELECT * FROM ${cfg.table} WHERE id=?`, req.params.id);
     if (!row) return res.status(404).json({ error: 'Zapis ni najden.' });
-    db.prepare(`DELETE FROM ${cfg.table} WHERE id=?`).run(req.params.id);
-    logActivity(req.user, `izbriše ${cfg.label} »${row.title || row.name || row.number || ''}«`);
+    await dbq.run(`DELETE FROM ${cfg.table} WHERE id=?`, req.params.id);
+    await logActivity(req.user, `izbriše ${cfg.label} »${row.title || row.name || row.number || ''}«`);
     res.json({ ok: true });
   });
 }
@@ -505,41 +550,41 @@ for (const [key, cfg] of Object.entries(RESOURCES)) {
 // ── spletna potrditev ponudbe (v2.1) ────────────────────────────────────────
 // Stranka dobi javni link/QR, potrdi s podpisom ali imenom, sistem zabeleži
 // ime, datum, uro in IP naslov — dokaz soglasja za vsako reklamacijo.
-const quoteByToken = (token) =>
-  token ? db.prepare('SELECT * FROM quotes WHERE accept_token = ?').get(String(token)) : null;
+const quoteByToken = async (token) =>
+  token ? await dbq.get('SELECT * FROM quotes WHERE accept_token = ?', String(token)) : null;
 
-function publicQuotePayload(q) {
-  const items = JSON.parse(q.items || '[]');
-  const project = q.project_id ? db.prepare('SELECT * FROM projects WHERE id=?').get(q.project_id) : null;
-  const client = q.client_id
-    ? db.prepare('SELECT * FROM clients WHERE id=?').get(q.client_id)
-    : (project ? db.prepare('SELECT * FROM clients WHERE id=?').get(project.client_id) : null);
+async function publicQuotePayload(quote) {
+  const items = JSON.parse(quote.items || '[]');
+  const project = quote.project_id ? await dbq.get('SELECT * FROM projects WHERE id=?', quote.project_id) : null;
+  const client = quote.client_id
+    ? await dbq.get('SELECT * FROM clients WHERE id=?', quote.client_id)
+    : (project ? await dbq.get('SELECT * FROM clients WHERE id=?', project.client_id) : null);
   // vse različice iste ponudbe (A/B/C) — stranka lahko preklaplja
-  const siblings = db.prepare('SELECT * FROM quotes WHERE group_no = ? ORDER BY rev').all(q.group_no || q.number);
-  const ensureToken = (row) => {
+  const siblings = await dbq.all('SELECT * FROM quotes WHERE group_no = ? ORDER BY rev', quote.group_no || quote.number);
+  const ensureToken = async (row) => {
     if (row.accept_token) return row.accept_token;
     const t = crypto.randomBytes(12).toString('hex');
-    db.prepare('UPDATE quotes SET accept_token=? WHERE id=?').run(t, row.id);
+    await dbq.run('UPDATE quotes SET accept_token=? WHERE id=?', t, row.id);
     return t;
   };
-  const group = siblings.map((row) => {
+  const group = await Promise.all(siblings.map(async (row) => {
     const its = JSON.parse(row.items || '[]');
     return {
       rev: row.rev || 'A',
       variant: row.variant || '',
       number: row.number,
       total: quoteTotal(its),
-      token: ensureToken(row),
+      token: await ensureToken(row),
       status: row.status,
       accepted: !!row.accepted_at,
       accepted_at: row.accepted_at || '',
-      is_current: row.id === q.id,
+      is_current: row.id === quote.id,
     };
-  });
+  }));
   // 3D predogled: parametri iz povezane delavniške risbe (ali najnovejše risbe projekta)
-  let drawing = q.drawing_id ? db.prepare('SELECT * FROM drawings WHERE id=?').get(q.drawing_id) : null;
-  if (!drawing && q.project_id) {
-    drawing = db.prepare('SELECT * FROM drawings WHERE project_id=? ORDER BY id DESC LIMIT 1').get(q.project_id);
+  let drawing = quote.drawing_id ? await dbq.get('SELECT * FROM drawings WHERE id=?', quote.drawing_id) : null;
+  if (!drawing && quote.project_id) {
+    drawing = await dbq.get('SELECT * FROM drawings WHERE project_id=? ORDER BY id DESC LIMIT 1', quote.project_id);
   }
   const model = drawing ? {
     system: drawing.system,
@@ -555,24 +600,24 @@ function publicQuotePayload(q) {
   } : null;
 
   return {
-    number: q.number,
-    status: q.status,
-    group_no: q.group_no || q.number,
+    number: quote.number,
+    status: quote.status,
+    group_no: quote.group_no || quote.number,
     model,
-    rev: q.rev || 'A',
-    variant: q.variant || '',
+    rev: quote.rev || 'A',
+    variant: quote.variant || '',
     group,
     items: items.map((i) => ({ desc: i.desc, qty: i.qty, unit: i.unit, price: i.price })),
     total: quoteTotal(items),
-    notes: q.notes || '',
-    valid_until: q.valid_until || '',
+    notes: quote.notes || '',
+    valid_until: quote.valid_until || '',
     client: client ? { name: client.name, city: client.city, address: client.address, tax_no: client.tax_no } : null,
     project: project ? { title: project.title, address: project.address, kind: project.kind } : null,
-    accepted: !!q.accepted_at,
-    accepted_at: q.accepted_at || '',
-    accepted_by: q.accepted_by || '',
-    has_sig: !!q.accepted_sig,
-    signature: q.accepted_sig || '',
+    accepted: !!quote.accepted_at,
+    accepted_at: quote.accepted_at || '',
+    accepted_by: quote.accepted_by || '',
+    has_sig: !!quote.accepted_sig,
+    signature: quote.accepted_sig || '',
     company: {
       name: 'Roksal d.o.o.',
       line: 'WPC WoodCore · terase, ograje, fasade, pregradne stene, napušči',
@@ -584,14 +629,14 @@ function publicQuotePayload(q) {
 }
 
 // ustvari (ali vrne obstoječi) token za ponudbo — samo prijavljeni
-app.post('/api/quotes/:id/share', auth, guard('quotes', 'write'), (req, res) => {
-  const q = db.prepare('SELECT * FROM quotes WHERE id=?').get(req.params.id);
+app.post('/api/quotes/:id/share', auth, guard('quotes', 'write'), async (req, res) => {
+  const q = await dbq.get('SELECT * FROM quotes WHERE id=?', req.params.id);
   if (!q) return res.status(404).json({ error: 'Ponudba ni najdena.' });
   let token = q.accept_token;
   if (!token) {
     token = crypto.randomBytes(12).toString('hex');
-    db.prepare('UPDATE quotes SET accept_token=? WHERE id=?').run(token, q.id);
-    logActivity(req.user, `ustvari spletno potrditev za ponudbo ${q.number}`);
+    await dbq.run('UPDATE quotes SET accept_token=? WHERE id=?', token, q.id);
+    await logActivity(req.user, `ustvari spletno potrditev za ponudbo ${q.number}`);
   }
   const proto = (req.headers['x-forwarded-proto'] || req.protocol || 'http').split(',')[0];
   const host = req.headers['x-forwarded-host'] || req.headers.host || 'localhost:3000';
@@ -609,18 +654,18 @@ app.post('/api/quotes/:id/share', auth, guard('quotes', 'write'), (req, res) => 
 });
 
 // javno: podatki ponudbe (brez prijave)
-app.get('/api/public/quote/:token', (req, res) => {
-  const q = quoteByToken(req.params.token);
+app.get('/api/public/quote/:token', async (req, res) => {
+  const q = await quoteByToken(req.params.token);
   if (!q) return res.status(404).json({ error: 'Ponudba ne obstaja ali je povezava preklicana.' });
   if (!q.viewed_at) {
-    db.prepare("UPDATE quotes SET viewed_at=? WHERE id=?").run(new Date().toISOString().slice(0, 19).replace('T', ' '), q.id);
+    await dbq.run("UPDATE quotes SET viewed_at=? WHERE id=?", new Date().toISOString().slice(0, 19).replace('T', ' '), q.id);
   }
-  res.json(publicQuotePayload(q));
+  res.json(await publicQuotePayload(q));
 });
 
 // javno: potrditev ponudbe (podpis ali ime + datum + ura + IP)
-app.post('/api/public/quote/:token/accept', (req, res) => {
-  const q = quoteByToken(req.params.token);
+app.post('/api/public/quote/:token/accept', async (req, res) => {
+  const q = await quoteByToken(req.params.token);
   if (!q) return res.status(404).json({ error: 'Ponudba ne obstaja ali je povezava preklicana.' });
   if (q.accepted_at) return res.status(409).json({ error: 'Ta ponudba je že potrjena.', accepted_at: q.accepted_at, accepted_by: q.accepted_by });
   const body = req.body || {};
@@ -631,49 +676,47 @@ app.post('/api/public/quote/:token/accept', (req, res) => {
   if (sig.length > 400000) return res.status(413).json({ error: 'Podpis je prevelik.' });
   const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
   const ip = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || '';
-  db.prepare(`UPDATE quotes SET status='sprejeto', accepted_at=?, accepted_by=?, accepted_ip=?, accepted_sig=? WHERE id=?`)
-    .run(now, name, ip, sig, q.id);
+  await dbq.run(`UPDATE quotes SET status='sprejeto', accepted_at=?, accepted_by=?, accepted_ip=?, accepted_sig=? WHERE id=?`, now, name, ip, sig, q.id);
 
   // naročilo napreduje iz »ponudba« v »naročeno«
   let advanced = false;
   if (q.project_id) {
-    const p = db.prepare('SELECT * FROM projects WHERE id=?').get(q.project_id);
+    const p = await dbq.get('SELECT * FROM projects WHERE id=?', q.project_id);
     if (p && (p.status === 'povprasevanje' || p.status === 'ponudba')) {
-      db.prepare("UPDATE projects SET status='narocilo' WHERE id=?").run(p.id);
+      await dbq.run("UPDATE projects SET status='narocilo' WHERE id=?", p.id);
       advanced = true;
     }
   }
   // ostale različice iste ponudbe niso izbrane
-  const others = db.prepare("SELECT id, number FROM quotes WHERE group_no = ? AND id <> ? AND (accepted_at IS NULL OR accepted_at = '')")
-    .all(q.group_no || q.number, q.id);
-  others.forEach((o) => {
-    db.prepare("UPDATE quotes SET status='ni_izbrana' WHERE id=?").run(o.id);
-  });
+  const others = await dbq.all("SELECT id, number FROM quotes WHERE group_no = ? AND id <> ? AND (accepted_at IS NULL OR accepted_at = '')", q.group_no || q.number, q.id);
+  for (const o of others) {
+    await dbq.run("UPDATE quotes SET status='ni_izbrana' WHERE id=?", o.id);
+  }
 
   const revLabel = q.rev && q.rev !== 'A' ? ` (različica ${q.rev})` : '';
-  db.prepare('INSERT INTO activity (user_name, text) VALUES (?,?)').run(
+  await dbq.run('INSERT INTO activity (user_name, text) VALUES (?,?)', 
     name, `potrdi ponudbo ${q.number}${revLabel} na spletu (${now.slice(0, 16).replace('T', ' ')})${others.length ? ` — ${others.length} drugih različic ni izbranih` : ''}${advanced ? ' — naročilo prešlo v »Naročeno«' : ''}`
   );
   res.json({ ok: true, accepted_at: now, accepted_by: name, advanced });
 });
 
 // nova revizija ponudbe (A → B → C …) z kopijo postavk
-app.post('/api/quotes/:id/revision', auth, guard('quotes', 'write'), (req, res) => {
-  const src = db.prepare('SELECT * FROM quotes WHERE id=?').get(req.params.id);
+app.post('/api/quotes/:id/revision', auth, guard('quotes', 'write'), async (req, res) => {
+  const src = await dbq.get('SELECT * FROM quotes WHERE id=?', req.params.id);
   if (!src) return res.status(404).json({ error: 'Ponudba ni najdena.' });
   const group = src.group_no || src.number;
-  const rows = db.prepare('SELECT * FROM quotes WHERE group_no = ?').all(group);
+  const rows = await dbq.all('SELECT * FROM quotes WHERE group_no = ?', group);
   const lastRev = rows.map((r) => r.rev || 'A').sort().pop() || 'A';
   if (lastRev >= 'F') return res.status(400).json({ error: 'Največ šest različic (A–F).' });
   const rev = String.fromCharCode(lastRev.charCodeAt(0) + 1);
   const variant = String((req.body || {}).variant || '').trim().slice(0, 120);
-  const info = db.prepare(`INSERT INTO quotes (project_id, client_id, number, status, items, notes, valid_until,
-      group_no, rev, variant, parent_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(
+  const info = await dbq.run(`INSERT INTO quotes (project_id, client_id, number, status, items, notes, valid_until,
+      group_no, rev, variant, parent_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)`, 
     src.project_id, src.client_id, `${group}-${rev}`, 'osnutek', src.items, src.notes, src.valid_until,
     group, rev, variant, src.id
   );
-  logActivity(req.user, `ustvari različico ${rev} ponudbe ${group}${variant ? ` (${variant})` : ''}`);
-  const created = db.prepare('SELECT * FROM quotes WHERE id=?').get(info.lastInsertRowid);
+  await logActivity(req.user, `ustvari različico ${rev} ponudbe ${group}${variant ? ` (${variant})` : ''}`);
+  const created = await dbq.get('SELECT * FROM quotes WHERE id=?', info.lastInsertRowid);
   res.status(201).json(withComputed('quotes', [created], { sig: false })[0]);
 });
 
@@ -702,12 +745,12 @@ async function deliverNotification(rec) {
 // ── naročilnice dobaviteljem (v2.7) ─────────────────────────────────────────
 const PO_STATUS = ['osnutek', 'poslano', 'delno_prejeto', 'prejeto', 'zakljuceno', 'preklicano'];
 
-function poItems(poId) {
-  return db.prepare('SELECT * FROM purchase_order_items WHERE po_id=? ORDER BY id').all(poId);
+async function poItems(poId) {
+  return await dbq.all('SELECT * FROM purchase_order_items WHERE po_id=? ORDER BY id', poId);
 }
-function poWithItems(row) {
+async function poWithItems(row) {
   if (!row) return row;
-  const items = poItems(row.id);
+  const items = await poItems(row.id);
   const total = items.reduce((s, i) => s + Number(i.qty || 0) * Number(i.price || 0), 0);
   const receivedValue = items.reduce((s, i) => s + Number(i.received_qty || 0) * Number(i.price || 0), 0);
   const openQty = items.reduce((s, i) => s + Math.max(0, Number(i.qty || 0) - Number(i.received_qty || 0)), 0);
@@ -725,168 +768,167 @@ const PO_JOIN = `SELECT po.*, s.name AS supplier_name, s.email AS supplier_email
   LEFT JOIN projects p ON p.id = po.project_id
   LEFT JOIN drawings d ON d.id = po.drawing_id`;
 
-app.get('/api/purchase_orders', auth, guard('purchase_orders', 'read'), (req, res) => {
-  res.json(db.prepare(`${PO_JOIN} ORDER BY po.id DESC`).all().map(poWithItems));
+app.get('/api/purchase_orders', auth, guard('purchase_orders', 'read'), async (req, res) => {
+  res.json(await Promise.all((await dbq.all(`${PO_JOIN} ORDER BY po.id DESC`)).map((r) => poWithItems(r))));
 });
 
-app.get('/api/purchase_orders/:id', auth, guard('purchase_orders', 'read'), (req, res) => {
-  const row = db.prepare(`${PO_JOIN} WHERE po.id=?`).get(req.params.id);
+app.get('/api/purchase_orders/:id', auth, guard('purchase_orders', 'read'), async (req, res) => {
+  const row = await dbq.get(`${PO_JOIN} WHERE po.id=?`, req.params.id);
   if (!row) return res.status(404).json({ error: 'Naročilnica ni najdena.' });
-  res.json(poWithItems(row));
+  res.json(await poWithItems(row));
 });
 
-function nextPoNumber() {
+async function nextPoNumber() {
   const year = new Date().getFullYear();
-  const rows = db.prepare("SELECT number FROM purchase_orders WHERE number LIKE ?").all(`NAR-${year}-%`);
+  const rows = await dbq.all("SELECT number FROM purchase_orders WHERE number LIKE ?", `NAR-${year}-%`);
   const max = rows.reduce((m, r) => Math.max(m, Number(String(r.number).split('-')[2]) || 0), 0);
   return `NAR-${year}-${String(max + 1).padStart(3, '0')}`;
 }
 
-app.post('/api/purchase_orders', auth, guard('purchase_orders', 'write'), (req, res) => {
+app.post('/api/purchase_orders', auth, guard('purchase_orders', 'write'), async (req, res) => {
   const b = req.body || {};
   const items = Array.isArray(b.items) ? b.items : [];
   if (!items.length) return res.status(400).json({ error: 'Naročilnica brez postavk.' });
-  const number = b.number || nextPoNumber();
-  const info = db.prepare(`INSERT INTO purchase_orders (number, supplier_id, project_id, drawing_id, status, expected_date, note)
-    VALUES (?,?,?,?,?,?,?)`).run(
+  const number = b.number || await nextPoNumber();
+  const info = await dbq.run(`INSERT INTO purchase_orders (number, supplier_id, project_id, drawing_id, status, expected_date, note)
+    VALUES (?,?,?,?,?,?,?)`, 
     number, b.supplier_id || null, b.project_id || null, b.drawing_id || null,
     PO_STATUS.includes(b.status) ? b.status : 'osnutek', b.expected_date || '', b.note || ''
   );
-  const insItem = db.prepare(`INSERT INTO purchase_order_items (po_id, material_id, name, sku, unit, qty, price, note)
-    VALUES (?,?,?,?,?,?,?,?)`);
-  items.forEach((i) => insItem.run(
-    info.lastInsertRowid, i.material_id || null, String(i.name || 'Postavka'), String(i.sku || ''),
-    String(i.unit || 'kos'), Number(i.qty) || 0, Number(i.price) || 0, String(i.note || '')
-  ));
-  logActivity(req.user, `pripravi naročilnico ${number}`);
-  res.status(201).json(poWithItems(db.prepare(`${PO_JOIN} WHERE po.id=?`).get(info.lastInsertRowid)));
+  for (const i of items) {
+    await dbq.run(`INSERT INTO purchase_order_items (po_id, material_id, name, sku, unit, qty, price, note)
+      VALUES (?,?,?,?,?,?,?,?)`, info.lastInsertRowid, i.material_id || null, String(i.name || 'Postavka'), String(i.sku || ''),
+      String(i.unit || 'kos'), Number(i.qty) || 0, Number(i.price) || 0, String(i.note || ''));
+  }
+  await logActivity(req.user, `pripravi naročilnico ${number}`);
+  res.status(201).json(await poWithItems(await dbq.get(`${PO_JOIN} WHERE po.id=?`, info.lastInsertRowid)));
 });
 
-app.put('/api/purchase_orders/:id', auth, guard('purchase_orders', 'write'), (req, res) => {
-  const po = db.prepare('SELECT * FROM purchase_orders WHERE id=?').get(req.params.id);
+app.put('/api/purchase_orders/:id', auth, guard('purchase_orders', 'write'), async (req, res) => {
+  const po = await dbq.get('SELECT * FROM purchase_orders WHERE id=?', req.params.id);
   if (!po) return res.status(404).json({ error: 'Naročilnica ni najdena.' });
   const b = req.body || {};
   const fields = ['supplier_id', 'project_id', 'drawing_id', 'expected_date', 'note'];
-  fields.forEach((f) => {
-    if (b[f] !== undefined) db.prepare(`UPDATE purchase_orders SET ${f}=? WHERE id=?`).run(b[f], po.id);
-  });
-  if (Array.isArray(b.items)) {
-    db.prepare('DELETE FROM purchase_order_items WHERE po_id=?').run(po.id);
-    const insItem = db.prepare(`INSERT INTO purchase_order_items (po_id, material_id, name, sku, unit, qty, price, received_qty, note)
-      VALUES (?,?,?,?,?,?,?,?,?)`);
-    b.items.forEach((i) => insItem.run(po.id, i.material_id || null, String(i.name || 'Postavka'), String(i.sku || ''),
-      String(i.unit || 'kos'), Number(i.qty) || 0, Number(i.price) || 0, Number(i.received_qty) || 0, String(i.note || '')));
+  for (const f of fields) {
+    if (b[f] !== undefined) await dbq.run(`UPDATE purchase_orders SET ${f}=? WHERE id=?`, b[f], po.id);
   }
-  res.json(poWithItems(db.prepare(`${PO_JOIN} WHERE po.id=?`).get(po.id)));
+  if (Array.isArray(b.items)) {
+    await dbq.run('DELETE FROM purchase_order_items WHERE po_id=?', po.id);
+    for (const i of b.items) {
+      await dbq.run(`INSERT INTO purchase_order_items (po_id, material_id, name, sku, unit, qty, price, received_qty, note)
+        VALUES (?,?,?,?,?,?,?,?,?)`, po.id, i.material_id || null, String(i.name || 'Postavka'), String(i.sku || ''),
+        String(i.unit || 'kos'), Number(i.qty) || 0, Number(i.price) || 0, Number(i.received_qty) || 0, String(i.note || ''));
+    }
+  }
+  res.json(await poWithItems(await dbq.get(`${PO_JOIN} WHERE po.id=?`, po.id)));
 });
 
-app.delete('/api/purchase_orders/:id', auth, guard('purchase_orders', 'write'), (req, res) => {
-  const po = db.prepare('SELECT * FROM purchase_orders WHERE id=?').get(req.params.id);
+app.delete('/api/purchase_orders/:id', auth, guard('purchase_orders', 'write'), async (req, res) => {
+  const po = await dbq.get('SELECT * FROM purchase_orders WHERE id=?', req.params.id);
   if (!po) return res.status(404).json({ error: 'Naročilnica ni najdena.' });
-  if (Number(poItems(po.id).reduce((s, i) => s + Number(i.received_qty || 0), 0)) > 0) {
+  if (Number((await poItems(po.id)).reduce((s, i) => s + Number(i.received_qty || 0), 0)) > 0) {
     return res.status(400).json({ error: 'Naročilnice z že prevzetim blagom ne brišemo — prekličite ostanek.' });
   }
-  db.prepare('DELETE FROM purchase_orders WHERE id=?').run(po.id);
-  logActivity(req.user, `izbriše naročilnico ${po.number}`);
+  await dbq.run('DELETE FROM purchase_orders WHERE id=?', po.id);
+  await logActivity(req.user, `izbriše naročilnico ${po.number}`);
   res.json({ ok: true });
 });
 
-app.post('/api/purchase_orders/:id/issue', auth, guard('purchase_orders', 'write'), (req, res) => {
-  const po = db.prepare('SELECT * FROM purchase_orders WHERE id=?').get(req.params.id);
+app.post('/api/purchase_orders/:id/issue', auth, guard('purchase_orders', 'write'), async (req, res) => {
+  const po = await dbq.get('SELECT * FROM purchase_orders WHERE id=?', req.params.id);
   if (!po) return res.status(404).json({ error: 'Naročilnica ni najdena.' });
   if (po.status !== 'osnutek') return res.status(400).json({ error: 'Ta naročilnica je že poslana.' });
   const stamp = new Date().toISOString().slice(0, 19).replace('T', ' ');
-  db.prepare("UPDATE purchase_orders SET status='poslano', ordered_at=? WHERE id=?").run(stamp, po.id);
-  logActivity(req.user, `pošlje naročilnico ${po.number} dobavitelju`);
-  res.json(poWithItems(db.prepare(`${PO_JOIN} WHERE po.id=?`).get(po.id)));
+  await dbq.run("UPDATE purchase_orders SET status='poslano', ordered_at=? WHERE id=?", stamp, po.id);
+  await logActivity(req.user, `pošlje naročilnico ${po.number} dobavitelju`);
+  res.json(await poWithItems(await dbq.get(`${PO_JOIN} WHERE po.id=?`, po.id)));
 });
 
-app.post('/api/purchase_orders/:id/receive', auth, guard('purchase_orders', 'write'), (req, res) => {
-  const po = db.prepare('SELECT * FROM purchase_orders WHERE id=?').get(req.params.id);
+app.post('/api/purchase_orders/:id/receive', auth, guard('purchase_orders', 'write'), async (req, res) => {
+  const po = await dbq.get('SELECT * FROM purchase_orders WHERE id=?', req.params.id);
   if (!po) return res.status(404).json({ error: 'Naročilnica ni najdena.' });
   if (['preklicano', 'zakljuceno'].includes(po.status)) return res.status(400).json({ error: 'Naročilnica je zaprta.' });
   const lines = Array.isArray(req.body && req.body.lines) ? req.body.lines : [];
   if (!lines.length) return res.status(400).json({ error: 'Ni postavk za prevzem.' });
   const stamp = new Date().toISOString().slice(0, 19).replace('T', ' ');
   let took = 0;
-  lines.forEach((l) => {
-    const item = db.prepare('SELECT * FROM purchase_order_items WHERE id=? AND po_id=?').get(l.id, po.id);
+  for (const l of lines) {
+    const item = await dbq.get('SELECT * FROM purchase_order_items WHERE id=? AND po_id=?', l.id, po.id);
     const qty = Number(l.qty) || 0;
     if (!item || qty <= 0) return;
     const maxQty = Math.max(0, Number(item.qty) - Number(item.received_qty));
     const take = Math.min(qty, maxQty);
-    db.prepare('UPDATE purchase_order_items SET received_qty = received_qty + ? WHERE id=?').run(take, item.id);
+    await dbq.run('UPDATE purchase_order_items SET received_qty = received_qty + ? WHERE id=?', take, item.id);
     if (item.material_id) {
-      db.prepare('UPDATE materials SET stock = stock + ? WHERE id=?').run(take, item.material_id);
+      await dbq.run('UPDATE materials SET stock = stock + ? WHERE id=?', take, item.material_id);
     }
     took += take;
-  });
+  }
   if (!took) return res.status(400).json({ error: 'Vnesite količino za vsaj eno postavko.' });
-  const items = poItems(po.id);
+  const items = await poItems(po.id);
   const complete = items.every((i) => Number(i.received_qty) >= Number(i.qty));
-  db.prepare('UPDATE purchase_orders SET status=?, received_at=? WHERE id=?')
-    .run(complete ? 'prejeto' : 'delno_prejeto', stamp, po.id);
-  logActivity(req.user, `prevzame ${took} ${complete ? '— naročilnica' : 'od'} ${po.number}${complete ? ' zaključena' : ' (delni prevzem)'}`);
-  res.json(poWithItems(db.prepare(`${PO_JOIN} WHERE po.id=?`).get(po.id)));
+  await dbq.run('UPDATE purchase_orders SET status=?, received_at=? WHERE id=?', complete ? 'prejeto' : 'delno_prejeto', stamp, po.id);
+  await logActivity(req.user, `prevzame ${took} ${complete ? '— naročilnica' : 'od'} ${po.number}${complete ? ' zaključena' : ' (delni prevzem)'}`);
+  res.json(await poWithItems(await dbq.get(`${PO_JOIN} WHERE po.id=?`, po.id)));
 });
 
-app.post('/api/purchase_orders/:id/close', auth, guard('purchase_orders', 'write'), (req, res) => {
-  const po = db.prepare('SELECT * FROM purchase_orders WHERE id=?').get(req.params.id);
+app.post('/api/purchase_orders/:id/close', auth, guard('purchase_orders', 'write'), async (req, res) => {
+  const po = await dbq.get('SELECT * FROM purchase_orders WHERE id=?', req.params.id);
   if (!po) return res.status(404).json({ error: 'Naročilnica ni najdena.' });
-  db.prepare("UPDATE purchase_orders SET status='zakljuceno' WHERE id=?").run(po.id);
-  logActivity(req.user, `zaključi naročilnico ${po.number}`);
-  res.json(poWithItems(db.prepare(`${PO_JOIN} WHERE po.id=?`).get(po.id)));
+  await dbq.run("UPDATE purchase_orders SET status='zakljuceno' WHERE id=?", po.id);
+  await logActivity(req.user, `zaključi naročilnico ${po.number}`);
+  res.json(await poWithItems(await dbq.get(`${PO_JOIN} WHERE po.id=?`, po.id)));
 });
 
-app.post('/api/purchase_orders/:id/cancel', auth, guard('purchase_orders', 'write'), (req, res) => {
-  const po = db.prepare('SELECT * FROM purchase_orders WHERE id=?').get(req.params.id);
+app.post('/api/purchase_orders/:id/cancel', auth, guard('purchase_orders', 'write'), async (req, res) => {
+  const po = await dbq.get('SELECT * FROM purchase_orders WHERE id=?', req.params.id);
   if (!po) return res.status(404).json({ error: 'Naročilnica ni najdena.' });
   if (po.status === 'zakljuceno') return res.status(400).json({ error: 'Zaključene naročilnice ne preklicujemo.' });
-  db.prepare("UPDATE purchase_orders SET status='preklicano' WHERE id=?").run(po.id);
-  logActivity(req.user, `prekliče ostanek naročilnice ${po.number}`);
-  res.json(poWithItems(db.prepare(`${PO_JOIN} WHERE po.id=?`).get(po.id)));
+  await dbq.run("UPDATE purchase_orders SET status='preklicano' WHERE id=?", po.id);
+  await logActivity(req.user, `prekliče ostanek naročilnice ${po.number}`);
+  res.json(await poWithItems(await dbq.get(`${PO_JOIN} WHERE po.id=?`, po.id)));
 });
 
 // ── čas montaže: začetek in konec (v2.6) ─────────────────────────────────────
 const nowStamp = () => new Date().toISOString().slice(0, 19).replace('T', ' ');
 
-function monterOwnEvent(req, ev) {
+async function monterOwnEvent(req, ev) {
   if (req.user.role !== 'monter') return true;
   return String(ev.crew || '').toLowerCase().includes(String(req.user.name).toLowerCase());
 }
 
-app.post('/api/schedule/:id/start', auth, guard('time_entries', 'write'), (req, res) => {
-  const ev = db.prepare('SELECT * FROM schedule WHERE id=?').get(req.params.id);
+app.post('/api/schedule/:id/start', auth, guard('time_entries', 'write'), async (req, res) => {
+  const ev = await dbq.get('SELECT * FROM schedule WHERE id=?', req.params.id);
   if (!ev) return res.status(404).json({ error: 'Termin ni najden.' });
-  if (!monterOwnEvent(req, ev)) return res.status(403).json({ error: 'Ta termin ni vaš.' });
-  const open = db.prepare("SELECT * FROM time_entries WHERE schedule_id=? AND (ended_at IS NULL OR ended_at='') ORDER BY id DESC LIMIT 1").get(ev.id);
+  if (!await monterOwnEvent(req, ev)) return res.status(403).json({ error: 'Ta termin ni vaš.' });
+  const open = await dbq.get("SELECT * FROM time_entries WHERE schedule_id=? AND (ended_at IS NULL OR ended_at='') ORDER BY id DESC LIMIT 1", ev.id);
   if (open) return res.json({ ...open, running: true, existing: true });
   const crew = String((req.body && req.body.crew) || ev.crew || '').trim();
-  const info = db.prepare(`INSERT INTO time_entries (schedule_id, project_id, crew, started_at, note)
-    VALUES (?,?,?,?,?)`).run(ev.id, ev.project_id, crew, nowStamp(), '');
-  if (ev.status === 'planirano') db.prepare("UPDATE schedule SET status='v_teku' WHERE id=?").run(ev.id);
-  const row = db.prepare('SELECT * FROM time_entries WHERE id=?').get(info.lastInsertRowid);
-  logActivity(req.user, `začne meriti čas na terminu »${ev.title}«`);
+  const info = await dbq.run(`INSERT INTO time_entries (schedule_id, project_id, crew, started_at, note)
+    VALUES (?,?,?,?,?)`, ev.id, ev.project_id, crew, nowStamp(), '');
+  if (ev.status === 'planirano') await dbq.run("UPDATE schedule SET status='v_teku' WHERE id=?", ev.id);
+  const row = await dbq.get('SELECT * FROM time_entries WHERE id=?', info.lastInsertRowid);
+  await logActivity(req.user, `začne meriti čas na terminu »${ev.title}«`);
   res.status(201).json({ ...row, running: true });
 });
 
-app.post('/api/schedule/:id/stop', auth, guard('time_entries', 'write'), (req, res) => {
-  const ev = db.prepare('SELECT * FROM schedule WHERE id=?').get(req.params.id);
+app.post('/api/schedule/:id/stop', auth, guard('time_entries', 'write'), async (req, res) => {
+  const ev = await dbq.get('SELECT * FROM schedule WHERE id=?', req.params.id);
   if (!ev) return res.status(404).json({ error: 'Termin ni najden.' });
-  if (!monterOwnEvent(req, ev)) return res.status(403).json({ error: 'Ta termin ni vaš.' });
-  const open = db.prepare("SELECT * FROM time_entries WHERE schedule_id=? AND (ended_at IS NULL OR ended_at='') ORDER BY id DESC LIMIT 1").get(ev.id);
+  if (!await monterOwnEvent(req, ev)) return res.status(403).json({ error: 'Ta termin ni vaš.' });
+  const open = await dbq.get("SELECT * FROM time_entries WHERE schedule_id=? AND (ended_at IS NULL OR ended_at='') ORDER BY id DESC LIMIT 1", ev.id);
   if (!open) return res.status(400).json({ error: 'Na tem terminu čas ni zagnan.' });
   const end = nowStamp();
   const minutes = Math.max(1, Math.round((new Date(end.replace(' ', 'T')) - new Date(String(open.started_at).replace(' ', 'T'))) / 60000));
-  db.prepare('UPDATE time_entries SET ended_at=?, minutes=? WHERE id=?').run(end, minutes, open.id);
-  if (ev.status === 'v_teku') db.prepare("UPDATE schedule SET status='planirano' WHERE id=?").run(ev.id);
-  const row = db.prepare('SELECT * FROM time_entries WHERE id=?').get(open.id);
-  logActivity(req.user, `zaključi merjenje časa na terminu »${ev.title}« (${(minutes / 60).toFixed(1).replace('.', ',')} h)`);
-  res.json({ ...row, running: false, total_minutes: db.prepare('SELECT COALESCE(SUM(minutes),0) m FROM time_entries WHERE schedule_id=?').get(ev.id).m });
+  await dbq.run('UPDATE time_entries SET ended_at=?, minutes=? WHERE id=?', end, minutes, open.id);
+  if (ev.status === 'v_teku') await dbq.run("UPDATE schedule SET status='planirano' WHERE id=?", ev.id);
+  const row = await dbq.get('SELECT * FROM time_entries WHERE id=?', open.id);
+  await logActivity(req.user, `zaključi merjenje časa na terminu »${ev.title}« (${(minutes / 60).toFixed(1).replace('.', ',')} h)`);
+  res.json({ ...row, running: false, total_minutes: await dbq.get('SELECT COALESCE(SUM(minutes),0) m FROM time_entries WHERE schedule_id=?', ev.id).m });
 });
 
 app.post('/api/schedule/:id/notify', auth, guard('notifications', 'write'), async (req, res) => {
-  const ev = db.prepare('SELECT * FROM schedule WHERE id=?').get(req.params.id);
+  const ev = await dbq.get('SELECT * FROM schedule WHERE id=?', req.params.id);
   if (!ev) return res.status(404).json({ error: 'Termin ni najden.' });
   const b = req.body || {};
   const channel = b.channel === 'email' ? 'email' : 'sms';
@@ -897,33 +939,33 @@ app.post('/api/schedule/:id/notify', auth, guard('notifications', 'write'), asyn
   if (text.length < 5) return res.status(400).json({ error: 'Sporočilo je prazno.' });
   if (text.length > 2000) return res.status(400).json({ error: 'Sporočilo je predolgo (največ 2000 znakov).' });
 
-  const project = ev.project_id ? db.prepare('SELECT * FROM projects WHERE id=?').get(ev.project_id) : null;
+  const project = ev.project_id ? await dbq.get('SELECT * FROM projects WHERE id=?', ev.project_id) : null;
   const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
-  const info = db.prepare(`INSERT INTO notifications (schedule_id, project_id, client_id, channel, template, recipient,
-      subject, body, status, error, sent_at, sent_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+  const info = await dbq.run(`INSERT INTO notifications (schedule_id, project_id, client_id, channel, template, recipient,
+      subject, body, status, error, sent_at, sent_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`, 
     ev.id, ev.project_id || null, project ? project.client_id : null, channel, String(b.template || ''),
     recipient, subject, text, 'demo', '', now, req.user?.name || ''
   );
-  const rec = db.prepare('SELECT * FROM notifications WHERE id=?').get(info.lastInsertRowid);
+  const rec = await dbq.get('SELECT * FROM notifications WHERE id=?', info.lastInsertRowid);
   const result = await deliverNotification(rec);
-  db.prepare('UPDATE notifications SET status=?, error=? WHERE id=?').run(result.status, result.error || '', rec.id);
-  db.prepare("UPDATE schedule SET notified_at=?, notify_channel=? WHERE id=?").run(now, channel, ev.id);
-  logActivity(req.user, `obvesti stranko (${channel === 'sms' ? 'SMS' : 'e-pošta'}) o terminu »${ev.title}«${result.status === 'poslano' ? '' : ' — zabeleženo'}`);
+  await dbq.run('UPDATE notifications SET status=?, error=? WHERE id=?', result.status, result.error || '', rec.id);
+  await dbq.run("UPDATE schedule SET notified_at=?, notify_channel=? WHERE id=?", now, channel, ev.id);
+  await logActivity(req.user, `obvesti stranko (${channel === 'sms' ? 'SMS' : 'e-pošta'}) o terminu »${ev.title}«${result.status === 'poslano' ? '' : ' — zabeleženo'}`);
 
   res.status(201).json({
-    ...db.prepare('SELECT * FROM notifications WHERE id=?').get(rec.id),
+    ...await dbq.get('SELECT * FROM notifications WHERE id=?', rec.id),
     delivered: result.status,
-    schedule: db.prepare('SELECT id, notified_at, notify_channel FROM schedule WHERE id=?').get(ev.id),
+    schedule: await dbq.get('SELECT id, notified_at, notify_channel FROM schedule WHERE id=?', ev.id),
   });
 });
 
 // ── pošiljanje ponudbe stranki (e-pošta s povezavo do potrditve) ─────────────
 app.post('/api/quotes/:id/send', auth, guard('quotes', 'write'), async (req, res) => {
-  const q = db.prepare('SELECT * FROM quotes WHERE id=?').get(req.params.id);
+  const q = await dbq.get('SELECT * FROM quotes WHERE id=?', req.params.id);
   if (!q) return res.status(404).json({ error: 'Ponudba ni najdena.' });
   const b = req.body || {};
-  const client = q.client_id ? db.prepare('SELECT * FROM clients WHERE id=?').get(q.client_id) : null;
-  const project = q.project_id ? db.prepare('SELECT * FROM projects WHERE id=?').get(q.project_id) : null;
+  const client = q.client_id ? await dbq.get('SELECT * FROM clients WHERE id=?', q.client_id) : null;
+  const project = q.project_id ? await dbq.get('SELECT * FROM projects WHERE id=?', q.project_id) : null;
   const recipient = String(b.recipient || (client && client.email) || '').trim();
   if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(recipient)) return res.status(400).json({ error: 'Vnesite veljaven e-poštni naslov prejemnika.' });
 
@@ -931,7 +973,7 @@ app.post('/api/quotes/:id/send', auth, guard('quotes', 'write'), async (req, res
   let tok = q.accept_token;
   if (!tok) {
     tok = crypto.randomBytes(12).toString('hex');
-    db.prepare('UPDATE quotes SET accept_token=? WHERE id=?').run(tok, q.id);
+    await dbq.run('UPDATE quotes SET accept_token=? WHERE id=?', tok, q.id);
   }
   const items = JSON.parse(q.items || '[]');
   const total = quoteTotal(items);
@@ -952,20 +994,19 @@ app.post('/api/quotes/:id/send', auth, guard('quotes', 'write'), async (req, res
   if (body.length > 4000) return res.status(400).json({ error: 'Sporočilo je predolgo (največ 4000 znakov).' });
 
   const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
-  const info = db.prepare(`INSERT INTO notifications (schedule_id, project_id, client_id, channel, template, recipient,
-      subject, body, status, error, sent_at, sent_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+  const info = await dbq.run(`INSERT INTO notifications (schedule_id, project_id, client_id, channel, template, recipient,
+      subject, body, status, error, sent_at, sent_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`, 
     null, q.project_id || null, q.client_id || null, 'email', 'ponudba', recipient, subject, body, 'demo', '', now, req.user?.name || ''
   );
-  const rec = db.prepare('SELECT * FROM notifications WHERE id=?').get(info.lastInsertRowid);
+  const rec = await dbq.get('SELECT * FROM notifications WHERE id=?', info.lastInsertRowid);
   const result = await deliverNotification(rec);
-  db.prepare('UPDATE notifications SET status=?, error=? WHERE id=?').run(result.status, result.error || '', rec.id);
-  db.prepare("UPDATE quotes SET status=CASE WHEN status IN ('osnutek','poslano') THEN 'poslano' ELSE status END, sent_at=?, sent_to=? WHERE id=?")
-    .run(now, recipient, q.id);
-  logActivity(req.user, `pošlje ponudbo ${q.number} na ${recipient}`);
+  await dbq.run('UPDATE notifications SET status=?, error=? WHERE id=?', result.status, result.error || '', rec.id);
+  await dbq.run("UPDATE quotes SET status=CASE WHEN status IN ('osnutek','poslano') THEN 'poslano' ELSE status END, sent_at=?, sent_to=? WHERE id=?", now, recipient, q.id);
+  await logActivity(req.user, `pošlje ponudbo ${q.number} na ${recipient}`);
 
   res.status(201).json({
-    quote: db.prepare('SELECT * FROM quotes WHERE id=?').get(q.id),
-    notification: db.prepare('SELECT * FROM notifications WHERE id=?').get(rec.id),
+    quote: await dbq.get('SELECT * FROM quotes WHERE id=?', q.id),
+    notification: await dbq.get('SELECT * FROM notifications WHERE id=?', rec.id),
     delivered: result.status,
     link: `/potrditev.html?t=${tok}`,
     token: tok,
@@ -973,17 +1014,17 @@ app.post('/api/quotes/:id/send', auth, guard('quotes', 'write'), async (req, res
 });
 
 // ── hitre akcije ─────────────────────────────────────────────────────────────
-app.post('/api/invoices/:id/pay', auth, guard('invoices', 'write'), (req, res) => {
-  db.prepare("UPDATE invoices SET status='placan' WHERE id=?").run(req.params.id);
-  const row = db.prepare('SELECT * FROM invoices WHERE id=?').get(req.params.id);
-  logActivity(req.user, `označi račun ${row.number} kot plačan`);
+app.post('/api/invoices/:id/pay', auth, guard('invoices', 'write'), async (req, res) => {
+  await dbq.run("UPDATE invoices SET status='placan' WHERE id=?", req.params.id);
+  const row = await dbq.get('SELECT * FROM invoices WHERE id=?', req.params.id);
+  await logActivity(req.user, `označi račun ${row.number} kot plačan`);
   res.json(row);
 });
 
-app.post('/api/materials/:id/adjust', auth, guard('materials', 'write'), (req, res) => {
+app.post('/api/materials/:id/adjust', auth, guard('materials', 'write'), async (req, res) => {
   const { delta } = req.body || {};
-  db.prepare('UPDATE materials SET stock = MAX(0, stock + ?) WHERE id=?').run(Number(delta) || 0, req.params.id);
-  const row = db.prepare('SELECT * FROM materials WHERE id=?').get(req.params.id);
+  await dbq.run('UPDATE materials SET stock = MAX(0, stock + ?) WHERE id=?', Number(delta) || 0, req.params.id);
+  const row = await dbq.get('SELECT * FROM materials WHERE id=?', req.params.id);
   res.json(row);
 });
 
@@ -995,9 +1036,22 @@ app.use((err, req, res, next) => {
 });
 
 // ── SPA fallback ─────────────────────────────────────────────────────────────
+app.use((err, req, res, next) => {
+  console.error('strežnik:', err && err.message ? err.message : err);
+  if (res.headersSent) return next(err);
+  res.status(500).json({ error: 'Napaka na strežniku. Poskusi znova.' });
+});
+
 app.get('*', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
 
-app.listen(PORT, '0.0.0.0', () => {
-  console.log(`\n🏗️  Roksal strežnik teče na http://0.0.0.0:${PORT}`);
-  console.log('   Prijava: rok@roksal.si / demo123\n');
-});
+// Na Vercelu (in drugih brezstrežniških okoljih) aplikacijo izvozimo —
+// poslušalca tam prevzame platforma. Lokalno in na VPS tečemo kot običajno.
+if (process.env.VERCEL) {
+  module.exports = app;
+} else {
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`\n🏗️  Roksal strežnik teče na http://0.0.0.0:${PORT}`);
+    console.log(`   Baza: ${process.env.DATABASE_URL ? 'PostgreSQL (Neon)' : 'SQLite (lokalna datoteka)'}`);
+    console.log('   Prijava: rok@roksal.si / demo123\n');
+  });
+}

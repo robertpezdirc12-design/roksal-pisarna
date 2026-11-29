@@ -8,7 +8,7 @@
 
   var PO_STATUS = {
     osnutek: { label: 'Osnutek', cls: 'b-gray' },
-    poslano: { label: 'Poslano', cls: 'b-blue' },
+    poslano: { label: 'Označeno kot poslano', cls: 'b-blue' },
     delno_prejeto: { label: 'Delno prejeto', cls: 'b-amber' },
     prejeto: { label: 'Prejeto', cls: 'b-green' },
     zakljuceno: { label: 'Zaključeno', cls: 'b-gray' },
@@ -402,9 +402,11 @@
       body: '<div class="po-head">' +
           '<div><span>Status</span>' + poBadge(po.status) + '</div>' +
           '<div><span>Pričakovano</span><b>' + (po.expected_date ? fmtDate(po.expected_date) : '—') + '</b></div>' +
-          '<div><span>Poslano</span><b>' + (po.ordered_at ? String(po.ordered_at).slice(0, 16) : '—') + '</b></div>' +
+          '<div><span>Označeno kot poslano</span><b>' + (po.ordered_at ? String(po.ordered_at).slice(0, 16) : '—') + '</b></div>' +
           '<div><span>Prevzem</span><b>' + (po.received_at ? String(po.received_at).slice(0, 16) : '—') + '</b></div>' +
         '</div>' +
+        '<div class="notice"><div><b>Naročilnica se ne pošlje samodejno.</b> Natisnite ali shranite PDF in ga dobavitelju pošljite ločeno. Status je le evidenca, ne dokaz prejema.</div></div>' +
+        (canIssue ? '<div id="po-issue-confirm" class="notice hidden" role="status"><div><b>Ste naročilnico že poslali dobavitelju?</b><p>Aplikacija bo spremenila samo status. Dokumenta ne bo poslala.</p><button type="button" class="btn btn-primary btn-sm" id="po-issue-confirm-btn">Da, označi kot poslano</button> <button type="button" class="btn btn-ghost btn-sm" id="po-issue-back">Nazaj</button></div></div>' : '') +
         (po.note ? '<p class="po-note">' + esc(po.note) + '</p>' : '') +
         '<div class="table-wrap"><table class="tbl po-mini"><thead><tr><th>Postavka</th><th class="num">Naročeno</th>' +
           '<th class="num">Prejeto</th><th class="num">Odprto</th><th class="num">Cena</th><th class="num">Skupaj</th></tr></thead>' +
@@ -424,12 +426,19 @@
 
     m.querySelector('#po-print').addEventListener('click', function () { printOrder(po); });
     var issue = m.querySelector('#po-issue');
-    if (issue) issue.addEventListener('click', async function () {
-      try {
-        await api('/purchase_orders/' + po.id + '/issue', { method: 'POST' });
-        closeModal(); toast('Naročilnica je označena kot poslana. Dokument pošljite dobavitelju ločeno.'); renderOrders();
-      } catch (e) { toast(e.message, 'err'); }
-    });
+    if (issue) {
+      var confirmBox = m.querySelector('#po-issue-confirm');
+      var confirmBtn = m.querySelector('#po-issue-confirm-btn');
+      issue.addEventListener('click', function () { confirmBox.classList.remove('hidden'); confirmBtn.focus(); });
+      m.querySelector('#po-issue-back').addEventListener('click', function () { confirmBox.classList.add('hidden'); issue.focus(); });
+      confirmBtn.addEventListener('click', async function () {
+        confirmBtn.disabled = true;
+        try {
+          await api('/purchase_orders/' + po.id + '/issue', { method: 'POST' });
+          closeModal(); toast('Naročilnica je označena kot poslana; dostava ni preverjena.'); renderOrders();
+        } catch (e) { toast(e.message, 'err'); confirmBtn.disabled = false; }
+      });
+    }
     var rec = m.querySelector('#po-receive');
     if (rec) rec.addEventListener('click', function () { openReceive(po); });
     var cl = m.querySelector('#po-close');

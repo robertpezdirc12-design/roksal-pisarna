@@ -2421,7 +2421,7 @@ async function renderPlanner() {
       </div>` : ''}
       <div class="card pl-hist-card">
         <div class="pl-backlog-head">
-          <div><h3>Zadnja obvestila</h3><p class="sub">Kaj je stranka prejela — SMS ali e-pošta, s statusom pošiljanja.</p></div>
+          <div><h3>Zadnja obvestila</h3><p class="sub">Evidenca SMS in e-pošte; status pošiljanja ne potrjuje dostave.</p></div>
           <span class="chip">${(S.data.notifications || []).length}</span>
         </div>
         ${typeof notifyHistoryHtml === 'function' ? notifyHistoryHtml(S.data.notifications, 5) : ''}

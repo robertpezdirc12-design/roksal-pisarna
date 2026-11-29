@@ -12728,7 +12728,7 @@ async function renderPlanner() {
       </div>` : ''}
       <div class="card pl-hist-card">
         <div class="pl-backlog-head">
-          <div><h3>Zadnja obvestila</h3><p class="sub">Kaj je stranka prejela — SMS ali e-pošta, s statusom pošiljanja.</p></div>
+          <div><h3>Zadnja obvestila</h3><p class="sub">Evidenca SMS in e-pošte; status pošiljanja ne potrjuje dostave.</p></div>
           <span class="chip">${(S.data.notifications || []).length}</span>
         </div>
         ${typeof notifyHistoryHtml === 'function' ? notifyHistoryHtml(S.data.notifications, 5) : ''}
@@ -14239,7 +14239,7 @@ async function openDigestSend() {
 
   var PO_STATUS = {
     osnutek: { label: 'Osnutek', cls: 'b-gray' },
-    poslano: { label: 'Poslano', cls: 'b-blue' },
+    poslano: { label: 'Označeno kot poslano', cls: 'b-blue' },
     delno_prejeto: { label: 'Delno prejeto', cls: 'b-amber' },
     prejeto: { label: 'Prejeto', cls: 'b-green' },
     zakljuceno: { label: 'Zaključeno', cls: 'b-gray' },
@@ -14633,9 +14633,11 @@ async function openDigestSend() {
       body: '<div class="po-head">' +
           '<div><span>Status</span>' + poBadge(po.status) + '</div>' +
           '<div><span>Pričakovano</span><b>' + (po.expected_date ? fmtDate(po.expected_date) : '—') + '</b></div>' +
-          '<div><span>Poslano</span><b>' + (po.ordered_at ? String(po.ordered_at).slice(0, 16) : '—') + '</b></div>' +
+          '<div><span>Označeno kot poslano</span><b>' + (po.ordered_at ? String(po.ordered_at).slice(0, 16) : '—') + '</b></div>' +
           '<div><span>Prevzem</span><b>' + (po.received_at ? String(po.received_at).slice(0, 16) : '—') + '</b></div>' +
         '</div>' +
+        '<div class="notice"><div><b>Naročilnica se ne pošlje samodejno.</b> Natisnite ali shranite PDF in ga dobavitelju pošljite ločeno. Status je le evidenca, ne dokaz prejema.</div></div>' +
+        (canIssue ? '<div id="po-issue-confirm" class="notice hidden" role="status"><div><b>Ste naročilnico že poslali dobavitelju?</b><p>Aplikacija bo spremenila samo status. Dokumenta ne bo poslala.</p><button type="button" class="btn btn-primary btn-sm" id="po-issue-confirm-btn">Da, označi kot poslano</button> <button type="button" class="btn btn-ghost btn-sm" id="po-issue-back">Nazaj</button></div></div>' : '') +
         (po.note ? '<p class="po-note">' + esc(po.note) + '</p>' : '') +
         '<div class="table-wrap"><table class="tbl po-mini"><thead><tr><th>Postavka</th><th class="num">Naročeno</th>' +
           '<th class="num">Prejeto</th><th class="num">Odprto</th><th class="num">Cena</th><th class="num">Skupaj</th></tr></thead>' +
@@ -14655,12 +14657,19 @@ async function openDigestSend() {
 
     m.querySelector('#po-print').addEventListener('click', function () { printOrder(po); });
     var issue = m.querySelector('#po-issue');
-    if (issue) issue.addEventListener('click', async function () {
-      try {
-        await api('/purchase_orders/' + po.id + '/issue', { method: 'POST' });
-        closeModal(); toast('Naročilnica je označena kot poslana. Dokument pošljite dobavitelju ločeno.'); renderOrders();
-      } catch (e) { toast(e.message, 'err'); }
-    });
+    if (issue) {
+      var confirmBox = m.querySelector('#po-issue-confirm');
+      var confirmBtn = m.querySelector('#po-issue-confirm-btn');
+      issue.addEventListener('click', function () { confirmBox.classList.remove('hidden'); confirmBtn.focus(); });
+      m.querySelector('#po-issue-back').addEventListener('click', function () { confirmBox.classList.add('hidden'); issue.focus(); });
+      confirmBtn.addEventListener('click', async function () {
+        confirmBtn.disabled = true;
+        try {
+          await api('/purchase_orders/' + po.id + '/issue', { method: 'POST' });
+          closeModal(); toast('Naročilnica je označena kot poslana; dostava ni preverjena.'); renderOrders();
+        } catch (e) { toast(e.message, 'err'); confirmBtn.disabled = false; }
+      });
+    }
     var rec = m.querySelector('#po-receive');
     if (rec) rec.addEventListener('click', function () { openReceive(po); });
     var cl = m.querySelector('#po-close');
@@ -19342,7 +19351,7 @@ function openClaimForProject(projectId, glNumber) {
 }
 
 /* ─── Roksal · Obvestila (v3.11) ────────────────────────────────────────────
-   Kaj je stranka prejela: ponudba, opomnik, garancijska prijava … Vsako
+   Evidenca sporočil: ponudba, opomnik, garancijska prijava … Vsako
    sporočilo ima prejemnika, zadevo, celo besedilo in status pošiljanja
    (poslano / zabeleženo / napaka). Iz seznama ga lahko znova pošlješ ali
    kopiraš besedilo, ko ga pošlješ z drugega programa (SMS, Viber).
@@ -19391,12 +19400,12 @@ async function renderObvestila() {
 
   const kpi = () => {
     const rows = all();
-    const sent = rows.filter((r) => r.status === 'poslano').length;
+    const sent = rows.filter((r) => ['poslano', 'sent'].includes(r.status)).length;
     const demo = rows.filter((r) => r.status === 'demo').length;
     const err = rows.filter((r) => r.status === 'napaka').length;
     return `<div class="cl-kpis">
-      <div class="mz-kpi"><span>Poslano</span><b>${sent}</b><i>prejeli so jih stranke</i></div>
-      <div class="mz-kpi"><span>Zabeleženo</span><b>${demo}</b><i>poštnik ni nastavljen</i></div>
+      <div class="mz-kpi"><span>Poslano</span><b>${sent}</b><i>oddano ponudniku ali zabeleženo interno; dostava ni potrjena</i></div>
+      <div class="mz-kpi"><span>Zabeleženo</span><b>${demo}</b><i>zabeleženo brez potrjenega pošiljanja</i></div>
       <div class="mz-kpi"><span>Napake</span><b>${err}</b><i>poskusite znova</i></div>
       <div class="mz-kpi"><span>Skupaj</span><b>${rows.length}</b><i>sporočil v evidenci</i></div>
     </div>`;
@@ -19405,7 +19414,7 @@ async function renderObvestila() {
   const draw = async () => {
     if (!S.data.notifications) { try { await loadResource('notifications'); } catch (e) { /* brez */ } }
     const rows0 = all();
-    let rows = rows0.filter((r) => !ui.filter || (r.status || 'demo') === ui.filter);
+    let rows = rows0.filter((r) => !ui.filter || (ui.filter === 'poslano' && r.status === 'sent') || (r.status || 'demo') === ui.filter);
     if (ui.tpl) rows = rows.filter((r) => String(r.template || '') === ui.tpl);
     const q = (ui.q || '').toLowerCase().trim();
     if (q) {
@@ -19417,7 +19426,7 @@ async function renderObvestila() {
     view.innerHTML = `
       <div class="page-head">
         <div><h2>Obvestila</h2>
-          <p>Kaj je stranka prejela — ponudbe, opomniki, garancijske prijave. Iz seznama lahko sporočilo znova pošlješ.</p></div>
+          <p>Evidenca sporočil: status »poslano« ne potrjuje dostave ali branja. »Zabeleženo« ne pomeni, da je bilo sporočilo poslano.</p></div>
         <div class="page-actions">
           <button class="btn btn-ghost" id="nt-refresh">${icon('clock', 15)} Osveži</button>
         </div>
@@ -19451,7 +19460,7 @@ async function renderObvestila() {
                 ${r.error ? `<div class="sub" style="color:#b91c1c">${esc(String(r.error).slice(0, 40))}</div>` : ''}</td>
               <td class="actions"><div class="row-actions">
                 <button class="btn btn-ghost btn-sm" data-nt-open="${r.id}" title="Odpri">${icon('file', 14)}</button>
-                ${can('notifications', 'write') && r.channel !== 'sms' ? `<button class="btn btn-ghost btn-sm" data-nt-resend="${r.id}" title="Pošlji znova">${icon('mail', 14)}</button>` : ''}
+                ${can('notifications', 'write') && !['sms', 'interno'].includes(r.channel) ? `<button class="btn btn-ghost btn-sm" data-nt-resend="${r.id}" title="Pošlji znova">${icon('mail', 14)}</button>` : ''}
               </div></td>
             </tr>`;
           }).join('')}</tbody></table>`
@@ -19499,7 +19508,7 @@ function openNotifyDetail(id, done) {
       ${r.client_name || r.project_title ? `<div class="claim-block"><h4>Povezava v aplikaciji</h4>
         <p>${esc(r.client_name || '')}${r.client_name && r.project_title ? ' · ' : ''}${esc(r.project_title || '')}</p></div>` : ''}`,
     footer: `<button class="btn btn-ghost" id="ntd-copy">${icon('file', 15)} Kopiraj besedilo</button>
-             ${can('notifications', 'write') && r.channel !== 'sms' ? `<button class="btn btn-ghost" id="ntd-resend">${icon('mail', 15)} Pošlji znova</button>` : ''}
+             ${can('notifications', 'write') && !['sms', 'interno'].includes(r.channel) ? `<button class="btn btn-ghost" id="ntd-resend">${icon('mail', 15)} Pošlji znova</button>` : ''}
              <button class="btn btn-primary" data-close>Zapri</button>`,
   });
   m.querySelector('#ntd-copy')?.addEventListener('click', async () => {
@@ -19518,8 +19527,10 @@ async function resendNotify(id, done) {
   try {
     const res = await api(`/notifications/${id}/resend`, { method: 'POST', body: {} });
     S.data.notifications = null;
-    toast(res.delivered === 'poslano' ? `Sporočilo znova poslano na ${r.recipient}.`
-      : `Sporočilo pripravljeno (${res.delivered}) — poštnik ni nastavljen.`);
+    if (res.delivered === 'poslano') toast(`Sporočilo oddano ponudniku za ${r.recipient}. Dostava ni potrjena.`);
+    else if (res.delivered === 'demo') toast('Sporočilo je le zabeleženo, ni bilo poslano. Pošljite ga ločeno.');
+    else if (res.delivered === 'napaka') toast(`Pošiljanje ni uspelo${res.error ? ': ' + res.error : '.'} Preverite podatke pred ponovnim poskusom.`, 'err');
+    else toast('Izid pošiljanja ni znan. Preverite evidenco pred ponovnim poskusom.', 'err');
     if (typeof done === 'function') await done();
     else if (currentRoute() === 'obvestila') await renderObvestila();
   } catch (e) {

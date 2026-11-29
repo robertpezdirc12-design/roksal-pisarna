@@ -61,6 +61,8 @@ na strežniku (403), UI pa gumbe le skrije — glej v2.8 spodaj.
 
 **Delo brez signala** — sporočilo s terena in evidenca se lahko shranita v brskalnik in ob vrnitvi povezave pošljeta iz računa avtorja. Vrsta je vidna na »Moj dan«; zavrnjeni vnosi ostanejo za pregled. Lokalna hramba ni varnostna kopija, pri izgubljenem odgovoru pa se vnos lahko podvoji.
 
+**Naročilnice in obvestila** — naročilnico je treba poslati dobavitelju ločeno; gumb le po potrditvi spremeni status. Status obvestila ni dokaz dostave ali branja, »zabeleženo« ni poslano; neuspešen ponovni poskus pokaže napako.
+
 **Delavnica** — izdani načrti in načrti v izdelavi so ločeni od osnutkov in ostalih. Na risbi in razrezni listi je opozorilo, naj monter in pisarna preverita mere in zadnjo izdano revizijo. Status izdaje in kontrolna mera ne pomenita ločene odobritve; aplikacija izdelave ne blokira.
 
 **Moj dan** — naslednji prihajajoči termin je pred terenskimi orodji, tudi če je več kot teden dni oddaljen. Ob neuspešni osvežitvi urnika ali sporočil opozori na morebitne zastarele podatke in ponudi ponovni poskus. Monterjev domači zaslon: kaj ga danes čaka, navigacija in klic z eno potezo, štoparica,

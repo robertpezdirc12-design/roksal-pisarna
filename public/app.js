@@ -12,12 +12,12 @@ const store = {
 };
 
 // ── stanje ───────────────────────────────────────────────────────────────────
-const APP_VERSION = 'v3.10.1';
+const APP_VERSION = 'v3.11.0';
 
 const S = {
   token: store.get('roksal_token') || null,
   user: null,
-  data: { clients: null, projects: null, quotes: null, materials: null, schedule: null, invoices: null, measurements: null, drawings: null, material_returns: null, warranty_claims: null, purchase_orders: null },
+  data: { clients: null, projects: null, quotes: null, materials: null, schedule: null, invoices: null, measurements: null, drawings: null, material_returns: null, warranty_claims: null, purchase_orders: null, notifications: null },
   dashboard: null,
   ui: {},
   shellReady: false,
@@ -708,6 +708,7 @@ const NAV = [
   { key: 'materials', label: 'Skladišče', icon: 'box' },
   { key: 'orders', label: 'Naročilnice', icon: 'cart' },
   { key: 'invoices', label: 'Računi', icon: 'receipt' },
+  { key: 'obvestila', label: 'Obvestila', icon: 'bell' },
 ];
 const NAV_ROLE = {
   monter: ['dan', 'capture', 'sketch', 'forms', 'montaza', 'garancija', 'garancije', 'schedule', 'planer', 'materials', 'dashboard'],
@@ -1289,6 +1290,7 @@ const ROUTE_VIEWS = {
   materials: () => renderListPage(MATERIAL_CFG),
   orders: () => (typeof renderOrders === 'function' ? renderOrders() : missingModule('orders.js')),
   invoices: async () => { await renderListPage(INVOICE_CFG); if (typeof addAccountingButton === 'function') addAccountingButton(); },
+  obvestila: () => (typeof renderObvestila === 'function' ? renderObvestila() : missingModule('obvestila.js')),
 };
 const CRUMBS = {
   dan: 'Moj dan — kaj me čaka na terenu',
@@ -1299,6 +1301,7 @@ const CRUMBS = {
   montaza: 'Montaža — pogoji, razmiki in izračun za objekt',
   garancija: 'Garancijski list in navodila za vzdrževanje — za stranko',
   garancije: 'Garancijske prijave strank — GL- številka, fotografije, rešitev',
+  obvestila: 'Obvestila — kaj je stranka prejela in kaj je treba poslati znova',
 };
 
 function currentRoute() {
@@ -1723,6 +1726,12 @@ const QUOTE_CFG = {
   filterKey: 'status', statusMap: STATUS.quote,
   searchFields: ['number', 'client_name', 'project_title'],
   empty: { icon: 'file', title: 'Še ni ponudb', text: 'Ustvarite prvo ponudbo z vrsticami in samodejnim izračunom.', btn: 'Nova ponudba' },
+  afterDraw: (body) => {
+    body.querySelectorAll('[data-q-remind]').forEach((b) => b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      quoteSendReminder(Number(b.dataset.qRemind));
+    }));
+  },
   fields: [
     { name: 'number', label: 'Številka ponudbe', type: 'text', required: true, placeholder: 'PON-2026-017', default: () => nextNumber('quotes', 'PON') },
     { name: 'status', label: 'Status', type: 'select', options: () => optList(STATUS.quote), default: 'osnutek' },
@@ -1740,6 +1749,16 @@ const QUOTE_CFG = {
       const multi = sibs.length > 1;
       return `<div class="strong nowrap" style="display:flex;align-items:center;gap:6px">${esc(r.group_no || r.number)}${multi || (r.rev && r.rev !== 'A') ? revChip(r.rev) : ''}</div>
         <div class="sub">${esc(projectTitle(r.project_id))}${multi ? ` · ${sibs.length} različice · ${esc(r.variant || 'osnovna')}` : (r.variant ? ` · ${esc(r.variant)}` : '')}</div>`;
+    } },
+    // v3.11: ponudba brez odgovora — koliko dni in ali je čas za opomnik
+    { label: 'Odgovor', render: (r) => {
+      if (r.status !== 'poslano') return '<span class="muted">—</span>';
+      const days = quoteOpenDays(r);
+      const late = quoteNeedsReminder(r);
+      const rem = Number(r.reminder_count || 0);
+      return `<div class="strong ${late ? 'cl-remind' : ''}" style="white-space:nowrap">${days} ${days === 1 ? 'dan' : days === 2 ? 'dneva' : 'dni'}</div>
+        <div class="sub">${rem ? `${rem}× opomnik · ${esc(fmtDate(r.reminded_at))}` : (late ? 'brez opomnika' : 'čaka odgovor')}</div>
+        ${late && can('quotes', 'update') ? `<button class="btn btn-ghost btn-sm" data-q-remind="${r.id}" style="margin-top:4px">${icon('mail', 13)} Pošlji opomnik</button>` : ''}`;
     } },
     { label: 'Kupec', render: (r) => clientName(r.client_id) !== '—' ? `<div style="display:flex;align-items:center;gap:8px">${avatar(clientName(r.client_id))}<span>${esc(clientName(r.client_id))}</span></div>` : '<span class="muted">—</span>' },
     { label: 'Status', render: (r) => badge(STATUS.quote, r.status) },
@@ -2144,6 +2163,7 @@ async function renderListPage(cfg) {
       </tr>`).join('')}</tbody></table>`;
 
     bindRowActions(body, cfg.endpoint);
+    if (typeof cfg.afterDraw === 'function') cfg.afterDraw(body);
   };
 
   document.getElementById(addBtnId)?.addEventListener('click', () => openForm(cfg));
@@ -2902,3 +2922,104 @@ window.addEventListener('unhandledrejection', (e) => {
   }
   renderLogin();
 })();
+
+/* ─── v3.11: ponudbe brez odgovora — opomnik stranki ─────────────────────── */
+const QUOTE_REMIND_DAYS = 7;
+function quoteOpenDays(q) {
+  const base = String((q && (q.sent_at || q.created_at)) || '').slice(0, 10);
+  const t = Date.parse(base + 'T00:00:00Z');
+  if (!Number.isFinite(t)) return 0;
+  const today = Date.parse(new Date().toISOString().slice(0, 10) + 'T00:00:00Z');
+  return Math.max(0, Math.round((today - t) / 86400000));
+}
+function quoteNeedsReminder(q) {
+  if (!q || q.status !== 'poslano') return false;
+  if (quoteOpenDays(q) < QUOTE_REMIND_DAYS) return false;
+  const rem = String(q.reminded_at || '').slice(0, 10);
+  if (!rem) return true;
+  return Math.round((Date.now() - Date.parse(rem + 'T00:00:00Z')) / 86400000) >= QUOTE_REMIND_DAYS;
+}
+
+async function quoteSendReminder(id) {
+  const q = (S.data.quotes || []).find((x) => Number(x.id) === Number(id));
+  if (!q) return;
+  const client = (S.data.clients || []).find((x) => Number(x.id) === Number(q.client_id)) || {};
+  const days = quoteOpenDays(q);
+  const total = (q.items || []).reduce((s, i) => s + (Number(i.qty) || 0) * (Number(i.price) || 0), 0);
+  const lines = [
+    'Pozdravljeni,',
+    '',
+    `ponudba ${q.number || ''}${total ? ` (${total.toFixed(2).replace('.', ',')} €)` : ''} je še vedno veljavna in čaka na vaš odgovor.`,
+    days ? `Poslali smo jo pred ${days} dnevi.` : '',
+    q.valid_until ? `Cena velja do ${fmtDate(q.valid_until)}.` : '',
+    'Če vam kaj ni jasno ali želite drugačno izvedbo, odgovorite na to sporočilo ali nas pokličite.',
+    '',
+    'Ponudba in potrditev (povezava se ustvari ob pošiljanju):',
+    'TU-BO-POVEZAVA',
+    '',
+    'Lep dan,',
+    'Roksal d.o.o.',
+  ].filter((l) => l !== '').join('\n');
+
+  const m = openModal({
+    title: `Opomnik stranki — ${q.number || ''}`,
+    subtitle: `Ponudba poslana ${Number(q.reminder_count || 0) ? `· ${q.reminder_count}. opomnik` : `${days} dni brez odgovora`}`,
+    size: 'lg',
+    body: `<div class="form-grid">
+        <div class="field"><label for="qr-to">Prejemnik</label>
+          <input class="input" id="qr-to" value="${esc(client.email || '')}" placeholder="ime@primer.si" /></div>
+        <div class="field"><label for="qr-subj">Zadeva</label>
+          <input class="input" id="qr-subj" value="${esc(`Opomnik: ponudba ${q.number || ''} vas čaka`)}" /></div>
+        <div class="field span-full cl-full"><label for="qr-body">Sporočilo</label>
+          <textarea class="input" id="qr-body" rows="10">${esc(lines)}</textarea></div>
+      </div>
+      <div class="hint">Stranka v povezavi vidi ponudbo in jo lahko potrdi s podpisom ali vpisanim imenom.
+        Opomnik se zabeleži (kdo, kdaj) in vidi v seznamu ponudb.</div>`,
+    footer: `<button class="btn btn-ghost" data-close>Prekliči</button>
+             <button class="btn btn-primary" id="qr-send">${icon('mail', 15)} Pošlji opomnik</button>`,
+  });
+  m.querySelector('#qr-send').addEventListener('click', async () => {
+    const btn = m.querySelector('#qr-send');
+    btn.disabled = true;
+    try {
+      const res = await api(`/quotes/${q.id}/remind`, {
+        method: 'POST',
+        body: {
+          recipient: m.querySelector('#qr-to').value.trim(),
+          subject: m.querySelector('#qr-subj').value.trim(),
+          body: m.querySelector('#qr-body').value,
+        },
+      });
+      S.data.quotes = null;
+      closeModal();
+      toast(res.delivered === 'poslano' ? `Opomnik poslan na ${res.recipient}.`
+        : `Opomnik pripravljen (${res.delivered}) — povezava je v evidenci obvestil.`);
+      openModal({
+        title: 'Opomnik pripravljen',
+        subtitle: `${q.number || ''} · ${res.recipient}${res.reminder_count ? ` · ${res.reminder_count}. opomnik` : ''}`,
+        body: `<div class="field"><label for="qr-link">Javna povezava do ponudbe</label>
+            <input class="input" id="qr-link" value="${esc(res.url)}" readonly /></div>
+          ${res.sms ? `<div class="field" style="margin-top:10px"><label for="qr-sms">Kratko besedilo za SMS / Viber</label>
+            <textarea class="input" id="qr-sms" rows="3" readonly>${esc(res.sms)}</textarea></div>` : ''}
+          <p class="hint" style="margin-top:2px">${res.delivered === 'poslano'
+            ? 'Sporočilo je bilo poslano po e-pošti.'
+            : `Poštni strežnik ni nastavljen (${esc(res.channel || 'demo')}) — povezavo lahko pošljete sami.`}</p>`,
+        footer: `<button class="btn btn-ghost" id="qr-copy-sms">${icon('bell', 15)} Kopiraj za SMS</button>
+                 <button class="btn btn-ghost" id="qr-copy">${icon('file', 15)} Kopiraj povezavo</button>
+                 <button class="btn btn-primary" data-close>Zapri</button>`,
+      });
+      document.getElementById('qr-copy')?.addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(res.url); toast('Povezava je kopirana.'); }
+        catch (e) { document.getElementById('qr-link')?.select(); toast('Označi in kopiraj ročno.', 'err'); }
+      });
+      document.getElementById('qr-copy-sms')?.addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(res.sms || res.url); toast('Besedilo za SMS je kopirano.'); }
+        catch (e) { document.getElementById('qr-sms')?.select(); toast('Označi in kopiraj ročno.', 'err'); }
+      });
+      if (currentRoute() === 'quotes') await renderListPage(QUOTE_CFG);
+    } catch (e) {
+      toast(e.message, 'err');
+      btn.disabled = false;
+    }
+  });
+}

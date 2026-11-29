@@ -5,6 +5,31 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.11.0 — 29. 11. 2026
+
+**Tema:** nobeno sporočilo ne izgine. Nova stran **Obvestila** pokaže, kaj je stranka prejela in
+kaj je treba poslati znova; **ponudbe brez odgovora** dobijo opomnik z istim tokom kot prijave.
+
+### Nove zmogljivosti
+
+* **Obvestila** (`#/obvestila`) — vsa poslana sporočila (ponudbe, opomniki, garancijske prijave,
+  termini) s prejemnikom, zadevo, celotnim besedilom in statusom *poslano / zabeleženo / napaka*.
+  Iskanje, filtri po statusu in vrsti, števci. Iz podrobnosti: **Kopiraj besedilo** in
+  **Pošlji znova** — sporočilo gre ponovno skozi isti kanal, zabeleži se kdo in kdaj.
+  Seznam obvestil zdaj vrne tudi ime stranke in naročila.
+* **Ponudbe brez odgovora** — v seznamu ponudb stolpec **Odgovor** (*12 dni · brez opomnika*) in
+  gumb **Pošlji opomnik**: pripravljeno besedilo z vrednostjo in veljavnostjo, javna povezava do
+  ponudbe, kratko besedilo za SMS; zabeleži se `reminded_at` / `reminder_count`.
+  Za sprejeto ali zavrnjeno ponudbo strežnik vrne **409**.
+* **Nadzorna plošča** — kartica *S terena* dobi vrstico **Ponudbe brez odgovora** (7+ dni,
+  najstarejša v dnevih); različice iste ponudbe (A/B/C) štejejo enkrat.
+* `QUOTE_REMIND_DAYS` (privzeto 7) določa mejo »brez odgovora«.
+
+### Podatki
+
+* `quotes` dobi `reminded_at` in `reminder_count`; `quotes` tudi `sent_at` / `sent_to` v osnovni
+  shemi (doslej le migracija).
+
 ## v3.10.1 — 29. 11. 2026
 
 **Popravek postavitve.** Številka prijave (`GP-2026-001`) in GL- številka lista se v seznamu

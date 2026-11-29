@@ -1362,3 +1362,9 @@ body.touch-big .day-outbox { font-size: 15px; padding: 14px 16px; }
 .claim-block.cl-warn { border-left: 3px solid #b45309; background: #fff8ed; padding: 10px 12px; border-radius: 8px; }
 .claim-block.cl-warn h4 { color: #92400e; }
 .cl-num { white-space: nowrap; }
+
+/* v3.11: obvestila */
+.nt-hist-row { }
+.nt-subj { font-weight: 600; font-size: 13px; }
+.nt-body { white-space: pre-wrap; font-family: inherit; font-size: 13px; line-height: 1.55; margin: 0; color: var(--ink, #1f2937); }
+.nt-tpls { display: flex; gap: 6px; flex-wrap: wrap; flex-basis: 100%; margin-top: 8px; }

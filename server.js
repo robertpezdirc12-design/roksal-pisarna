@@ -183,7 +183,7 @@ app.get('/api/dashboard', auth, async (req, res) => {
     prihodkiMesec, zapadliRacuni, zapadliZnesek, nizkaZaloga, skupajStrank,
     skupnaVrednost, novaSporocila, odprtaSporocila, pipeline, upcoming, lowStock,
     recentProjects, activity, fieldMessages,
-    vracilaCakajo, prijaveOdprte, prijaveNove, odprtePrijave,
+    vracilaCakajo, prijaveOdprte, prijaveNove, odprtePrijave, poslanePonudbe,
   ] = await Promise.all([
     one("SELECT COUNT(*) c FROM projects WHERE status IN ('povprasevanje','ponudba','narocilo','dobava')"),
     one("SELECT COUNT(*) c FROM projects WHERE status='povprasevanje'"),
@@ -215,6 +215,7 @@ app.get('/api/dashboard', auth, async (req, res) => {
     one("SELECT COUNT(*) c FROM warranty_claims WHERE status IN ('nova','v_obdelavi')"),
     one("SELECT COUNT(*) c FROM warranty_claims WHERE status='nova'"),
     all("SELECT id, number, date, status, reminded_at FROM warranty_claims WHERE status IN ('nova','v_obdelavi')"),
+    all("SELECT id, number, group_no, status, created_at, sent_at, reminded_at FROM quotes WHERE status='poslano'"),
   ]);
 
   const stats = {
@@ -236,6 +237,23 @@ app.get('/api/dashboard', auth, async (req, res) => {
     prijaveNove: prijaveNove.c,
     prijaveOpomnik: odprtePrijave.filter((r) => claimNeedsReminder(r)).length,
     prijaveNajstarejsa: odprtePrijave.reduce((m, r) => Math.max(m, openClaimDays(r)), 0),
+    ...(() => {
+      // različice iste ponudbe (A/B/C) štejejo enkrat — stranka odgovarja na skupino
+      const groups = new Map();
+      for (const r of poslanePonudbe) {
+        const key = r.group_no || r.number;
+        const cur = groups.get(key);
+        if (!cur) { groups.set(key, { ...r }); continue; }
+        if (Number(r.id) > Number(cur.id)) cur.id = r.id;
+        if (String(r.reminded_at || '') > String(cur.reminded_at || '')) cur.reminded_at = r.reminded_at;
+        if (!cur.sent_at) cur.sent_at = r.sent_at;
+      }
+      const list = [...groups.values()];
+      return {
+        ponudbeBrezOdgovora: list.filter((r) => quoteNeedsReminder(r)).length,
+        ponudbeNajstarejsa: list.reduce((m, r) => Math.max(m, daysSince(r.sent_at || r.created_at)), 0),
+      };
+    })(),
   };
 
   res.json({ stats, pipeline, upcoming, lowStock, recentProjects, activity, fieldMessages });
@@ -375,6 +393,9 @@ const RESOURCES = {
     fields: ['schedule_id', 'project_id', 'client_id', 'channel', 'template', 'recipient', 'subject', 'body', 'status', 'error', 'sent_at', 'sent_by'],
     required: ['channel', 'recipient', 'body'],
     label: 'obvestilo',
+    join: `SELECT n.*, p.title AS project_title, c.name AS client_name
+      FROM notifications n LEFT JOIN projects p ON p.id=n.project_id
+      LEFT JOIN clients c ON c.id=n.client_id`,
   },
   suppliers: {
     table: 'suppliers',
@@ -893,6 +914,78 @@ app.post('/api/warranty_claims/:id/notify', auth, guard('warranty_claims', 'upda
   });
 });
 
+// ── v3.11: opomnik ponudbi brez odgovora ────────────────────────────────────
+const QUOTE_REMIND_DAYS = Number(process.env.QUOTE_REMIND_DAYS || 7);
+const daysSince = (stamp) => {
+  const t = Date.parse(String(stamp || '').slice(0, 10) + 'T00:00:00Z');
+  if (!Number.isFinite(t)) return 0;
+  const today = Date.parse(new Date().toISOString().slice(0, 10) + 'T00:00:00Z');
+  return Math.max(0, Math.round((today - t) / 86400000));
+};
+const quoteNeedsReminder = (q, days = QUOTE_REMIND_DAYS) => {
+  if (!q || q.status !== 'poslano') return false;
+  const base = q.sent_at || q.created_at || '';
+  if (daysSince(base) < days) return false;
+  const rem = String(q.reminded_at || '').slice(0, 10);
+  if (!rem) return true;
+  return daysSince(rem) >= days;
+};
+
+app.post('/api/quotes/:id/remind', auth, guard('quotes', 'update'), async (req, res) => {
+  const q = await dbq.get('SELECT * FROM quotes WHERE id=?', req.params.id);
+  if (!q) return res.status(404).json({ error: 'Ponudba ni najdena.' });
+  if (q.status === 'sprejeto') return res.status(409).json({ error: 'Ponudba je že sprejeta — opomnika ni več smiselno pošiljati.' });
+  if (q.status === 'zavrnjeno') return res.status(409).json({ error: 'Ponudba je zavrnjena — opomnika ni več smiselno pošiljati.' });
+  const client = q.client_id ? await dbq.get('SELECT * FROM clients WHERE id=?', q.client_id) : null;
+  const b = req.body || {};
+  const recipient = String(b.recipient || (client && client.email) || '').trim();
+  if (!recipient) return res.status(400).json({ error: 'Stranka nima e-pošte — vnesite naslov.' });
+
+  let token = q.accept_token || '';
+  if (!token) {
+    token = crypto.randomBytes(12).toString('hex');
+    await dbq.run('UPDATE quotes SET accept_token=? WHERE id=?', token, q.id);
+  }
+  const proto = (req.headers['x-forwarded-proto'] || req.protocol || 'http').split(',')[0];
+  const host = req.headers['x-forwarded-host'] || req.headers.host || 'localhost:3000';
+  const url = `${proto}://${host}/potrditev.html?t=${token}`;
+  const openDays = daysSince(q.sent_at || q.created_at);
+  const total = quoteTotal(JSON.parse(q.items || '[]'));
+  const subject = String(b.subject || `Opomnik: ponudba ${q.number} vas čaka`).slice(0, 160);
+  const text = String(b.body || [
+    'Pozdravljeni,',
+    '',
+    `ponudba ${q.number}${total ? ` (${total.toFixed(2).replace('.', ',')} €)` : ''} je še vedno veljavna in čaka na vaš odgovor.`,
+    openDays ? `Poslali smo jo pred ${openDays} dnevi.` : '',
+    q.valid_until ? `Cena velja do ${q.valid_until}.` : '',
+    'Če vam kaj ni jasno ali želite drugačno izvedbo, odgovorite na to sporočilo ali nas pokličite.',
+    '',
+    'Ponudba in potrditev:',
+    url,
+    '',
+    'Lep dan,',
+    'Roksal d.o.o.',
+  ].filter((l) => l !== '').join('\n')).slice(0, 2000);
+  const sms = `Roksal: ponudba ${q.number} čaka na odgovor. ${url}`.slice(0, 300);
+
+  const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
+  const info = await dbq.run(`INSERT INTO notifications (schedule_id, project_id, client_id, channel, template, recipient,
+      subject, body, status, error, sent_at, sent_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+    null, q.project_id || null, q.client_id || null, 'email', 'ponudba_opomnik', recipient, subject, text, 'demo', '', now, req.user?.name || '');
+  const rec = await dbq.get('SELECT * FROM notifications WHERE id=?', info.lastInsertRowid);
+  const result = await deliverNotification(rec);
+  await dbq.run('UPDATE notifications SET status=?, error=? WHERE id=?', result.status, result.error || '', rec.id);
+  await dbq.run('UPDATE quotes SET reminded_at=?, reminder_count=COALESCE(reminder_count,0)+1 WHERE id=?', now, q.id);
+  await logActivity(req.user, `pošlje opomnik za ponudbo ${q.number}${result.status === 'poslano' ? '' : ' — zabeleženo'}`);
+  const fresh = await dbq.get('SELECT reminded_at, reminder_count FROM quotes WHERE id=?', q.id);
+  res.status(201).json({
+    ok: true, kind: 'opomnik', token, url, path: `/potrditev.html?t=${token}`,
+    recipient, subject, body: text, sms, delivered: result.status, channel: mailChannel(),
+    error: result.error || '', reminded_at: fresh.reminded_at || '',
+    reminder_count: Number(fresh.reminder_count || 0), notification: await dbq.get('SELECT * FROM notifications WHERE id=?', rec.id),
+  });
+});
+
 // javno: podatki ponudbe (brez prijave)
 app.get('/api/public/quote/:token', async (req, res) => {
   const q = await quoteByToken(req.params.token);
@@ -1012,6 +1105,22 @@ async function deliverNotification(rec) {
   }
 }
 
+
+// ── v3.11: ponovno pošiljanje zabeleženega obvestila ────────────────────────
+app.post('/api/notifications/:id/resend', auth, guard('notifications', 'write'), async (req, res) => {
+  const rec = await dbq.get('SELECT * FROM notifications WHERE id=?', req.params.id);
+  if (!rec) return res.status(404).json({ error: 'Obvestilo ni najdeno.' });
+  if (rec.channel !== 'sms' && !String(rec.recipient || '').includes('@')) {
+    return res.status(400).json({ error: 'Prejemnik ni e-poštni naslov.' });
+  }
+  const result = await deliverNotification(rec);
+  const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
+  await dbq.run('UPDATE notifications SET status=?, error=?, sent_at=?, sent_by=? WHERE id=?',
+    result.status, result.error || '', now, req.user?.name || '', rec.id);
+  await logActivity(req.user, `znova pošlje obvestilo »${String(rec.subject || rec.template || '').slice(0, 60)}« na ${rec.recipient}${result.status === 'poslano' ? '' : ' — zabeleženo'}`);
+  res.json({ ok: true, delivered: result.status, channel: mailChannel(), error: result.error || '', sent_at: now,
+    notification: await dbq.get('SELECT * FROM notifications WHERE id=?', rec.id) });
+});
 
 // ── naročilnice dobaviteljem (v2.7) ─────────────────────────────────────────
 const PO_STATUS = ['osnutek', 'poslano', 'delno_prejeto', 'prejeto', 'zakljuceno', 'preklicano'];

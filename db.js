@@ -70,7 +70,11 @@ CREATE TABLE IF NOT EXISTS quotes (
   accepted_ip TEXT DEFAULT '',
   accepted_sig TEXT DEFAULT '',
   viewed_at TEXT DEFAULT '',
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  sent_at TEXT DEFAULT '',
+  sent_to TEXT DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  reminded_at TEXT DEFAULT '',
+  reminder_count INTEGER DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS materials (
@@ -974,6 +978,18 @@ function seedFieldMessages() {
 }
 
 // ── v3.9: demo garancijske prijave in vračilo z terena ──────────────────────
+// ── v3.11: demo ponudba brez odgovora (za opomnik) ─────────────────────────
+function seedQuoteAge() {
+  try {
+    const q = db.prepare("SELECT * FROM quotes WHERE status='poslano' AND (reminded_at IS NULL OR reminded_at='') ORDER BY id LIMIT 1").get();
+    if (!q) return;
+    // poslana 12 dni nazaj, brez opomnika — na seznamu in nadzorni plošči se vidi »opomnik«
+    db.prepare("UPDATE quotes SET sent_at=datetime('now','-12 days') WHERE number LIKE ? OR group_no = ? OR number = ?")
+      .run(q.number.split('-').slice(0, 3).join('-') + '%', q.group_no || q.number, q.number);
+    console.log('✓ Demo ponudba brez odgovora (' + q.number + ')');
+  } catch (e) { console.warn('demo ponudba brez odgovora:', e.message); }
+}
+
 function seedClaims() {
   try {
     if (db.prepare('SELECT COUNT(*) c FROM warranty_claims').get().c > 0) return;
@@ -1028,6 +1044,7 @@ seedTimeAndCosts();
 seedSupply();
 seedUsers();
 seedFieldMessages();
+seedQuoteAge();
 seedClaims();
 seedReturns();
 
@@ -1042,7 +1059,8 @@ try {
 // migracija v3.2: pošiljanje ponudbe + povezava zajema z risbo in ponudbo
 try {
   const qc = db.prepare('PRAGMA table_info(quotes)').all().map((c) => c.name);
-  [['sent_at', 'TEXT'], ['sent_to', 'TEXT']].forEach(([n, t]) => { if (!qc.includes(n)) db.exec(`ALTER TABLE quotes ADD COLUMN ${n} ${t}`); });
+  [['sent_at', 'TEXT'], ['sent_to', 'TEXT'],
+   ['reminded_at', "TEXT DEFAULT ''"], ['reminder_count', 'INTEGER DEFAULT 0']].forEach(([n, t]) => { if (!qc.includes(n)) db.exec(`ALTER TABLE quotes ADD COLUMN ${n} ${t}`); });
   const mc = db.prepare('PRAGMA table_info(measurements)').all().map((c) => c.name);
   [['drawing_id', 'INTEGER'], ['quote_id', 'INTEGER']].forEach(([n, t]) => { if (!mc.includes(n)) db.exec(`ALTER TABLE measurements ADD COLUMN ${n} ${t}`); });
 } catch (e) { console.warn('migracija quotes + measurements:', e.message); }

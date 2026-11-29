@@ -85,6 +85,9 @@ pisarna to vidi na nadzorni plošči in v enem kliku pošlje **opomnik**; pošta
 mere, skica v mreži 5 mm, kontrolni seznam in podpis; izpolnjen list se vnese v zajem ali skico (glej v3.2).
 
 **Ponudbe** — pošiljanje stranki po e-pošti s povezavo za potrditev, tisk/PDF ponudbe A4 (glej v3.2).
+Ponudba, ki ostane brez odgovora 7 dni, dobi v seznamu stolpec **Odgovor** in gumb **Pošlji opomnik**
+(povezava do ponudbe + besedilo za SMS); vsa sporočila so na strani **Obvestila**, kjer jih lahko
+znova pošlješ (glej v3.11).
 
 **Planer** — tedenski pregled montaž po ekipah s povleci-in-spusti (glej v2.4).
 

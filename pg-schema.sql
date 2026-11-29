@@ -228,7 +228,9 @@ CREATE TABLE IF NOT EXISTS quotes (
   parent_id integer,
   drawing_id integer,
   sent_at text,
-  sent_to text
+  sent_to text,
+  reminded_at text DEFAULT '',
+  reminder_count integer DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS schedule (

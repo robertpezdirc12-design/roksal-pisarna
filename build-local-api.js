@@ -73,6 +73,11 @@ const js = `/* Vgrajeno demo zaledje — posnema REST API aplikacije Roksal.
   };
   const clientName = (id) => (DB.clients.find((c) => c.id === Number(id)) || {}).name || null;
   const token = () => Math.random().toString(16).slice(2, 10) + Math.random().toString(16).slice(2, 10);
+  const demoOpenDays = (stamp) => {
+    const t = Date.parse(String(stamp || '').slice(0, 10) + 'T00:00:00Z');
+    if (!Number.isFinite(t)) return 0;
+    return Math.max(0, Math.round((Date.parse(new Date().toISOString().slice(0, 10) + 'T00:00:00Z') - t) / 86400000));
+  };
   const projectTitle = (id) => (DB.projects.find((p) => p.id === Number(id)) || {}).title || null;
 
   function normalize(field, value) {
@@ -88,6 +93,10 @@ const js = `/* Vgrajeno demo zaledje — posnema REST API aplikacije Roksal.
     const out = { ...r };
     if (res === 'projects') out.client_name = clientName(r.client_id);
     if (res === 'quotes') { out.items = Array.isArray(r.items) ? r.items : []; out.total = quoteTotal(out.items); out.has_sig = !!r.accepted_sig; }
+    if (res === 'notifications') {
+      out.client_name = clientName(r.client_id);
+      out.project_title = projectTitle(r.project_id);
+    }
     if (res === 'schedule') {
       const p = DB.projects.find((x) => x.id === Number(r.project_id)) || {};
       const c = DB.clients.find((x) => x.id === Number(p.client_id)) || {};
@@ -122,6 +131,13 @@ const js = `/* Vgrajeno demo zaledje — posnema REST API aplikacije Roksal.
       skupnaVrednost: DB.projects.reduce((s, p) => s + Number(p.budget || 0), 0),
       novaSporocila: DB.field_messages.filter((m) => m.status === 'novo').length,
       odprtaSporocila: DB.field_messages.filter((m) => m.status !== 'reseno').length,
+      vracilaCakajo: DB.material_returns.filter((r) => r.status === 'za_knjizenje').length,
+      prijaveOdprte: DB.warranty_claims.filter((c) => ['nova', 'v_obdelavi'].indexOf(c.status) >= 0).length,
+      prijaveNove: DB.warranty_claims.filter((c) => c.status === 'nova').length,
+      prijaveOpomnik: DB.warranty_claims.filter((c) => ['nova', 'v_obdelavi'].indexOf(c.status) >= 0 && (demoOpenDays(c.date) >= 7) && (!c.reminded_at || demoOpenDays(c.reminded_at) >= 7)).length,
+      prijaveNajstarejsa: DB.warranty_claims.filter((c) => ['nova', 'v_obdelavi'].indexOf(c.status) >= 0).reduce((m, c) => Math.max(m, demoOpenDays(c.date)), 0),
+      ponudbeBrezOdgovora: DB.quotes.filter((q) => q.status === 'poslano' && demoOpenDays(q.sent_at || q.created_at) >= 7 && (!q.reminded_at || demoOpenDays(q.reminded_at) >= 7)).length,
+      ponudbeNajstarejsa: DB.quotes.filter((q) => q.status === 'poslano').reduce((m, q) => Math.max(m, demoOpenDays(q.sent_at || q.created_at)), 0),
     };
     const order = ['povprasevanje', 'ponudba', 'narocilo', 'dobava', 'zakljuceno'];
     const pipeline = order.map((status) => ({ status, c: DB.projects.filter((p) => p.status === status).length })).filter((x) => x.c);
@@ -277,6 +293,39 @@ const js = `/* Vgrajeno demo zaledje — posnema REST API aplikacije Roksal.
         accepted: !!q.accepted_at, accepted_at: q.accepted_at || '', accepted_by: q.accepted_by || '',
         accepted_ip: q.accepted_ip || '', viewed_at: q.viewed_at || '', has_sig: !!q.accepted_sig,
       }];
+    }
+    // v3.11: opomnik ponudbi brez odgovora
+    if (parts[0] === 'quotes' && parts[1] && parts[2] === 'remind') {
+      if (!can('quotes', 'update')) return [403, { error: 'Za to vlogo ni dovoljenja.' }];
+      const q = DB.quotes.find((x) => x.id === Number(parts[1]));
+      if (!q) return [404, { error: 'Ponudba ni najdena.' }];
+      if (['sprejeto', 'zavrnjeno'].indexOf(q.status) >= 0) return [409, { error: 'Ponudba je zaključena — opomnika ni več smiselno pošiljati.' }];
+      const client = DB.clients.find((c) => c.id === Number(q.client_id)) || {};
+      const recipient = String(b.recipient || client.email || '').trim();
+      if (!recipient) return [400, { error: 'Stranka nima e-pošte — vnesite naslov.' }];
+      if (!q.accept_token) q.accept_token = token();
+      const path = '/potrditev.html?t=' + q.accept_token;
+      const now2 = now();
+      const subject = String(b.subject || ('Opomnik: ponudba ' + q.number + ' vas čaka'));
+      const body2 = String(b.body || '').split('[TU-BO-POVEZAVA]').join(path);
+      q.reminded_at = now2;
+      q.reminder_count = Number(q.reminder_count || 0) + 1;
+      DB.notifications.unshift({ id: nextId++, schedule_id: null, project_id: q.project_id || null, client_id: q.client_id || null,
+        channel: 'email', template: 'ponudba_opomnik', recipient, subject, body: body2, status: 'demo', error: '',
+        sent_at: now2, sent_by: USER.name, created_at: now2 });
+      log('pošlje opomnik za ponudbo ' + q.number + ' na ' + recipient);
+      return [201, { ok: true, kind: 'opomnik', token: q.accept_token, url: path, path, recipient, subject, body: body2,
+        sms: ('Roksal: ponudba ' + q.number + ' čaka na odgovor. ' + path).slice(0, 300),
+        delivered: 'demo', channel: 'demo', error: '', reminded_at: q.reminded_at, reminder_count: q.reminder_count }];
+    }
+    // v3.11: ponovno pošiljanje obvestila (v samostojni različici le zabeležimo)
+    if (parts[0] === 'notifications' && parts[1] && parts[2] === 'resend') {
+      if (!can('notifications', 'write')) return [403, { error: 'Za to vlogo ni dovoljenja.' }];
+      const rec = DB.notifications.find((n) => n.id === Number(parts[1]));
+      if (!rec) return [404, { error: 'Obvestilo ni najdeno.' }];
+      rec.status = 'demo'; rec.error = ''; rec.sent_at = now(); rec.sent_by = USER.name;
+      log('znova pošlje obvestilo »' + String(rec.subject || '').slice(0, 50) + '« na ' + rec.recipient);
+      return [200, { ok: true, delivered: 'demo', channel: 'demo', error: '', sent_at: rec.sent_at }];
     }
     // v3.9: obvestilo stranki iz garancijske prijave (samostojna različica — brez pošte)
     if (parts[0] === 'warranty_claims' && parts[1] && parts[2] === 'notify') {

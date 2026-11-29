@@ -50,6 +50,7 @@ function fieldPulseCard(st) {
     { key: 'vracila', n: Number(s.vracilaCakajo || 0), t: 'Vračila materiala', d: 'čaka na knjiženje v zalogo', href: '#/materials', icon: 'box' },
     { key: 'prijave', n: Number(s.prijaveOdprte || 0), t: 'Garancijske prijave', d: `${Number(s.prijaveNove || 0)} novih · odprte`, href: '#/garancije', icon: 'alert' },
     { key: 'opomniki', n: Number(s.prijaveOpomnik || 0), t: 'Prijave brez odgovora', d: `${Number(s.prijaveNajstarejsa || 0)} dni najstarejša · pošlji opomnik`, href: '#/garancije', icon: 'clock' },
+    { key: 'ponudbe', n: Number(s.ponudbeBrezOdgovora || 0), t: 'Ponudbe brez odgovora', d: `${Number(s.ponudbeNajstarejsa || 0)} dni najstarejša · opomnik`, href: '#/quotes', icon: 'mail' },
     { key: 'sporocila', n: Number(s.odprtaSporocila || 0), t: 'Sporočila s terena', d: 'monterji čakajo na odgovor', href: '#/dan', icon: 'bell' },
   ];
   const total = rows.reduce((a, r) => a + r.n, 0);

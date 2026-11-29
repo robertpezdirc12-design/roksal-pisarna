@@ -144,6 +144,33 @@ const login = async (email) => (await call('/auth/login', { method: 'POST', body
   const pub = await call('/public/quote/' + share.data.token);
   ok(pub.status === 200 && pub.data.number, 'javni podatki ponudbe (' + pub.data.number + ')');
 
+  // v3.11: opomnik ponudbi + obvestila (evidenca in ponovno pošiljanje)
+  const qd = await call('/quotes', { method: 'POST', token: rok,
+    body: { number: 'PON-PG-REM', project_id: 1, client_id: 1, status: 'poslano',
+      items: [{ desc: 'PG test — deska', qty: 1, unit: 'kos', price: 100 }] } });
+  ok(qd.status === 201 && qd.data.id > 0, 'ustvari testno ponudbo za opomnik');
+  const qr = await call('/quotes/' + qd.data.id + '/remind', { method: 'POST', token: rok, body: { recipient: 'stranka@example.com' } });
+  ok([200, 201].includes(qr.status) && Number(qr.data.reminder_count) === 1, 'opomnik ponudbi (' + (qr.data.delivered || '—') + ')');
+  ok(/\/potrditev\.html\?t=/.test(qr.data.path || '') && !!qr.data.sms, 'opomnik ponudbi vrne povezavo in SMS besedilo');
+  const nlist = await call('/notifications', { token: rok });
+  const opomniki = nlist.data.filter((n) => n.template === 'ponudba_opomnik');
+  ok(opomniki.length > 0 && !!opomniki[0].client_name, 'obvestila: opomnik ponudbe z imenom stranke (' + opomniki.length + ')');
+  const rs = await call('/notifications/' + opomniki[0].id + '/resend', { method: 'POST', token: rok, body: {} });
+  ok(rs.status === 200 && rs.data.delivered !== undefined, 'ponovno pošiljanje obvestila (' + (rs.data.delivered || '—') + ')');
+  const dq = await call('/dashboard', { token: rok });
+  ok(typeof dq.data.stats.ponudbeBrezOdgovora === 'number' && typeof dq.data.stats.ponudbeNajstarejsa === 'number',
+    'nadzorna plošča: ponudbe brez odgovora (' + dq.data.stats.ponudbeBrezOdgovora + ')');
+  await call('/notifications/' + opomniki[0].id, { method: 'DELETE', token: rok });
+  await call('/quotes/' + qd.data.id, { method: 'DELETE', token: rok });
+
+  // za sprejeto ponudbo opomnika ni (409)
+  const spread = await call('/quotes', { method: 'POST', token: rok,
+    body: { number: 'PON-PG-ACC', project_id: 1, client_id: 1, status: 'sprejeto',
+      items: [{ desc: 'PG test — deska', qty: 1, unit: 'kos', price: 100 }] } });
+  const qrAcc = await call('/quotes/' + spread.data.id + '/remind', { method: 'POST', token: rok, body: { recipient: 'stranka@example.com' } });
+  ok(qrAcc.status === 409, 'za sprejeto ponudbo opomnika ni (409)');
+  await call('/quotes/' + spread.data.id, { method: 'DELETE', token: rok });
+
   // pravice
   const forbidden = await call('/quotes', { method: 'POST', token: igor, body: { number: 'X', items: [] } });
   ok(forbidden.status === 403, 'monter ne more ustvariti ponudbe (403)');

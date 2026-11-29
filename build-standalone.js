@@ -28,6 +28,7 @@ const montazajs = read('montaza.js');
 const garancijajs = read('garancija.js');
 const vracilajs = read('vracila.js');
 const garancijejs = read('garancije.js');
+const obvestilajs = read('obvestila.js');
 const dayjs = read('day.js');
 const offlineq = read('offline-queue.js');
 
@@ -78,6 +79,9 @@ ${montazajs}
 ${garancijajs}
 ${vracilajs}
 ${garancijejs}
+${obvestilajs}
+  </script>
+  <script>
 ${offlineq}
 ${dayjs}
   </script>

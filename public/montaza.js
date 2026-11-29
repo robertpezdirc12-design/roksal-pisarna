@@ -502,6 +502,7 @@ async function renderMontaza() {
            po uradnih navodilih Roksala. Deluje tudi brez povezave.</p>
       </div>
       <div class="page-actions">
+        <a class="btn btn-ghost" href="#/garancija">${icon('file', 15)} Garancijski list</a>
         <button class="btn btn-ghost" id="mz-print-top">${icon('printer', 15)} Natisni A4</button>
       </div>
     </div>

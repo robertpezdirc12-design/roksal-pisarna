@@ -476,6 +476,7 @@ async function openFieldReport(scheduleId) {
     body,
     footer: `<button class="btn btn-ghost" data-close>Prekliči</button>
              <button class="btn btn-ghost" id="fr-pack">${icon('file', 15)} Terenski paket</button>
+             <button class="btn btn-ghost" id="fr-gar">${icon('file', 15)} Garancijski list</button>
              <button class="btn btn-ghost" id="fr-save">Shrani osnutek</button>
              <button class="btn btn-primary" id="fr-finish">${icon('check', 15)} Zaključi montažo</button>`,
   });
@@ -681,6 +682,14 @@ async function openFieldReport(scheduleId) {
     btn.disabled = false;
   });
 
+  // v3.7: stranka ob prevzemu prejme garancijski list + navodila za vzdrževanje
+  const garBtn = m.querySelector('#fr-gar');
+  if (garBtn) garBtn.addEventListener('click', () => {
+    const who = m.querySelector('#fr-signed-by')?.value || '';
+    if (typeof garOpenFor === 'function') garOpenFor(schedule.project_id, who);
+    else { closeModal(); location.hash = '#/garancija?project=' + encodeURIComponent(schedule.project_id || ''); }
+  });
+
   m.querySelector('#fr-pack').addEventListener('click', () => {
     const svg = buildFieldPackSvg(fieldContext(schedule.project_id, schedule.id));
     printSvg(svg, 'Terenski paket');
@@ -756,12 +765,21 @@ async function openFieldReport(scheduleId) {
             ${invoice ? ` Pripravljen račun <b>${esc(invoice.number)}</b> (${money(invoice.amount)}).` : ''}</div></div>
           <div class="pack-preview">${svg}</div>`,
         footer: `<button class="btn btn-ghost" data-close>Zapri</button>
+                 <button class="btn btn-ghost" id="fr-gar">${icon('file', 15)} Garancijski list</button>
                  <button class="btn btn-ghost" id="fr-dl">${icon('arrow', 15)} Prenesi SVG</button>
                  <button class="btn btn-primary" id="fr-print">${icon('file', 15)} Natisni / PDF</button>`,
       });
       const mm = document.getElementById('modal-root');
       mm.querySelector('#fr-print').addEventListener('click', () => printSvg(svg, 'Poročilo o montaži'));
       mm.querySelector('#fr-dl').addEventListener('click', () => downloadSvg(svg, `porocilo-${saved?.number || 'montaza'}`));
+      // v3.7: stranka ob prevzemu prejme garancijski list in navodila za vzdrževanje
+      const gb = mm.querySelector('#fr-gar');
+      if (gb) gb.addEventListener('click', () => {
+        // modal evidence je ob zaključku že zaprt — ime vzamemo iz shranjene evidence
+        const who = (m.querySelector('#fr-signed-by')?.value || '') || (saved && saved.signed_by) || '';
+        if (typeof garOpenFor === 'function') garOpenFor(schedule.project_id, who);
+        else { closeModal(); location.hash = '#/garancija?project=' + encodeURIComponent(schedule.project_id || ''); }
+      });
       toast('Montaža zaključena.');
       if (currentRoute() === 'schedule') renderListPage(ALL_CFG.schedule);
       if (currentRoute() === 'invoices') renderListPage(ALL_CFG.invoices);

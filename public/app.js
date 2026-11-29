@@ -12,7 +12,7 @@ const store = {
 };
 
 // ── stanje ───────────────────────────────────────────────────────────────────
-const APP_VERSION = 'v3.6';
+const APP_VERSION = 'v3.7';
 
 const S = {
   token: store.get('roksal_token') || null,
@@ -690,6 +690,7 @@ const NAV = [
   { key: 'sketch', label: 'Skica s terena', icon: 'pen' },
   { key: 'forms', label: 'Meritveni listi', icon: 'clipboard' },
   { key: 'montaza', label: 'Montaža', icon: 'wrench' },
+  { key: 'garancija', label: 'Garancijski list', icon: 'file' },
   { key: 'projects', label: 'Naročila', icon: 'folder' },
   { key: 'clients', label: 'Kupci', icon: 'users' },
   { key: 'quotes', label: 'Ponudbe', icon: 'file' },
@@ -703,7 +704,7 @@ const NAV = [
   { key: 'invoices', label: 'Računi', icon: 'receipt' },
 ];
 const NAV_ROLE = {
-  monter: ['dan', 'capture', 'sketch', 'forms', 'montaza', 'schedule', 'planer', 'materials', 'dashboard'],
+  monter: ['dan', 'capture', 'sketch', 'forms', 'montaza', 'garancija', 'schedule', 'planer', 'materials', 'dashboard'],
   racunovodja: ['dashboard', 'projects', 'clients', 'quotes', 'schedule', 'planer', 'margins', 'materials', 'orders', 'invoices'],
 };
 function navForRole() {
@@ -1269,6 +1270,7 @@ const ROUTE_VIEWS = {
   sketch: () => (typeof renderSketch === 'function' ? renderSketch() : missingModule('sketch.js')),
   forms: () => (typeof renderForms === 'function' ? renderForms() : missingModule('forms.js')),
   montaza: () => (typeof renderMontaza === 'function' ? renderMontaza() : missingModule('montaza.js')),
+  garancija: () => (typeof renderGarancija === 'function' ? renderGarancija() : missingModule('garancija.js')),
   projects: () => renderListPage(PROJECT_CFG),
   clients: () => renderClients(),
   quotes: () => renderListPage(QUOTE_CFG),
@@ -1288,6 +1290,7 @@ const CRUMBS = {
   workshop: 'Delavnica — risbe in razrez',
   sketch: 'Skica s terena — ročno risanje z orodji, ki vstavljajo',
   montaza: 'Montaža — pogoji, razmiki in izračun za objekt',
+  garancija: 'Garancijski list in navodila za vzdrževanje — za stranko',
 };
 
 function currentRoute() {

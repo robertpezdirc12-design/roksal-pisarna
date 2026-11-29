@@ -1278,3 +1278,17 @@ body.touch-big .day-outbox { font-size: 15px; padding: 14px 16px; }
 .mz-fact-warn { border-color: #f3c98b; background: #fffdf8; }
 .mz-list { margin: 6px 0 0; padding-left: 17px; display: grid; gap: 6px; }
 .mz-list li { font-size: 12.8px; line-height: 1.5; color: var(--ink-soft); }
+
+/* ─── Garancijski list (v3.7) ─────────────────────────────────────────────── */
+.gar-wrap { display: grid; grid-template-columns: 360px 1fr; gap: 16px; align-items: start; }
+@media (max-width: 980px) { .gar-wrap { grid-template-columns: 1fr; } }
+.gar-form { position: sticky; top: 12px; }
+@media (max-width: 980px) { .gar-form { position: static; } }
+.gar-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+@media (max-width: 520px) { .gar-two { grid-template-columns: 1fr; } }
+.gar-inline { display: flex; gap: 6px; }
+.gar-inline .input:first-child { flex: 1; }
+.gar-inline select { width: 78px; }
+.gar-preview { display: grid; gap: 14px; }
+.gar-page { background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(28, 25, 23, .07); overflow: hidden; }
+.gar-page svg { display: block; width: 100%; height: auto; }

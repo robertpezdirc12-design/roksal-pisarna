@@ -66,6 +66,10 @@ in simbole; shrani, natisne A4 ali kopira povzetek (glej v3.0).
 padec ≥ 1 cm/m, beton ≥ 6 cm), izračun desk, letev, distančnikov in stebrov po profilih ter opomniki,
 ki jih narekujejo uradna navodila (5° rez, alu cev, 3 cm od roba); rezultat se zapiše v evidenco ali natisne A4 (glej v3.6).
 
+**Garancijski list** — stranka ob prevzemu prejme dve strani A4: garancijski list (15 let na WoodCore
+WPC deske, pogoji, kaj krije in česa ne, podpisa) in navodila za vzdrževanje (čiščenje, filci, praske,
+zima, QR na uradna navodila); natisneš iz pisarne ali s terena, podatki se potegnejo iz naročila (glej v3.7).
+
 **Meritveni listi** — natisljivi A4 listi za **fasado, ograjo in teraso** za monterja brez telefona:
 mere, skica v mreži 5 mm, kontrolni seznam in podpis; izpolnjen list se vnese v zajem ali skico (glej v3.2).
 

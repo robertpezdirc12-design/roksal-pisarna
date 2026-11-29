@@ -5,6 +5,48 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.7.0 — 29. 11. 2026
+
+**Tema:** stranka ob prevzemu dobi papir, ki ga lahko obesi na oglasno desko — garancijski list
+in navodila za vzdrževanje. Monter jih natisne s terena, ko podpiše prevzem.
+
+### Nove zmogljivosti
+
+* **Stran »Garancijski list«** (`public/garancija.js`, `#/garancija`) — v meniju za *Montažo*,
+  dosegljiva tudi iz **Evidence montaže** (gumb »Garancijski list«) in z **Montaže** (gumb v glavi).
+  Podatke potegne iz naročila (kupec, naslov), izdelek/odtenek/količino in ime kupca vpišeš sproti;
+  obrazec se zapomni v telefonu (localStorage `roksal_garancija`) in deluje brez povezave.
+* **1. stran — GARANCIJSKI LIST**: podatki o objektu in izdelku, številka lista `GL-letoprojekta`,
+  poudarjenih **15 let garancije**, **5 pogojev**, pod katerimi garancija velja (padec **1 cm/m**,
+  letve **30–35 cm**, reže **5–6 mm** / ob zidu **6 mm**, polaganje po navodilih, montaža nad **+5 °C**),
+  stolpca **»Garancija krije«** in **»Garancija ne krije«**, kaj stranka prejme, reklamacijski kontakt,
+  podpisa predaje in prevzema, opomba, kraj in datum.
+* **2. stran — NAVODILA ZA VZDRŽEVANJE**: šest sklopov (čiščenje z vodo in visokotlačnim čistilcem,
+  filci na pohištvu, praske in **brusni papir 40**, kamenčki na čevljih, zima in zmrzovanje,
+  kaj ne uporabljati), **vzdrževanje skozi leto** (pomlad–zima), »česa ne delati«, »kdaj pokličite nas«,
+  **QR koda** na uradna navodila WoodCore v PDF, kontakt in podpis prevzema navodil.
+* **Tisk 2 strani A4** — oba lista v enem pojavnem oknu z `page-break-before`, kar da pri »Natisni / PDF«
+  dvostranski dokument; preverjeno tudi kot PDF (2 strani).
+
+### Povezave z obstoječim
+
+* **Evidenca montaže** — v footerju evidence je nov gumb *Garancijski list* (odpre list za isto naročilo
+  in prepiše ime podpisnika), prav tako v pogledu *Montaža zaključena* po zaključku montaže.
+* **Montaža** — gumb *Garancijski list* v glavi strani.
+* Meni (`NAV`, `NAV_ROLE` za monterja), `ROUTE_VIEWS`, `CRUMBS`, `?v=43`, vključitev v enotno datoteko
+  (`build-standalone.js`, `renderGarancija`), `APP_VERSION = v3.7`.
+
+### Testi
+
+* `tests/garancija-content.test.js` — oba lista se sestavita brez brskalnika; 19 vsebinskih točk
+  (15 let, 1 cm/m, 5–6 mm, +5 °C, granulacija 40, QR, GL-številka, podpisnik …).
+* `tests/demo-vloge.test.js` — seznami strani: rok 18, nina 18, petra 10, igor 9 (nova stran pri obeh,
+  ki delata s strankami, in pri monterju).
+* Playwright: izbira naročila iz povezave, vnos na list, tisk (2 SVG v pojavnem oknu, PDF 2 strani),
+  mobilni pogled 414 px, gumb v evidenci montaže — **brez napak v konzoli**.
+
+---
+
 ## v3.6.0 — 29. 11. 2026
 
 **Tema:** monter dobi na telefon priročnik za objekt — ali sme začeti, koliko materiala in kaj pri tej meri velja.

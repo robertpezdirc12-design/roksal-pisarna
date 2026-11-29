@@ -323,7 +323,9 @@ CREATE TABLE IF NOT EXISTS warranty_claims (
   resolved_at TEXT DEFAULT '',
   resolved_by TEXT DEFAULT '',
   created_by TEXT DEFAULT '',
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  notify_token TEXT DEFAULT '',
+  notified_at TEXT DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS activity (
@@ -351,6 +353,14 @@ try {
     if (!cols.includes(name)) db.exec(`ALTER TABLE measurements ADD COLUMN ${name} ${type}`);
   }
 } catch (e) { console.error('migracija measurements:', e.message); }
+
+// migracija v3.9: obvestilo stranki o rešeni garancijski prijavi
+try {
+  const wcols = db.prepare('PRAGMA table_info(warranty_claims)').all().map((c) => c.name);
+  [['notify_token', "TEXT DEFAULT ''"], ['notified_at', "TEXT DEFAULT ''"]].forEach(([name, type]) => {
+    if (!wcols.includes(name)) db.exec(`ALTER TABLE warranty_claims ADD COLUMN ${name} ${type}`);
+  });
+} catch (e) { console.error('migracija warranty_claims:', e.message); }
 
 // migracija v2.1: spletna potrditev ponudbe (token, podpis, sled)
 try {
@@ -960,6 +970,49 @@ function seedFieldMessages() {
   } catch (e) { console.warn('demo sporočila s terena:', e.message); }
 }
 
+// ── v3.9: demo garancijske prijave in vračilo z terena ──────────────────────
+function seedClaims() {
+  try {
+    if (db.prepare('SELECT COUNT(*) c FROM warranty_claims').get().c > 0) return;
+    const year = new Date().getFullYear();
+    const day = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+    const ins = db.prepare(`INSERT INTO warranty_claims (project_id, client_id, number, gl_number, date, kind, description, photos, status, resolution, resolved_at, resolved_by, created_by, created_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'Nina Zupan',datetime('now',?))`);
+    // 1) v obdelavi: stranka javi dvignjeno desko na zaključeni terasi
+    const p1 = db.prepare("SELECT * FROM projects WHERE status='zakljuceno' AND kind IN ('terasa','napusc','fasada','pregradna') ORDER BY id DESC LIMIT 1").get()
+      || db.prepare("SELECT * FROM projects WHERE status='zakljuceno' ORDER BY id DESC LIMIT 1").get();
+    if (p1) {
+      ins.run(p1.id, p1.client_id, `GP-${year}-001`, `GL-${year}-002`, day(3), 'material',
+        'Na zaključnem robu obloge se je po nekaj mesecih dvignila deska — višina približno 7 mm. Prosimo za ogled.',
+        '[]', 'v_obdelavi', '', '', '', '-3 days');
+    }
+    // 2) rešena: poškodovana ograja po neurju, pritrditev obnovljena
+    const p2 = db.prepare("SELECT * FROM projects WHERE status='zakljuceno' AND kind='ograja' ORDER BY id DESC LIMIT 1").get();
+    if (p2) {
+      ins.run(p2.id, p2.client_id, `GP-${year}-002`, `GL-${year}-001`, day(14), 'material',
+        'Po neurju je ena ograja popustila na pritrditvi ob stebru.',
+        '[]', 'resena',
+        'Pritrditev ob stebru je bila obnovljena in ograja poravnana. Stranka je bila obveščena po e-pošti.',
+        day(9), 'Rok Sal', '-14 days');
+    }
+    if (db.prepare('SELECT COUNT(*) c FROM warranty_claims').get().c > 0) console.log('✓ Demo garancijske prijave');
+  } catch (e) { console.warn('demo garancijske prijave:', e.message); }
+}
+
+function seedReturns() {
+  try {
+    if (db.prepare('SELECT COUNT(*) c FROM material_returns').get().c > 0) return;
+    const sc = db.prepare("SELECT * FROM schedule WHERE crew LIKE '%Igor%' ORDER BY date, time LIMIT 1").get();
+    const mat = db.prepare("SELECT * FROM materials WHERE sku='DS-KOS'").get() || db.prepare('SELECT * FROM materials LIMIT 1').get();
+    if (!sc || !mat) return;
+    db.prepare(`INSERT INTO material_returns (project_id, material_id, name, qty, unit, status, note, created_by, created_at)
+      VALUES (?,?,?,?,?,?,?,?,datetime('now','-1 day'))`)
+      .run(sc.project_id, mat.id, mat.name, 6, mat.unit || 'kos', 'za_knjizenje',
+        'Ostanek od zaključka montaže — 6 kosov v originalni embalaži.', 'Igor Lozar');
+    console.log('✓ Demo vračilo materiala (čaka na knjiženje)');
+  } catch (e) { console.warn('demo vračilo materiala:', e.message); }
+}
+
 seed();
 seedSketches();
 seedDrawings();
@@ -972,6 +1025,8 @@ seedTimeAndCosts();
 seedSupply();
 seedUsers();
 seedFieldMessages();
+seedClaims();
+seedReturns();
 
 // migracija: povezava skice z risbo in ponudbo (v3.1)
 try {

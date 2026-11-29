@@ -255,3 +255,69 @@ async function dropReturn(id, done) {
     if (done) await done();
   } catch (e) { toast(e.message, 'err'); }
 }
+
+
+/* ── predlog naročilnice: material pod minimumom (v3.9) ────────────────────
+   Ko se po knjiženju vračil pokaže, da je zaloge premalo, pisarna ne rabi
+   iskati po dobaviteljih: tu je seznam in en klik za osnutek naročilnice. */
+async function renderReorderCard() {
+  const view = document.getElementById('view');
+  if (!view) return;
+  if (!S.data.materials) { try { await loadResource('materials'); } catch (e) { return; } }
+  const low = (S.data.materials || []).filter((m) => Number(m.stock) <= Number(m.min_stock || 0) && Number(m.min_stock || 0) > 0);
+  if (!low.length) return;
+
+  const host = document.createElement('div');
+  host.className = 'card reorder-card';
+  host.id = 'reorder-card';
+  const anchor = document.getElementById('vracila-card');
+  if (anchor && anchor.nextSibling) view.insertBefore(host, anchor.nextSibling);
+  else {
+    const head = view.querySelector('.page-head');
+    if (head && head.nextSibling) view.insertBefore(host, head.nextSibling);
+    else view.appendChild(host);
+  }
+
+  const qtyFor = (m) => {
+    const min = Number(m.min_stock || 0);
+    const stock = Number(m.stock || 0);
+    const need = Math.ceil((min - stock) * 100) / 100;
+    return need > 0 ? need : min;
+  };
+
+  host.innerHTML = `
+    <div class="card-head"><div><h3>Zaloga pod minimumom <span class="badge b-red">${low.length}</span></h3>
+      <p class="sub">Predlog naročilnice — količine dopolniš do minimuma</p></div>
+      <div class="right"><button class="btn btn-primary btn-sm" id="ro-make">${icon('cart', 14)} Ustvari osnutek</button></div></div>
+    <div class="table-wrap"><table class="tbl">
+      <thead><tr><th>Material</th><th style="text-align:right">Zaloga</th><th style="text-align:right">Min.</th><th style="text-align:right">Naroči</th></tr></thead>
+      <tbody>${low.map((m) => `<tr>
+        <td><div class="strong">${esc(m.name)}</div><div class="sub">${esc(m.sku || '')}</div></td>
+        <td class="num">${num(m.stock)} ${esc(m.unit || '')}</td>
+        <td class="num muted">${num(m.min_stock)} ${esc(m.unit || '')}</td>
+        <td class="num"><input class="input ro-qty" data-id="${m.id}" value="${qtyFor(m)}" inputmode="decimal" style="width:96px;text-align:right" /></td>
+      </tr>`).join('')}</tbody></table></div>`;
+
+  host.querySelector('#ro-make').addEventListener('click', async () => {
+    const btn = host.querySelector('#ro-make');
+    btn.disabled = true;
+    try {
+      const items = [...host.querySelectorAll('.ro-qty')].map((el) => {
+        const m = low.find((x) => String(x.id) === String(el.dataset.id));
+        const qty = Number(String(el.value).replace(',', '.'));
+        return m && qty > 0 ? { material_id: m.id, name: m.name, sku: m.sku || '', unit: m.unit || 'kos', qty, price: Number(m.price || 0) } : null;
+      }).filter(Boolean);
+      if (!items.length) throw new Error('Vpiši vsaj eno količino.');
+      const po = await api('/purchase_orders', {
+        method: 'POST',
+        body: { status: 'osnutek', note: 'Predlog iz skladišča — zaloga pod minimumom', items },
+      });
+      S.data.purchase_orders = null;
+      toast(`Osnutek naročilnice ${po.number || ''} je pripravljen.`);
+      location.hash = '#/orders';
+    } catch (e) {
+      toast(e.message, 'err');
+      btn.disabled = false;
+    }
+  });
+}

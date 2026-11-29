@@ -12,12 +12,12 @@ const store = {
 };
 
 // ── stanje ───────────────────────────────────────────────────────────────────
-const APP_VERSION = 'v3.8.1';
+const APP_VERSION = 'v3.9.0';
 
 const S = {
   token: store.get('roksal_token') || null,
   user: null,
-  data: { clients: null, projects: null, quotes: null, materials: null, schedule: null, invoices: null, measurements: null, drawings: null, material_returns: null, warranty_claims: null },
+  data: { clients: null, projects: null, quotes: null, materials: null, schedule: null, invoices: null, measurements: null, drawings: null, material_returns: null, warranty_claims: null, purchase_orders: null },
   dashboard: null,
   ui: {},
   shellReady: false,
@@ -1578,6 +1578,8 @@ async function renderDashboard() {
       </div>
 
       <div class="stack">
+        ${typeof fieldPulseCard === 'function' ? fieldPulseCard(st) : ''}
+
         <div class="card">
           <div class="card-head"><div><h3>Prodajni lijak</h3><p class="sub">Naročila po statusu</p></div></div>
           <div class="card-body">
@@ -2093,7 +2095,9 @@ async function renderListPage(cfg) {
 
   // v3.8: vračila materiala s terena (kartica nad tabelo skladišča)
   if (cfg.endpoint === 'materials' && typeof renderVracilaCard === 'function') {
-    renderVracilaCard().catch(() => {});
+    renderVracilaCard().then(() => {
+      if (typeof renderReorderCard === 'function' && can('purchase_orders', 'write')) renderReorderCard().catch(() => {});
+    }).catch(() => {});
   }
 
   const body = document.getElementById('list-body');

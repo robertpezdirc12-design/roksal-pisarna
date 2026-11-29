@@ -71,10 +71,13 @@ WPC deske, pogoji, kaj krije in česa ne, podpisa) in navodila za vzdrževanje (
 zima, QR na uradna navodila); natisneš iz pisarne ali s terena, podatki se potegnejo iz naročila (glej v3.7).
 
 **Vračilo materiala** — monter ob zaključku vpiše ostanek (material, količina), pisarna ga na strani
-Skladišče s klikom *Knjiži* doda nazaj v zalogo (glej v3.8).
+Skladišče s klikom *Knjiži* doda nazaj v zalogo; kartica *Zaloga pod minimumom* v enem kliku pripravi
+osnutek naročilnice (glej v3.8 in v3.9).
 
 **Garancijske prijave** — prijava stranke z GL- številko lista, fotografijami, številko `GP-letnik-zaporedna`,
-statusom in rešitvijo; A4 zapisnik za stranko (glej v3.8).
+statusom in rešitvijo; A4 zapisnik za stranko. Ko je prijava rešena, pisarna s klikom **Obvesti stranko**
+pošlje sporočilo s povezavo do javne strani `/prijava.html?t=…`, kjer stranka brez prijave vidi opis,
+potek in odgovor Roksala ter si zapisnik natisne ali shrani v PDF (glej v3.8 in v3.9).
 
 **Meritveni listi** — natisljivi A4 listi za **fasado, ograjo in teraso** za monterja brez telefona:
 mere, skica v mreži 5 mm, kontrolni seznam in podpis; izpolnjen list se vnese v zajem ali skico (glej v3.2).

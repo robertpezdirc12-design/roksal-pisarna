@@ -25,6 +25,29 @@ function claimsAll() {
   return (S.data.warranty_claims || []).slice();
 }
 
+/* Kartica za nadzorno ploščo pisarne: kaj s terena čaka (v3.9). */
+function fieldPulseCard(st) {
+  const s = st || {};
+  const rows = [
+    { key: 'vracila', n: Number(s.vracilaCakajo || 0), t: 'Vračila materiala', d: 'čaka na knjiženje v zalogo', href: '#/materials', icon: 'box' },
+    { key: 'prijave', n: Number(s.prijaveOdprte || 0), t: 'Garancijske prijave', d: `${Number(s.prijaveNove || 0)} novih · odprte`, href: '#/garancije', icon: 'alert' },
+    { key: 'sporocila', n: Number(s.odprtaSporocila || 0), t: 'Sporočila s terena', d: 'monterji čakajo na odgovor', href: '#/dan', icon: 'bell' },
+  ];
+  const total = rows.reduce((a, r) => a + r.n, 0);
+  return `<div class="card pulse-card">
+    <div class="card-head"><div><h3>S terena</h3>
+      <p class="sub">${total ? `${total} stvari čaka pisarno` : 'Vse s terena je urejeno'}</p></div>
+      <div class="right">${total ? '<span class="badge b-amber">' + total + '</span>' : '<span class="badge b-green">čisto</span>'}</div></div>
+    <div class="card-body tight">
+      ${rows.map((r) => `<a class="pulse-row ${r.n ? 'on' : ''}" href="${r.href}">
+        <span class="pulse-ico">${icon(r.icon, 15)}</span>
+        <span class="pulse-main"><b>${esc(r.t)}</b><i>${esc(r.d)}</i></span>
+        <span class="pulse-n">${r.n}</span>
+      </a>`).join('')}
+    </div>
+  </div>`;
+}
+
 async function renderGarancije() {
   const view = document.getElementById('view');
   view.innerHTML = skeletonPage();
@@ -32,6 +55,45 @@ async function renderGarancije() {
   for (const p of ['projects', 'clients']) { try { await loadResource(p); } catch (e) { /* brez */ } }
   if (!S.ui.claims) S.ui.claims = { filter: '', q: '' };
   const ui = S.ui.claims;
+
+  const analysis = () => {
+    const all = claimsAll();
+    if (!all.length) return '';
+    const projects = S.data.projects || [];
+    const byKind = {};
+    all.forEach((c) => {
+      const p = projects.find((x) => Number(x.id) === Number(c.project_id));
+      const k = (p && p.kind) || 'neznano';
+      byKind[k] = (byKind[k] || 0) + 1;
+    });
+    const KIND_LABEL = { terasa: 'Terasa', ograja: 'Ograja', fasada: 'Fasada', drugo: 'Drugo', neznano: 'Brez naročila' };
+    const kindRows = Object.entries(byKind).sort((a, b) => b[1] - a[1]);
+    const byType = {};
+    all.forEach((c) => { byType[c.kind || 'drugo'] = (byType[c.kind || 'drugo'] || 0) + 1; });
+    const solved = all.filter((c) => c.status === 'resena' && c.resolved_at && c.date);
+    const days = solved.map((c) => {
+      const a = new Date(c.date + 'T00:00:00');
+      const b = new Date(String(c.resolved_at).slice(0, 10) + 'T00:00:00');
+      return Math.max(0, Math.round((b - a) / 864e5));
+    });
+    const avg = days.length ? Math.round(days.reduce((x, y) => x + y, 0) / days.length) : null;
+    const max = Math.max(...kindRows.map(([, n]) => n));
+    return `<div class="card cl-analysis">
+      <div class="card-head"><div><h3>Kje se prijave pojavljajo</h3>
+        <p class="sub">Po vrsti objekta${avg != null ? (avg < 1 ? ' · rešeno še isti dan' : ` · povprečno rešeno v ${avg} ${avg === 1 ? 'dnevu' : avg === 2 ? 'dneh' : avg < 5 ? 'dneh' : 'dneh'}`) : ''}</p></div></div>
+      <div class="card-body">
+        <div class="cl-bars">
+          ${kindRows.map(([k, n]) => `<div class="cl-bar">
+            <span class="cl-bar-l">${esc(KIND_LABEL[k] || k)}</span>
+            <span class="cl-bar-t"><i style="width:${Math.round((n / max) * 100)}%"></i></span>
+            <span class="cl-bar-n">${n}</span>
+          </div>`).join('')}
+        </div>
+        <div class="cl-legend">${Object.entries(byType).map(([k, n]) =>
+          `<span><b>${n}</b> ${esc(CLAIM_KIND[k] ? CLAIM_KIND[k].split(' (')[0] : k)}</span>`).join('')}</div>
+      </div>
+    </div>`;
+  };
 
   const kpi = () => {
     const all = claimsAll();
@@ -63,6 +125,7 @@ async function renderGarancije() {
         </div>
       </div>
       ${kpi()}
+      ${analysis()}
       <div class="card">
         <div class="toolbar">
           <div class="search">${icon('search')}<input id="cl-q" type="search" placeholder="Iskanje po številki, kupcu, opisu …" value="${esc(ui.q)}" /></div>
@@ -218,15 +281,94 @@ async function openClaimView(id, done) {
         <div class="claim-block"><h4>Opis</h4><p>${esc(c.description || '—')}</p></div>
         ${c.resolution ? `<div class="claim-block"><h4>Rešitev</h4><p>${esc(c.resolution)}</p>
           <div class="sub">${esc(c.resolved_by || '')} · ${fmtDate(c.resolved_at)}</div></div>` : ''}
+        ${c.notified_at ? `<div class="claim-block"><h4>Stranka obveščena</h4>
+          <p>${fmtDate(c.notified_at)} — stranka je prejela povezavo do prijave.</p></div>` : ''}
         ${photos.length ? `<div class="claim-photos">${photos.map((p, i) =>
           `<img src="${p}" alt="fotografija ${i + 1}" />`).join('')}</div>` : ''}
       </div>`,
     footer: `<button class="btn btn-ghost" data-close>Zapri</button>
              <button class="btn btn-ghost" id="cl-print">${icon('printer', 15)} Natisni zapisnik</button>
+             ${can('warranty_claims', 'update') ? `<button class="btn btn-ghost" id="cl-notify">${icon('mail', 15)} Obvesti stranko</button>` : ''}
              ${can('warranty_claims', 'update') ? `<button class="btn btn-primary" id="cl-res">${icon('check', 15)} Reši prijavo</button>` : ''}`,
   });
   m.querySelector('#cl-print').addEventListener('click', () => printSvg(claimSvg(c, photos), `Prijava ${c.number || ''}`));
   m.querySelector('#cl-res')?.addEventListener('click', () => openClaimResolve(id, done));
+  m.querySelector('#cl-notify')?.addEventListener('click', () => openClaimNotify(c, done));
+}
+
+/* ── obvestilo stranki (pisarna) + javna povezava ─────────────────────────── */
+async function openClaimNotify(claim, done) {
+  try { if (!S.data.clients) await loadResource('clients'); } catch (e) { /* brez */ }
+  const client = (S.data.clients || []).find((x) => Number(x.id) === Number(claim.client_id)) || null;
+  const st = claimStatus(claim.status);
+  const lines = [
+    'Pozdravljeni,',
+    '',
+    `vaša garancijska prijava ${claim.number || ''}${claim.gl_number ? ` (garancijski list ${claim.gl_number})` : ''} je v stanju: ${st.label.toLowerCase()}.`,
+    claim.resolution ? `Kaj je bilo narejeno: ${claim.resolution}` : '',
+    '',
+    'Podrobnosti in zapisnik (povezava se ustvari ob pošiljanju):',
+    'TU-BO-POVEZAVA',
+    '',
+    'Lep dan,',
+    'Roksal d.o.o.',
+  ].filter((l) => l !== '').join('\n');
+
+  const m = openModal({
+    title: `Obvesti stranko — ${claim.number || ''}`,
+    subtitle: 'E-pošta s povezavo do prijave in zapisnika',
+    size: 'lg',
+    body: `<div class="form-grid">
+        <div class="field"><label for="nt-to">Prejemnik</label>
+          <input class="input" id="nt-to" value="${esc((client && client.email) || '')}" placeholder="ime@primer.si" /></div>
+        <div class="field"><label for="nt-subj">Zadeva</label>
+          <input class="input" id="nt-subj" value="${esc(`Garancijska prijava ${claim.number || ''} — ${st.label.toLowerCase()}`)}" /></div>
+        <div class="field span-full cl-full"><label for="nt-body">Sporočilo</label>
+          <textarea class="input" id="nt-body" rows="10">${esc(lines)}</textarea></div>
+      </div>
+      <div class="hint">Stranka v povezavi vidi stanje prijave, odgovor in svoje fotografije ter zapisnik natisne ali shrani kot PDF.
+        Povezava je naključna in ne kaže drugih prijav.</div>`,
+    footer: `<button class="btn btn-ghost" data-close>Prekliči</button>
+             <button class="btn btn-primary" id="nt-send">${icon('mail', 15)} Pošlji</button>`,
+  });
+  m.querySelector('#nt-send').addEventListener('click', async () => {
+    const btn = m.querySelector('#nt-send');
+    btn.disabled = true;
+    try {
+      const res = await api(`/warranty_claims/${claim.id}/notify`, {
+        method: 'POST',
+        body: {
+          recipient: m.querySelector('#nt-to').value.trim(),
+          subject: m.querySelector('#nt-subj').value.trim(),
+          body: m.querySelector('#nt-body').value,
+        },
+      });
+      S.data.warranty_claims = null;
+      closeModal();
+      const delivered = res.delivered === 'poslano';
+      toast(delivered ? `Obvestilo poslano na ${res.recipient}.`
+        : `Obvestilo pripravljeno (${res.delivered}) — povezava je v evidenci obvestil.`);
+      openModal({
+        title: 'Povezava za stranko',
+        subtitle: `${claim.number || ''} · ${res.recipient}`,
+        body: `<div class="field"><label for="nt-link">Javna povezava</label>
+            <input class="input" id="nt-link" value="${esc(res.url)}" readonly /></div>
+          <p class="hint" style="margin-top:2px">${delivered
+            ? 'Povezava je bila poslana stranki v e-pošti.'
+            : 'Poštni strežnik ni nastavljen (demo) — povezavo lahko pošljete sami.'}</p>`,
+        footer: `<button class="btn btn-ghost" id="nt-copy">${icon('file', 15)} Kopiraj povezavo</button>
+                 <button class="btn btn-primary" data-close>Zapri</button>`,
+      });
+      document.getElementById('nt-copy')?.addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(res.url); toast('Povezava je kopirana.'); }
+        catch (e) { document.getElementById('nt-link')?.select(); toast('Označi in kopiraj ročno.', 'err'); }
+      });
+      if (typeof done === 'function') await done();
+    } catch (e) {
+      toast(e.message, 'err');
+      btn.disabled = false;
+    }
+  });
 }
 
 /* ── reševanje prijave (pisarna) ──────────────────────────────────────────── */

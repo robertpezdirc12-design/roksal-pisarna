@@ -103,6 +103,27 @@ const login = async (email) => {
     assert.strictEqual(Number(after.stock), cleanup.materialBefore + 4, 'zaloga se poveča za vrnjeno količino');
     console.log(`  ✔ knjiženje: ${mat.sku} ${cleanup.materialBefore} → ${after.stock} ${mat.unit || ''}`);
 
+    // 4b) obvestilo stranki + javna povezava (v3.9)
+    const ntDenied = await call(`/warranty_claims/${cl.body.id}/notify`, { token: monter, method: 'POST', body: {} });
+    assert.strictEqual(ntDenied.status, 403, 'monter ne pošilja obvestil stranki');
+    const ntNoMail = await call(`/warranty_claims/${cl.body.id}/notify`, { token: office, method: 'POST', body: {} });
+    if (ntNoMail.status === 400) assert.ok(/e-pošte/.test(ntNoMail.body.error || ''), 'brez naslovnika javi, da manjka e-pošta');
+    const nt = await call(`/warranty_claims/${cl.body.id}/notify`, { token: office, method: 'POST', body: { recipient: 'stranka@example.com', subject: 'Vaša prijava je rešena', body: 'Spoštovani, prijava je rešena.' } });
+    assert.ok([200, 201].includes(nt.status), 'pisarna pošlje obvestilo: ' + JSON.stringify(nt.body).slice(0, 120));
+    assert.ok(nt.body.token && nt.body.path.startsWith('/prijava.html?t='), 'dobi javno povezavo');
+    assert.ok(nt.body.delivered !== undefined, 'zabeleži, ali je bilo sporočilo dostavljeno');
+    const pub = await call('/public/claim/' + nt.body.token);
+    assert.strictEqual(pub.status, 200, 'javna stran prijave dostopna brez prijave');
+    assert.strictEqual(pub.body.number, cl.body.number);
+    assert.strictEqual(pub.body.status, 'resena');
+    assert.strictEqual(pub.body.resolution, 'Zamenjani dve deski.');
+    assert.ok(Array.isArray(pub.body.photos), 'fotografije so seznam');
+    assert.ok(pub.body.company && pub.body.company.name, 'na strani so podatki podjetja');
+    assert.ok(pub.body.notified_at, 'zabeležen čas obvestila');
+    const badTok = await call('/public/claim/xyz-123');
+    assert.strictEqual(badTok.status, 404, 'neveljaven žeton vrne 404');
+    console.log(`  ✔ obvestilo stranki → ${nt.body.path.slice(0, 24)}… (javna stran brez prijave)`);
+
     // 5) monter vidi svoja vračila/prijave
     const mine = await call('/warranty_claims', { token: monter });
     assert.strictEqual(mine.status, 200);

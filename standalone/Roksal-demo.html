@@ -1337,6 +1337,33 @@ body.touch-big .day-outbox { font-size: 15px; padding: 14px 16px; }
 .vr-card .row-actions .btn { width: auto; padding: 4px 9px; gap: 4px; display: inline-flex; align-items: center;
   border: 1px solid var(--line); border-radius: 8px; font-size: 12.5px; }
 
+/* ─── S terena: pulz, analiza prijav, predlog naročilnice (v3.9) ──────────── */
+.pulse-card .pulse-row { display: grid; grid-template-columns: 26px 1fr auto; gap: 10px; align-items: center;
+  padding: 10px 14px; border-top: 1px solid var(--line); text-decoration: none; color: inherit; }
+.pulse-card .pulse-row:first-child { border-top: 0; }
+.pulse-card .pulse-row:hover { background: #fbfaf8; }
+.pulse-card .pulse-ico { width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center;
+  background: #f2efeb; color: var(--ink-soft); }
+.pulse-card .pulse-row.on .pulse-ico { background: var(--amber-soft); color: #92400e; }
+.pulse-card .pulse-main b { display: block; font-size: 13.5px; }
+.pulse-card .pulse-main i { font-style: normal; font-size: 12px; color: var(--muted); }
+.pulse-card .pulse-n { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--muted); }
+.pulse-card .pulse-row.on .pulse-n { color: #92400e; }
+
+.cl-analysis .cl-bars { display: grid; gap: 8px; }
+.cl-bar { display: grid; grid-template-columns: 120px 1fr 32px; gap: 10px; align-items: center; font-size: 13px; }
+.cl-bar-l { color: var(--ink-soft); }
+.cl-bar-t { height: 8px; background: #f2efeb; border-radius: 999px; overflow: hidden; }
+.cl-bar-t i { display: block; height: 100%; background: linear-gradient(90deg, #c2740f, #8f4b06); border-radius: 999px; }
+.cl-bar-n { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+.cl-legend { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 12px; font-size: 12.5px; color: var(--muted); }
+.cl-legend b { color: var(--ink); }
+
+.reorder-card { margin-bottom: 16px; }
+.reorder-card .card-head .badge { vertical-align: middle; margin-left: 4px; }
+.cl-full { grid-column: 1 / -1; }
+.form-grid .cl-full textarea { min-height: 190px; }
+
 </style>
 </head>
 <body>
@@ -8250,12 +8277,12 @@ const store = {
 };
 
 // ── stanje ───────────────────────────────────────────────────────────────────
-const APP_VERSION = 'v3.8.1';
+const APP_VERSION = 'v3.9.0';
 
 const S = {
   token: store.get('roksal_token') || null,
   user: null,
-  data: { clients: null, projects: null, quotes: null, materials: null, schedule: null, invoices: null, measurements: null, drawings: null, material_returns: null, warranty_claims: null },
+  data: { clients: null, projects: null, quotes: null, materials: null, schedule: null, invoices: null, measurements: null, drawings: null, material_returns: null, warranty_claims: null, purchase_orders: null },
   dashboard: null,
   ui: {},
   shellReady: false,
@@ -9816,6 +9843,8 @@ async function renderDashboard() {
       </div>
 
       <div class="stack">
+        ${typeof fieldPulseCard === 'function' ? fieldPulseCard(st) : ''}
+
         <div class="card">
           <div class="card-head"><div><h3>Prodajni lijak</h3><p class="sub">Naročila po statusu</p></div></div>
           <div class="card-body">
@@ -10331,7 +10360,9 @@ async function renderListPage(cfg) {
 
   // v3.8: vračila materiala s terena (kartica nad tabelo skladišča)
   if (cfg.endpoint === 'materials' && typeof renderVracilaCard === 'function') {
-    renderVracilaCard().catch(() => {});
+    renderVracilaCard().then(() => {
+      if (typeof renderReorderCard === 'function' && can('purchase_orders', 'write')) renderReorderCard().catch(() => {});
+    }).catch(() => {});
   }
 
   const body = document.getElementById('list-body');
@@ -16268,6 +16299,72 @@ async function dropReturn(id, done) {
   } catch (e) { toast(e.message, 'err'); }
 }
 
+
+/* ── predlog naročilnice: material pod minimumom (v3.9) ────────────────────
+   Ko se po knjiženju vračil pokaže, da je zaloge premalo, pisarna ne rabi
+   iskati po dobaviteljih: tu je seznam in en klik za osnutek naročilnice. */
+async function renderReorderCard() {
+  const view = document.getElementById('view');
+  if (!view) return;
+  if (!S.data.materials) { try { await loadResource('materials'); } catch (e) { return; } }
+  const low = (S.data.materials || []).filter((m) => Number(m.stock) <= Number(m.min_stock || 0) && Number(m.min_stock || 0) > 0);
+  if (!low.length) return;
+
+  const host = document.createElement('div');
+  host.className = 'card reorder-card';
+  host.id = 'reorder-card';
+  const anchor = document.getElementById('vracila-card');
+  if (anchor && anchor.nextSibling) view.insertBefore(host, anchor.nextSibling);
+  else {
+    const head = view.querySelector('.page-head');
+    if (head && head.nextSibling) view.insertBefore(host, head.nextSibling);
+    else view.appendChild(host);
+  }
+
+  const qtyFor = (m) => {
+    const min = Number(m.min_stock || 0);
+    const stock = Number(m.stock || 0);
+    const need = Math.ceil((min - stock) * 100) / 100;
+    return need > 0 ? need : min;
+  };
+
+  host.innerHTML = `
+    <div class="card-head"><div><h3>Zaloga pod minimumom <span class="badge b-red">${low.length}</span></h3>
+      <p class="sub">Predlog naročilnice — količine dopolniš do minimuma</p></div>
+      <div class="right"><button class="btn btn-primary btn-sm" id="ro-make">${icon('cart', 14)} Ustvari osnutek</button></div></div>
+    <div class="table-wrap"><table class="tbl">
+      <thead><tr><th>Material</th><th style="text-align:right">Zaloga</th><th style="text-align:right">Min.</th><th style="text-align:right">Naroči</th></tr></thead>
+      <tbody>${low.map((m) => `<tr>
+        <td><div class="strong">${esc(m.name)}</div><div class="sub">${esc(m.sku || '')}</div></td>
+        <td class="num">${num(m.stock)} ${esc(m.unit || '')}</td>
+        <td class="num muted">${num(m.min_stock)} ${esc(m.unit || '')}</td>
+        <td class="num"><input class="input ro-qty" data-id="${m.id}" value="${qtyFor(m)}" inputmode="decimal" style="width:96px;text-align:right" /></td>
+      </tr>`).join('')}</tbody></table></div>`;
+
+  host.querySelector('#ro-make').addEventListener('click', async () => {
+    const btn = host.querySelector('#ro-make');
+    btn.disabled = true;
+    try {
+      const items = [...host.querySelectorAll('.ro-qty')].map((el) => {
+        const m = low.find((x) => String(x.id) === String(el.dataset.id));
+        const qty = Number(String(el.value).replace(',', '.'));
+        return m && qty > 0 ? { material_id: m.id, name: m.name, sku: m.sku || '', unit: m.unit || 'kos', qty, price: Number(m.price || 0) } : null;
+      }).filter(Boolean);
+      if (!items.length) throw new Error('Vpiši vsaj eno količino.');
+      const po = await api('/purchase_orders', {
+        method: 'POST',
+        body: { status: 'osnutek', note: 'Predlog iz skladišča — zaloga pod minimumom', items },
+      });
+      S.data.purchase_orders = null;
+      toast(`Osnutek naročilnice ${po.number || ''} je pripravljen.`);
+      location.hash = '#/orders';
+    } catch (e) {
+      toast(e.message, 'err');
+      btn.disabled = false;
+    }
+  });
+}
+
 /* ─── Roksal · Garancijske prijave (v3.8) ───────────────────────────────────
    Stranka pokliče »deska se je dvignila« — prej je to ostalo v e-pošti ali na
    listku. Zdaj je prijava zapis s številko `GP-letnik-zaporedna`, vezan na
@@ -16295,6 +16392,29 @@ function claimsAll() {
   return (S.data.warranty_claims || []).slice();
 }
 
+/* Kartica za nadzorno ploščo pisarne: kaj s terena čaka (v3.9). */
+function fieldPulseCard(st) {
+  const s = st || {};
+  const rows = [
+    { key: 'vracila', n: Number(s.vracilaCakajo || 0), t: 'Vračila materiala', d: 'čaka na knjiženje v zalogo', href: '#/materials', icon: 'box' },
+    { key: 'prijave', n: Number(s.prijaveOdprte || 0), t: 'Garancijske prijave', d: `${Number(s.prijaveNove || 0)} novih · odprte`, href: '#/garancije', icon: 'alert' },
+    { key: 'sporocila', n: Number(s.odprtaSporocila || 0), t: 'Sporočila s terena', d: 'monterji čakajo na odgovor', href: '#/dan', icon: 'bell' },
+  ];
+  const total = rows.reduce((a, r) => a + r.n, 0);
+  return `<div class="card pulse-card">
+    <div class="card-head"><div><h3>S terena</h3>
+      <p class="sub">${total ? `${total} stvari čaka pisarno` : 'Vse s terena je urejeno'}</p></div>
+      <div class="right">${total ? '<span class="badge b-amber">' + total + '</span>' : '<span class="badge b-green">čisto</span>'}</div></div>
+    <div class="card-body tight">
+      ${rows.map((r) => `<a class="pulse-row ${r.n ? 'on' : ''}" href="${r.href}">
+        <span class="pulse-ico">${icon(r.icon, 15)}</span>
+        <span class="pulse-main"><b>${esc(r.t)}</b><i>${esc(r.d)}</i></span>
+        <span class="pulse-n">${r.n}</span>
+      </a>`).join('')}
+    </div>
+  </div>`;
+}
+
 async function renderGarancije() {
   const view = document.getElementById('view');
   view.innerHTML = skeletonPage();
@@ -16302,6 +16422,45 @@ async function renderGarancije() {
   for (const p of ['projects', 'clients']) { try { await loadResource(p); } catch (e) { /* brez */ } }
   if (!S.ui.claims) S.ui.claims = { filter: '', q: '' };
   const ui = S.ui.claims;
+
+  const analysis = () => {
+    const all = claimsAll();
+    if (!all.length) return '';
+    const projects = S.data.projects || [];
+    const byKind = {};
+    all.forEach((c) => {
+      const p = projects.find((x) => Number(x.id) === Number(c.project_id));
+      const k = (p && p.kind) || 'neznano';
+      byKind[k] = (byKind[k] || 0) + 1;
+    });
+    const KIND_LABEL = { terasa: 'Terasa', ograja: 'Ograja', fasada: 'Fasada', drugo: 'Drugo', neznano: 'Brez naročila' };
+    const kindRows = Object.entries(byKind).sort((a, b) => b[1] - a[1]);
+    const byType = {};
+    all.forEach((c) => { byType[c.kind || 'drugo'] = (byType[c.kind || 'drugo'] || 0) + 1; });
+    const solved = all.filter((c) => c.status === 'resena' && c.resolved_at && c.date);
+    const days = solved.map((c) => {
+      const a = new Date(c.date + 'T00:00:00');
+      const b = new Date(String(c.resolved_at).slice(0, 10) + 'T00:00:00');
+      return Math.max(0, Math.round((b - a) / 864e5));
+    });
+    const avg = days.length ? Math.round(days.reduce((x, y) => x + y, 0) / days.length) : null;
+    const max = Math.max(...kindRows.map(([, n]) => n));
+    return `<div class="card cl-analysis">
+      <div class="card-head"><div><h3>Kje se prijave pojavljajo</h3>
+        <p class="sub">Po vrsti objekta${avg != null ? (avg < 1 ? ' · rešeno še isti dan' : ` · povprečno rešeno v ${avg} ${avg === 1 ? 'dnevu' : avg === 2 ? 'dneh' : avg < 5 ? 'dneh' : 'dneh'}`) : ''}</p></div></div>
+      <div class="card-body">
+        <div class="cl-bars">
+          ${kindRows.map(([k, n]) => `<div class="cl-bar">
+            <span class="cl-bar-l">${esc(KIND_LABEL[k] || k)}</span>
+            <span class="cl-bar-t"><i style="width:${Math.round((n / max) * 100)}%"></i></span>
+            <span class="cl-bar-n">${n}</span>
+          </div>`).join('')}
+        </div>
+        <div class="cl-legend">${Object.entries(byType).map(([k, n]) =>
+          `<span><b>${n}</b> ${esc(CLAIM_KIND[k] ? CLAIM_KIND[k].split(' (')[0] : k)}</span>`).join('')}</div>
+      </div>
+    </div>`;
+  };
 
   const kpi = () => {
     const all = claimsAll();
@@ -16333,6 +16492,7 @@ async function renderGarancije() {
         </div>
       </div>
       ${kpi()}
+      ${analysis()}
       <div class="card">
         <div class="toolbar">
           <div class="search">${icon('search')}<input id="cl-q" type="search" placeholder="Iskanje po številki, kupcu, opisu …" value="${esc(ui.q)}" /></div>
@@ -16488,15 +16648,94 @@ async function openClaimView(id, done) {
         <div class="claim-block"><h4>Opis</h4><p>${esc(c.description || '—')}</p></div>
         ${c.resolution ? `<div class="claim-block"><h4>Rešitev</h4><p>${esc(c.resolution)}</p>
           <div class="sub">${esc(c.resolved_by || '')} · ${fmtDate(c.resolved_at)}</div></div>` : ''}
+        ${c.notified_at ? `<div class="claim-block"><h4>Stranka obveščena</h4>
+          <p>${fmtDate(c.notified_at)} — stranka je prejela povezavo do prijave.</p></div>` : ''}
         ${photos.length ? `<div class="claim-photos">${photos.map((p, i) =>
           `<img src="${p}" alt="fotografija ${i + 1}" />`).join('')}</div>` : ''}
       </div>`,
     footer: `<button class="btn btn-ghost" data-close>Zapri</button>
              <button class="btn btn-ghost" id="cl-print">${icon('printer', 15)} Natisni zapisnik</button>
+             ${can('warranty_claims', 'update') ? `<button class="btn btn-ghost" id="cl-notify">${icon('mail', 15)} Obvesti stranko</button>` : ''}
              ${can('warranty_claims', 'update') ? `<button class="btn btn-primary" id="cl-res">${icon('check', 15)} Reši prijavo</button>` : ''}`,
   });
   m.querySelector('#cl-print').addEventListener('click', () => printSvg(claimSvg(c, photos), `Prijava ${c.number || ''}`));
   m.querySelector('#cl-res')?.addEventListener('click', () => openClaimResolve(id, done));
+  m.querySelector('#cl-notify')?.addEventListener('click', () => openClaimNotify(c, done));
+}
+
+/* ── obvestilo stranki (pisarna) + javna povezava ─────────────────────────── */
+async function openClaimNotify(claim, done) {
+  try { if (!S.data.clients) await loadResource('clients'); } catch (e) { /* brez */ }
+  const client = (S.data.clients || []).find((x) => Number(x.id) === Number(claim.client_id)) || null;
+  const st = claimStatus(claim.status);
+  const lines = [
+    'Pozdravljeni,',
+    '',
+    `vaša garancijska prijava ${claim.number || ''}${claim.gl_number ? ` (garancijski list ${claim.gl_number})` : ''} je v stanju: ${st.label.toLowerCase()}.`,
+    claim.resolution ? `Kaj je bilo narejeno: ${claim.resolution}` : '',
+    '',
+    'Podrobnosti in zapisnik (povezava se ustvari ob pošiljanju):',
+    'TU-BO-POVEZAVA',
+    '',
+    'Lep dan,',
+    'Roksal d.o.o.',
+  ].filter((l) => l !== '').join('\n');
+
+  const m = openModal({
+    title: `Obvesti stranko — ${claim.number || ''}`,
+    subtitle: 'E-pošta s povezavo do prijave in zapisnika',
+    size: 'lg',
+    body: `<div class="form-grid">
+        <div class="field"><label for="nt-to">Prejemnik</label>
+          <input class="input" id="nt-to" value="${esc((client && client.email) || '')}" placeholder="ime@primer.si" /></div>
+        <div class="field"><label for="nt-subj">Zadeva</label>
+          <input class="input" id="nt-subj" value="${esc(`Garancijska prijava ${claim.number || ''} — ${st.label.toLowerCase()}`)}" /></div>
+        <div class="field span-full cl-full"><label for="nt-body">Sporočilo</label>
+          <textarea class="input" id="nt-body" rows="10">${esc(lines)}</textarea></div>
+      </div>
+      <div class="hint">Stranka v povezavi vidi stanje prijave, odgovor in svoje fotografije ter zapisnik natisne ali shrani kot PDF.
+        Povezava je naključna in ne kaže drugih prijav.</div>`,
+    footer: `<button class="btn btn-ghost" data-close>Prekliči</button>
+             <button class="btn btn-primary" id="nt-send">${icon('mail', 15)} Pošlji</button>`,
+  });
+  m.querySelector('#nt-send').addEventListener('click', async () => {
+    const btn = m.querySelector('#nt-send');
+    btn.disabled = true;
+    try {
+      const res = await api(`/warranty_claims/${claim.id}/notify`, {
+        method: 'POST',
+        body: {
+          recipient: m.querySelector('#nt-to').value.trim(),
+          subject: m.querySelector('#nt-subj').value.trim(),
+          body: m.querySelector('#nt-body').value,
+        },
+      });
+      S.data.warranty_claims = null;
+      closeModal();
+      const delivered = res.delivered === 'poslano';
+      toast(delivered ? `Obvestilo poslano na ${res.recipient}.`
+        : `Obvestilo pripravljeno (${res.delivered}) — povezava je v evidenci obvestil.`);
+      openModal({
+        title: 'Povezava za stranko',
+        subtitle: `${claim.number || ''} · ${res.recipient}`,
+        body: `<div class="field"><label for="nt-link">Javna povezava</label>
+            <input class="input" id="nt-link" value="${esc(res.url)}" readonly /></div>
+          <p class="hint" style="margin-top:2px">${delivered
+            ? 'Povezava je bila poslana stranki v e-pošti.'
+            : 'Poštni strežnik ni nastavljen (demo) — povezavo lahko pošljete sami.'}</p>`,
+        footer: `<button class="btn btn-ghost" id="nt-copy">${icon('file', 15)} Kopiraj povezavo</button>
+                 <button class="btn btn-primary" data-close>Zapri</button>`,
+      });
+      document.getElementById('nt-copy')?.addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(res.url); toast('Povezava je kopirana.'); }
+        catch (e) { document.getElementById('nt-link')?.select(); toast('Označi in kopiraj ročno.', 'err'); }
+      });
+      if (typeof done === 'function') await done();
+    } catch (e) {
+      toast(e.message, 'err');
+      btn.disabled = false;
+    }
+  });
 }
 
 /* ── reševanje prijave (pisarna) ──────────────────────────────────────────── */

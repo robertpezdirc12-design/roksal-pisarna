@@ -5,6 +5,37 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.9.0 — 29. 11. 2026
+
+**Tema:** stranka dobi svoj odgovor. Ko pisarna reši garancijsko prijavo, stranki pošlje
+**obvestilo s povezavo** do javne strani prijave — brez prijave v aplikacijo. Zraven še:
+kaj čaka na pisarno na enem mestu, predlog naročilnice iz nizke zaloge in analiza prijav.
+
+### Nove zmogljivosti
+
+* **Obvestilo stranki iz prijave** (`#/garancije` → prijava → **Obvesti stranko**): prejemnik
+  (privzeto e-pošta stranke), zadeva in besedilo so pripravljeni; v besedilo se vstavi
+  `[TU-BO-POVEZAVA]`, ki se ob pošiljanju zamenja z javno povezavo. Po pošiljanju se prikaže
+  povezava za kopiranje, prijava dobi oznako **Stranka obveščena** (kdaj, komu).
+  Obvestilo se zabeleži v `notifications` (kanal e-pošta, predloga `garancija`).
+* **Javna stran prijave** `/prijava.html?t=žeton` — brez prijave: številka GP in GL, stranka,
+  objekt, vrsta prijave, opis s fotografijami, potek (prejeto → v obdelavi → rešitev),
+  odgovor Roksala in **Natisni / shrani PDF**. Deluje tudi na telefonu.
+  Neveljaven ali neznan žeton vrne 404; žeton se ustvari ob prvem obvestilu.
+* **Kartica »S terena«** na nadzorni plošči: vračila, ki čakajo na knjiženje, odprte in nove
+  garancijske prijave ter sporočila monterjev — s povezavami na ustrezno stran.
+* **Predlog naročilnice iz nizke zaloge** (Skladišče): kartica *Zaloga pod minimumom* s količinami
+  do minimuma, ki jih lahko popraviš; en klik ustvari **osnutek naročilnice** in odpre Naročilnice.
+* **Analiza prijav** (`#/garancije`): kje se prijave pojavljajo (po vrsti objekta) in
+  povprečni čas do rešitve.
+
+### Podatki
+
+* `warranty_claims` dobi `notify_token` in `notified_at` (migracija se izvede sama, na Postgresu
+  prek `scripts/pg-migrate.js`).
+* Demo podatki: dve garancijski prijavi (ena v obdelavi, ena rešena) in vračilo materiala,
+  ki čaka na knjiženje — da so kartice ob prvem odprtju polne.
+
 ## v3.8.1 — 29. 11. 2026
 
 **Popravek postavitve.** Zapisnik o garancijski prijavi (A4) je imel preveliki okvir opisa in

@@ -183,6 +183,7 @@ app.get('/api/dashboard', auth, async (req, res) => {
     prihodkiMesec, zapadliRacuni, zapadliZnesek, nizkaZaloga, skupajStrank,
     skupnaVrednost, novaSporocila, odprtaSporocila, pipeline, upcoming, lowStock,
     recentProjects, activity, fieldMessages,
+    vracilaCakajo, prijaveOdprte, prijaveNove,
   ] = await Promise.all([
     one("SELECT COUNT(*) c FROM projects WHERE status IN ('povprasevanje','ponudba','narocilo','dobava')"),
     one("SELECT COUNT(*) c FROM projects WHERE status='povprasevanje'"),
@@ -209,6 +210,10 @@ app.get('/api/dashboard', auth, async (req, res) => {
         p.title AS project_title, p.address AS project_address
       FROM field_messages f LEFT JOIN schedule s ON s.id=f.schedule_id LEFT JOIN projects p ON p.id=f.project_id
       WHERE f.status <> 'reseno' ORDER BY CASE f.status WHEN 'novo' THEN 0 ELSE 1 END, f.id DESC LIMIT 6`),
+    // v3.9: kaj s terena čaka pisarno
+    one("SELECT COUNT(*) c FROM material_returns WHERE status='za_knjizenje'"),
+    one("SELECT COUNT(*) c FROM warranty_claims WHERE status IN ('nova','v_obdelavi')"),
+    one("SELECT COUNT(*) c FROM warranty_claims WHERE status='nova'"),
   ]);
 
   const stats = {
@@ -225,6 +230,9 @@ app.get('/api/dashboard', auth, async (req, res) => {
     skupnaVrednost: skupnaVrednost.s,
     novaSporocila: novaSporocila.c,
     odprtaSporocila: odprtaSporocila.c,
+    vracilaCakajo: vracilaCakajo.c,
+    prijaveOdprte: prijaveOdprte.c,
+    prijaveNove: prijaveNove.c,
   };
 
   res.json({ stats, pipeline, upcoming, lowStock, recentProjects, activity, fieldMessages });
@@ -389,7 +397,8 @@ const RESOURCES = {
   warranty_claims: {
     table: 'warranty_claims',
     fields: ['project_id', 'client_id', 'number', 'gl_number', 'date', 'kind', 'description',
-      'photos', 'status', 'resolution', 'resolved_at', 'resolved_by', 'created_by', 'created_at'],
+      'photos', 'status', 'resolution', 'resolved_at', 'resolved_by', 'created_by', 'created_at',
+      'notify_token', 'notified_at'],
     required: ['description'],
     label: 'garancijsko prijavo',
     join: `SELECT w.*, p.title AS project_title, p.address AS project_address, c.name AS client_name
@@ -714,6 +723,107 @@ app.post('/api/quotes/:id/share', auth, guard('quotes', 'write'), async (req, re
     accepted_ip: q.accepted_ip || '',
     viewed_at: q.viewed_at || '',
     has_sig: !!q.accepted_sig,
+  });
+});
+
+// ── javna stran garancijske prijave (v3.9) ──────────────────────────────────
+// Stranka dobi povezavo v e-pošti, ko pisarna prijavo reši. Na strani vidi
+// status, kaj je bilo narejeno in svoje fotografije ter zapisnik natisne ali
+// shrani kot PDF — brez prijave v aplikacijo.
+const claimByToken = async (token) =>
+  token ? await dbq.get('SELECT * FROM warranty_claims WHERE notify_token = ?', String(token)) : null;
+
+async function publicClaimPayload(c) {
+  const project = c.project_id ? await dbq.get('SELECT * FROM projects WHERE id=?', c.project_id) : null;
+  const client = c.client_id ? await dbq.get('SELECT * FROM clients WHERE id=?', c.client_id) : null;
+  let photos = [];
+  if (Array.isArray(c.photos)) photos = c.photos;
+  else { try { photos = JSON.parse(c.photos || '[]'); } catch (e) { photos = []; } }
+  return {
+    number: c.number,
+    gl_number: c.gl_number,
+    date: c.date,
+    kind: c.kind,
+    description: c.description,
+    status: c.status,
+    resolution: c.resolution,
+    resolved_at: c.resolved_at,
+    resolved_by: c.resolved_by,
+    notified_at: c.notified_at,
+    photos,
+    client_name: client ? client.name : '',
+    project_title: project ? project.title : '',
+    project_address: project ? project.address : '',
+    company: {
+      name: 'Roksal d.o.o.',
+      address: 'Ljubljanska cesta 24, 4000 Kranj',
+      phone: '04 201 55 20',
+      email: 'info@roksal.com',
+    },
+  };
+}
+
+app.get('/api/public/claim/:token', async (req, res) => {
+  const c = await claimByToken(req.params.token);
+  if (!c) return res.status(404).json({ error: 'Prijava ne obstaja ali je povezava preklicana.' });
+  res.json(await publicClaimPayload(c));
+});
+
+// ── obvestilo stranki o prijavi (pisarna) ───────────────────────────────────
+app.post('/api/warranty_claims/:id/notify', auth, guard('warranty_claims', 'update'), async (req, res) => {
+  const c = await dbq.get('SELECT * FROM warranty_claims WHERE id=?', req.params.id);
+  if (!c) return res.status(404).json({ error: 'Prijava ni najdena.' });
+  const client = c.client_id ? await dbq.get('SELECT * FROM clients WHERE id=?', c.client_id) : null;
+  const b = req.body || {};
+  const recipient = String(b.recipient || (client && client.email) || '').trim();
+  if (!recipient) return res.status(400).json({ error: 'Stranka nima e-pošte — vnesite naslov.' });
+
+  let token = c.notify_token || '';
+  if (!token) {
+    token = crypto.randomBytes(12).toString('hex');
+    await dbq.run('UPDATE warranty_claims SET notify_token=? WHERE id=?', token, c.id);
+  }
+  const proto = (req.headers['x-forwarded-proto'] || req.protocol || 'http').split(',')[0];
+  const host = req.headers['x-forwarded-host'] || req.headers.host || 'localhost:3000';
+  const url = `${proto}://${host}/prijava.html?t=${token}`;
+
+  const statusLabel = { nova: 'nova', v_obdelavi: 'v obdelavi', resena: 'rešena', zavrnjena: 'zavrnjena' }[c.status] || c.status;
+  const subject = String(b.subject || `Garancijska prijava ${c.number} — ${statusLabel}`).slice(0, 160);
+  const text = String(b.body || [
+    'Pozdravljeni,',
+    '',
+    `vaša garancijska prijava ${c.number}${c.gl_number ? ` (garancijski list ${c.gl_number})` : ''} je v stanju: ${statusLabel}.`,
+    c.resolution ? `Kaj je bilo narejeno: ${c.resolution}` : '',
+    '',
+    'Podrobnosti in zapisnik za tisk:',
+    url,
+    '',
+    'Lep dan,',
+    'Roksal d.o.o.',
+  ].filter((l) => l !== '').join('\n')).slice(0, 2000);
+
+  const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
+  const info = await dbq.run(`INSERT INTO notifications (schedule_id, project_id, client_id, channel, template, recipient,
+      subject, body, status, error, sent_at, sent_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+    null, c.project_id || null, c.client_id || null, 'email', 'garancija', recipient, subject, text, 'demo', '', now, req.user?.name || '');
+  const rec = await dbq.get('SELECT * FROM notifications WHERE id=?', info.lastInsertRowid);
+  const result = await deliverNotification(rec);
+  await dbq.run('UPDATE notifications SET status=?, error=? WHERE id=?', result.status, result.error || '', rec.id);
+  await dbq.run('UPDATE warranty_claims SET notified_at=? WHERE id=?', now, c.id);
+  await logActivity(req.user, `obvesti stranko o prijavi ${c.number}${result.status === 'poslano' ? '' : ' — zabeleženo'}`);
+
+  res.status(201).json({
+    ok: true,
+    token,
+    url,
+    path: `/prijava.html?t=${token}`,
+    recipient,
+    subject,
+    body: text,
+    delivered: result.status,
+    error: result.error || '',
+    notified_at: now,
+    notification: await dbq.get('SELECT * FROM notifications WHERE id=?', rec.id),
   });
 });
 

@@ -31,6 +31,9 @@ const STATEMENTS = [
     photos text DEFAULT '[]', status text DEFAULT 'nova', resolution text DEFAULT '',
     resolved_at text DEFAULT '', resolved_by text DEFAULT '', created_by text DEFAULT '',
     created_at text DEFAULT to_char(now() AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI:SS'))`,
+  // v3.9 — obvestilo stranki o rešeni prijavi (javna povezava)
+  `ALTER TABLE warranty_claims ADD COLUMN IF NOT EXISTS notify_token text DEFAULT ''`,
+  `ALTER TABLE warranty_claims ADD COLUMN IF NOT EXISTS notified_at text DEFAULT ''`,
 ];
 
 (async () => {

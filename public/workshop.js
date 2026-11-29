@@ -118,9 +118,25 @@ function wsBars(pieces) {
   return out;
 }
 
+// ── v3.13: odseki načrta (A/B/C …) — za lomljene ograje ─────────────────────
+function wsSegs(d) {
+  let raw = d && d.segments;
+  if (typeof raw === 'string') { try { raw = JSON.parse(raw || '[]'); } catch (e) { raw = []; } }
+  if (!Array.isArray(raw)) return [];
+  // prenaša oba zapisa: {label, length_cm} (iz izmere) in {label, cm} (iz urejevalnika)
+  return raw
+    .map((x, i) => ({
+      label: String((x && x.label) || 'ABCDEFGHIJKL'[i] || 'S' + (i + 1)),
+      cm: Number(x && (x.cm || x.length_cm)) || 0,
+    }))
+    .filter((x) => x.cm > 0);
+}
+
 // ── model: ograja ───────────────────────────────────────────────────────────
 function wsFenceModel(d) {
-  const L = Math.max(50, Number(d.length_cm) || 100);      // cm
+  const segs0 = wsSegs(d).map((x, i) => ({ ...x, label: x.label || 'ABCDEFGHIJKL'[i] }));
+  const multi = segs0.length > 1;
+  const L = multi ? segs0.reduce((a, x) => a + x.cm, 0) : Math.max(50, Number(d.length_cm) || 100); // cm
   const H = Math.max(40, Number(d.height_cm) || 110);      // cm
   const S = Math.max(40, Number(d.post_spacing) || 120);   // cm
   const post = Math.max(30, Number(d.post_size) || 68);    // mm
@@ -129,12 +145,20 @@ function wsFenceModel(d) {
   const vertical = d.board_dir === 'pokoncno';
   const Wmm = L * 10, Hmm = H * 10;
 
-  const n = Math.max(1, Math.ceil(L / S));            // polj
-  const step = Wmm / n;                               // mm med osmi stebrov
-  const posts = n + 1;
-  const clearPanel = Math.round(step - post);         // svetla širina polja
+  // polja in stebri: pri odsekih se vsak odsek deli sam, vogal med odsekoma je en steber
+  const runs = multi ? segs0.map((x) => ({ label: x.label, cm: x.cm, n: Math.max(1, Math.ceil(x.cm / S)) }))
+    : [{ label: 'A', cm: L, n: Math.max(1, Math.ceil(L / S)) }];
+  const n = runs.reduce((a, r) => a + r.n, 0);
+  const step = Wmm / n;                                   // povprečno polje (za enojno izvedbo)
+  const posts = multi ? runs.reduce((a, r) => a + r.n, 0) + 1 : runs[0].n + 1;
+  const clearPanel = Math.round((runs[0].cm * 10) / runs[0].n - post);
   const topRail = 60, botRail = 40;
   const clearH = Math.round(Hmm - topRail - botRail);
+  const segInfo = runs.map((r) => ({
+    label: r.label, L: r.cm, n: r.n, posts: r.n,
+    step: Math.round((r.cm * 10) / r.n),
+    clearPanel: Math.round((r.cm * 10) / r.n - post),
+  }));
 
   const pieces = [];
   const boards = [];
@@ -142,33 +166,39 @@ function wsFenceModel(d) {
     const rows = Math.max(1, Math.floor((clearH + gap) / (bw + gap)));
     const usedH = rows * bw + (rows - 1) * gap;
     for (let r = 0; r < rows; r++) boards.push({ y: usedH - (r + 1) * bw - r * gap, h: bw });
-    pieces.push({ key: 'deska140', len: clearPanel, qty: rows * n });
-    pieces.push({ key: 'letva60', len: Math.round(Wmm), qty: 2 });
+    runs.forEach((r) => {
+      pieces.push({ key: 'deska140', len: Math.round((r.cm * 10) / r.n - post), qty: rows * r.n });
+      pieces.push({ key: 'letva60', len: Math.round(r.cm * 10), qty: 2 });
+    });
     pieces.push({ key: 'steber68', len: Math.round(Hmm), qty: posts });
     pieces.push({ key: 'vijak', len: 1, qty: rows * n * 4 });
     pieces.push({ key: 'pritrdilo', len: 1, qty: posts });
     return {
       kind: 'fence', L, H, Wmm, Hmm, n, step, posts, post, clearPanel, bw, gap, vertical,
-      rows, clearH, topRail, botRail, boards,
+      rows, clearH, topRail, botRail, boards, multi, segs: segInfo,
       bars: wsBars(pieces),
       areaM2: (Wmm * Hmm) / 1e6,
       lineM: Wmm / 1000,
       wastePct: 0,
-      notes: [`Ostanek višine nad deskami: ${Math.round(clearH - usedH)} mm (zaprt z letvijo).`],
+      notes: [`Ostanek višine nad deskami: ${Math.round(clearH - usedH)} mm (zaprt z letvijo).`]
+        .concat(multi ? [`Odseki: ${segInfo.map((x) => `${x.label} ${(x.L / 100).toFixed(2).replace('.', ',')} m`).join(' + ')} — razrez poteka čez vse odseke, ostanki se porabijo.`] : []),
       warning: clearPanel < 2 * bw ? ['Svetla širina polja je manjša od 2 desk — preverite razmik stebrov.'] : [],
     };
   }
   // pokončne deske
   const cols = Math.max(1, Math.floor((Wmm + gap) / (bw + gap)));
   for (let c = 0; c < cols; c++) boards.push({ x: c * (bw + gap), h: bw });
-  pieces.push({ key: 'deska140', len: clearH, qty: cols });
-  pieces.push({ key: 'letva60', len: Math.round(Wmm), qty: 2 });
+  runs.forEach((r) => {
+    const c2 = Math.max(1, Math.floor((r.cm * 10 + gap) / (bw + gap)));
+    pieces.push({ key: 'deska140', len: clearH, qty: c2 });
+    pieces.push({ key: 'letva60', len: Math.round(r.cm * 10), qty: 2 });
+  });
   pieces.push({ key: 'steber68', len: Math.round(Hmm), qty: posts });
   pieces.push({ key: 'vijak', len: 1, qty: cols * 4 });
   pieces.push({ key: 'pritrdilo', len: 1, qty: posts });
   return {
     kind: 'fence', L, H, Wmm, Hmm, n, step, posts, post, clearPanel, bw, gap, vertical,
-    rows: 1, cols, clearH, topRail, botRail, boards,
+    rows: 1, cols, clearH, topRail, botRail, boards, multi, segs: segInfo,
     bars: wsBars(pieces), areaM2: (Wmm * Hmm) / 1e6, lineM: Wmm / 1000,
     notes: [`Pokončne deske: ${cols} kos po ${Math.round(clearH)} mm.`], warning: [],
   };
@@ -337,11 +367,45 @@ function buildWorkshopSvg(d, model, opt = {}) {
 
   // ── glavni pogled
   el.push(`<rect x="${main.x}" y="${main.y}" width="${main.w}" height="${main.h}" fill="none" stroke="${LINE}"/>`);
-  const mainLabel = m.kind === 'fence' ? 'POGLED' : m.kind === 'deck' ? 'TLORIS' : 'POGLED';
+  const multi = !!(m.multi && m.segs && m.segs.length > 1) && m.kind === 'fence';
+  const mainLabel = m.kind === 'fence' ? (multi ? 'POGLED · razvito po odsekih' : 'POGLED') : m.kind === 'deck' ? 'TLORIS' : 'POGLED';
   el.push(t(main.x + 12, main.y + 18, `${mainLabel} · ${m.kind === 'wall' ? 'razpored desk' : m.kind === 'deck' ? 'razpored desk in nosilcev' : 'razpored stebrov in desk'}`, 10.5, '700', 'start', MUT));
-  const draw = m.kind === 'fence' ? wsDrawFence(main.x + 24, main.y + 34, main.w - 48, main.h - 74, m, 1)
-    : m.kind === 'deck' ? wsDrawDeck(main.x + 24, main.y + 34, main.w - 48, main.h - 74, m, 1)
-    : wsDrawWall(main.x + 24, main.y + 34, main.w - 48, main.h - 74, m, 1);
+  let draw = '';
+  if (multi) {
+    // razviti pogled: odseki drug ob drugem, širina sorazmerna z dolžino
+    const bx = main.x + 24, by = main.y + 56, bw2 = main.w - 48;
+    const gapS = 7;
+    const stripH = 148, yTop = by;
+    const avail = bw2 - gapS * (m.segs.length - 1);
+    const total = m.segs.reduce((a, x) => a + x.L, 0) || 1;
+    let cx = bx;
+    m.segs.forEach((sg, i) => {
+      const wSeg = Math.max(34, (sg.L / total) * avail);
+      const sub = wsFenceModel({ ...d, segments: [], length_cm: sg.L });
+      // shematski pogled odseka: steber = pokončna črta, deska = vodoravna
+      draw += `<rect x="${cx}" y="${yTop}" width="${wSeg}" height="${stripH}" fill="#fcfaf7" stroke="${LINE}"/>`;
+      const rowsB = Math.max(1, Math.min(12, sub.rows || 6));
+      for (let r = 1; r < rowsB; r++) {
+        const yy = yTop + (stripH / rowsB) * r;
+        draw += `<line x1="${cx + 1}" y1="${yy.toFixed(1)}" x2="${(cx + wSeg - 1).toFixed(1)}" y2="${yy.toFixed(1)}" stroke="#e7ded2" stroke-width="1"/>`;
+      }
+      const pcs = Math.max(2, Math.min(28, sub.posts));
+      for (let k = 0; k < pcs; k++) {
+        const px = cx + (wSeg / (pcs - 1)) * k;
+        draw += `<line x1="${px.toFixed(1)}" y1="${yTop - 3}" x2="${px.toFixed(1)}" y2="${yTop + stripH + 3}" stroke="${k === 0 || k === pcs - 1 ? ACC : '#9c948c'}" stroke-width="${k === 0 || k === pcs - 1 ? 2 : 1}"/>`;
+      }
+      // vogal med odsekoma = skupni steber
+      if (i < m.segs.length - 1) draw += `<circle cx="${(cx + wSeg + gapS / 2).toFixed(1)}" cy="${yTop + stripH + 11}" r="3.2" fill="${ACC}"/>`;
+      draw += t(cx + wSeg / 2, yTop - 9, `${sg.label}`, 10, '700', 'middle', ACC);
+      draw += t(cx + wSeg / 2, yTop + stripH + 26, `${(sg.L / 100).toFixed(2).replace('.', ',')} m · ${sub.posts} st.`, 8.4, '400', 'middle', MUT);
+      draw += t(cx + wSeg / 2, yTop + stripH + 38, `${sub.n} polj`, 8.0, '400', 'middle', '#8a827b');
+      cx += wSeg + gapS;
+    });
+    draw += t(bx, yTop + stripH + 62, 'RAZVITO — odseki po meritvi, koti med njimi so označeni s točko (skupni steber). Skupna dolžina ' +
+      (m.lineM).toFixed(2).replace('.', ',') + ' m, ' + m.posts + ' stebrov, ' + m.n + ' polj.', 8.6, '400', 'start', MUT);
+  } else if (m.kind === 'fence') draw = wsDrawFence(main.x + 24, main.y + 34, main.w - 48, main.h - 74, m, 1);
+  else if (m.kind === 'deck') draw = wsDrawDeck(main.x + 24, main.y + 34, main.w - 48, main.h - 74, m, 1);
+  else draw = wsDrawWall(main.x + 24, main.y + 34, main.w - 48, main.h - 74, m, 1);
   el.push(draw);
 
   // ── prerez
@@ -374,9 +438,9 @@ function buildWorkshopSvg(d, model, opt = {}) {
   let cy = cutBox.y + 34;
   el.push(t(cX.code, cy, 'KODA', 7.8, '700', 'start', MUT));
   el.push(t(cX.name, cy, 'PROFIL', 7.8, '700', 'start', MUT));
-  el.push(t(cX.len, cy, 'DOL. mm', 7.8, '700', 'end', MUT));
+  el.push(t(cX.len, cy, 'mm', 7.8, '700', 'end', MUT));
   el.push(t(cX.qty, cy, 'KOS', 7.8, '700', 'end', MUT));
-  el.push(t(cX.m, cy, 'SKUPAJ m', 7.8, '700', 'end', MUT));
+  el.push(t(cX.m, cy, 'M', 7.8, '700', 'end', MUT));
   cy += 5;
   el.push(`<line x1="${cutBox.x + 8}" y1="${cy}" x2="${cutBox.x + cutBox.w - 8}" y2="${cy}" stroke="${LINE}"/>`);
   cy += 13;
@@ -411,7 +475,8 @@ function buildWorkshopSvg(d, model, opt = {}) {
   el.push(`<rect x="${sumBox.x}" y="${sumBox.y}" width="${sumBox.w}" height="${sumBox.h}" fill="none" stroke="${LINE}"/>`);
   el.push(t(sumBox.x + 10, sumBox.y + 17, 'POVZETEK', 10.5, '700'));
   const sumRows = [
-    ['Površina / dolžina', m.kind === 'fence' ? `${(m.lineM).toFixed(2).replace('.', ',')} m · ${m.areaM2.toFixed(2).replace('.', ',')} m²` : `${m.areaM2.toFixed(2).replace('.', ',')} m²`],
+    ...(m.kind === 'fence' ? [['Dolžina (obseg)', `${m.lineM.toFixed(2).replace('.', ',')} m`]] : []),
+    ['Površina', `${m.areaM2.toFixed(2).replace('.', ',')} m²`],
     ['Masa (brez vijakov)', `${Math.round(m.kg)} kg`],
     ['Material', money(m.material)],
     [`Montaža (${m.montaza.unit})`, `${num(m.montaza.qty)} ${m.montaza.unit} · ${money(m.montaza.sum)}`],
@@ -635,6 +700,21 @@ function wsMiniSvg(m) {
     <rect width="${W}" height="${H}" fill="#fff"/>${body}</svg>`;
 }
 
+// ─── v3.13: ali je meritev, iz katere je načrt, preverjena (kontrolna mera)
+function wsAccuracyBadge(d) {
+  const mm = (S.data.measurements || []).find((x) => Number(x.id) === Number(d.measurement_id));
+  if (!mm) return '<span class="acc-badge acc-none">brez izmere</span>';
+  const pct = Number(mm.accuracy_pct) || 0;
+  if (!pct || !mm.checked_at) return '<span class="acc-badge acc-none">meritev ni preverjena</span>';
+  const cls = pct <= 1.5 ? 'acc-ok' : pct <= 3 ? 'acc-warn' : 'acc-bad';
+  return `<span class="acc-badge ${cls}">meritev preverjena ±${String(pct).replace('.', ',')} %</span>`;
+}
+function wsNeedsAccuracyCheck(d) {
+  const mm = (S.data.measurements || []).find((x) => Number(x.id) === Number(d.measurement_id));
+  if (!mm) return false;
+  return !(Number(mm.accuracy_pct) > 0 && mm.checked_at);
+}
+
 // ── seznam načrtov ──────────────────────────────────────────────────────────
 async function renderWorkshop() {
   const view = document.getElementById('view');
@@ -685,7 +765,8 @@ async function renderWorkshop() {
         </div>
         <div class="mc-body">
           <h4>${esc(d.title)}</h4>
-          <div class="muted" style="font-size:12.5px">${esc(d.project_title || 'Brez naročila')} · ${dims}</div>
+          <div class="muted" style="font-size:12.5px">${esc(d.project_title || 'Brez naročila')} · ${dims}${m.segs && m.segs.length > 1 ? ` · odseki ${m.segs.map((x) => x.label).join('+')}` : ''}</div>
+          <div style="margin-top:4px">${wsAccuracyBadge(d)}</div>
           <div class="mc-meta">
             <span>${icon('layers', 13)} ${m.barsCount} palic · ${m.piecesCount} kosov</span>
             <span>${icon('box', 13)} ${Math.round(m.kg)} kg</span>
@@ -760,15 +841,31 @@ function openWorkshopPicker() {
     const mm = (S.data.measurements || []).find((x) => x.id === Number(el.dataset.pick));
     if (!mm) return;
     const geo = typeof measureGeo === 'function' ? measureGeo(mm) : null;
+    // v3.13: dolžina po izbrani osnovi (obseg / najdaljša stranica) + odseki A/B/C
+    let lengthCm = 0;
+    let segs = [];
+    if (geo) {
+      if (mm.kind === 'ograja' && typeof fenceRun === 'function') {
+        const run = fenceRun(mm, geo);
+        lengthCm = Math.round(run.L);
+        if (run.basis === 'obseg' && geo.sidesInfo && geo.sidesInfo.length > 1) {
+          segs = geo.sidesInfo.map((x) => ({ label: x.label, cm: Math.round(x.cm) }));
+        }
+      } else {
+        lengthCm = Math.round(geo.maxSideCm || geo.widthCm);
+      }
+    }
     closeModal();
     openWorkshopEditor(null, {
       measurement_id: mm.id,
       project_id: mm.project_id || '',
       title: mm.title,
       system: mm.kind,
-      length_cm: geo ? Math.round(geo.maxSideCm || geo.widthCm) : 0,
+      length_cm: lengthCm,
       height_cm: Number(mm.height_cm) || 0,
       post_spacing: Number(mm.post_spacing) || 0,
+      segments: segs,
+      accuracy_pct: Number(mm.accuracy_pct) || 0,
     });
   }));
 }
@@ -813,6 +910,12 @@ function openWorkshopEditor(row = null, preset = null) {
         <div class="field"><label>Status</label>
           <select class="input" name="status">${Object.keys(WS_STATUS).map((k) =>
             `<option value="${k}" ${(src.status || 'osnutek') === k ? 'selected' : ''}>${esc(WS_STATUS[k].label)}</option>`).join('')}</select></div>
+        <div class="field" style="grid-column:1/-1" id="ws-segs-field"><label>Odseki <span class="muted">— pri lomljeni (L/U) ograji; vogal med odsekoma je en steber</span></label>
+          <div id="ws-segs" class="ws-segs"></div>
+          <div style="display:flex;gap:8px;align-items:center;margin-top:6px">
+            <button type="button" class="btn btn-sm btn-ghost" id="ws-seg-add">${icon('plus', 13)} Dodaj odsek</button>
+            <span class="hint" id="ws-seg-total"></span>
+          </div></div>
         <div class="field" style="grid-column:1/-1"><label>Opomba k reviziji / tehnologiji</label>
           <input class="input" name="rev_note" value="${esc(src.rev_note || '')}" placeholder="npr. R2 – kupec znižal ograjo na 100 cm" /></div>
         <div class="field" style="grid-column:1/-1"><label>Opombe za delavnico</label>
@@ -836,12 +939,59 @@ function openWorkshopEditor(row = null, preset = null) {
   });
 
   const form = m.querySelector('#ws-form');
+
+  // ── v3.13: odseki (A/B/C …)
+  let segs = wsSegs(src);
+  const segBox = m.querySelector('#ws-segs');
+  const renderSegs = () => {
+    const multi = segs.length > 1;
+    segBox.innerHTML = segs.length
+      ? segs.map((x, i) => `<div class="ws-seg-row" data-seg="${i}">
+          <span class="ws-seg-l">${esc(x.label)}</span>
+          <input class="input" type="number" min="10" step="1" data-seg-len="${i}" value="${Math.round(x.cm)}" />
+          <span class="muted">cm</span>
+          <button type="button" class="btn btn-ghost btn-icon" data-seg-del="${i}" style="color:#b91c1c">${icon('trash', 13)}</button>
+        </div>`).join('')
+      : `<div class="hint">Brez odsekov — načrt je ena ravna izvedba z dolžino, ki jo vpišete zgoraj.</div>`;
+    const lenInput = form.querySelector('[name="length_cm"]');
+    if (lenInput) {
+      lenInput.readOnly = multi;
+      lenInput.style.background = multi ? '#f7f4ef' : '';
+      if (multi) lenInput.value = Math.round(segs.reduce((a, x) => a + x.cm, 0));
+    }
+    m.querySelector('#ws-seg-total').textContent = multi
+      ? `Skupaj ${num(segs.reduce((a, x) => a + x.cm, 0) / 100)} m · ${segs.length} odseki`
+      : '';
+    segBox.querySelectorAll('[data-seg-len]').forEach((inp) => inp.addEventListener('input', () => {
+      const i = Number(inp.dataset.segLen);
+      segs[i].cm = Number(inp.value) || 0;
+      const lenInput2 = form.querySelector('[name="length_cm"]');
+      if (segs.length > 1 && lenInput2) lenInput2.value = Math.round(segs.reduce((a, x) => a + x.cm, 0));
+      m.querySelector('#ws-seg-total').textContent = segs.length > 1
+        ? `Skupaj ${num(segs.reduce((a, x) => a + x.cm, 0) / 100)} m · ${segs.length} odseki` : '';
+      refresh();
+    }));
+    segBox.querySelectorAll('[data-seg-del]').forEach((b) => b.addEventListener('click', () => {
+      segs = segs.filter((_, i) => i !== Number(b.dataset.segDel));
+      segs.forEach((x, i) => { x.label = 'ABCDEFGHIJKL'[i] || 'S' + (i + 1); });
+      renderSegs(); refresh();
+    }));
+  };
+  m.querySelector('#ws-seg-add').addEventListener('click', () => {
+    const i = segs.length;
+    segs.push({ label: 'ABCDEFGHIJKL'[i] || 'S' + (i + 1), cm: 0 });
+    renderSegs(); refresh();
+  });
+
   const read = () => {
     const v = {};
     ['title', 'system', 'project_id', 'length_cm', 'height_cm', 'post_spacing', 'post_size', 'board_w', 'board_gap', 'board_dir', 'status', 'rev_note', 'notes']
       .forEach((k) => { const el = form.querySelector(`[name="${k}"]`); v[k] = el ? el.value : ''; });
     ['length_cm', 'height_cm', 'post_spacing', 'post_size', 'board_w', 'board_gap'].forEach((k) => { v[k] = Number(v[k]) || 0; });
     v.measurement_id = src.measurement_id || null;
+    const good = segs.filter((x) => x.cm > 0);
+    v.segments = good;
+    if (good.length > 1) v.length_cm = good.reduce((a, x) => a + x.cm, 0);
     return v;
   };
 
@@ -873,6 +1023,16 @@ function openWorkshopEditor(row = null, preset = null) {
   const save = async (openAfter) => {
     const v = read();
     const err = m.querySelector('#ws-err');
+    // v3.13: risba, ki gre v izdelavo, naj ne temelji na nepreverjeni meritvi
+    if (['izdan', 'izdelava'].includes(v.status) && !save._ack && wsNeedsAccuracyCheck({ measurement_id: src.measurement_id })) {
+      confirmDialog({
+        title: 'Meritev ni preverjena',
+        text: 'Izmera, iz katere je ta načrt, nima <b>kontrolne mere</b> — odstopanje ni znano. Ali vseeno izdate risbo v izdelavo?',
+        confirmLabel: 'Vseeno izdaj',
+        onConfirm: async () => { save._ack = true; await save(openAfter); },
+      });
+      return;
+    }
     if (!v.title.trim()) {
       err.textContent = 'Vnesite naziv načrta.';
       err.classList.add('show');
@@ -888,7 +1048,9 @@ function openWorkshopEditor(row = null, preset = null) {
     let log = (isEdit && Array.isArray(row.rev_log)) ? row.rev_log.slice() : [];
     if (isEdit) {
       const dimKeys = ['length_cm', 'height_cm', 'post_spacing', 'post_size', 'board_w', 'board_gap', 'board_dir', 'system'];
-      const changed = dimKeys.some((k) => String(Number(row[k]) || row[k] || '') !== String(Number(v[k]) || v[k] || ''));
+      const segKey = (arr) => (arr || []).map((x) => `${x.label}:${Math.round(Number(x.cm) || Number(x.length_cm) || 0)}`).join('|');
+      const changed = dimKeys.some((k) => String(Number(row[k]) || row[k] || '') !== String(Number(v[k]) || v[k] || ''))
+        || segKey(wsSegs(row)) !== segKey(v.segments);
       if (changed) {
         rev += 1;
         log.push({ rev, at: new Date().toISOString().slice(0, 10), note: v.rev_note || 'sprememba mer' });
@@ -898,7 +1060,7 @@ function openWorkshopEditor(row = null, preset = null) {
     } else {
       log = [{ rev: 1, at: new Date().toISOString().slice(0, 10), note: v.rev_note || 'prva izdaja' }];
     }
-    const payload = { ...v, rev, rev_log: log };
+    const payload = { ...v, segments: JSON.stringify(v.segments || []), rev, rev_log: log };
     const btn = m.querySelector('#ws-save');
     btn.disabled = true;
     btn.textContent = 'Shranjujem …';
@@ -928,6 +1090,7 @@ function openWorkshopEditor(row = null, preset = null) {
 
   m.querySelector('#ws-save').addEventListener('click', () => save(false));
   m.querySelector('#ws-save-preview').addEventListener('click', () => save(true));
+  renderSegs();
   refresh();
   setTimeout(() => form.querySelector('[name="title"]')?.focus(), 60);
 }

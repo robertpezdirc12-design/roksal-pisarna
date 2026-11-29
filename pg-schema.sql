@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS drawings (
   rev integer,
   rev_note text,
   rev_log text,
+  segments text DEFAULT '[]',
   notes text,
   created_at text DEFAULT to_char(now() AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI:SS'),
   updated_at text
@@ -135,7 +136,10 @@ CREATE TABLE IF NOT EXISTS measurements (
   status text,
   created_by text,
   drawing_id integer,
-  quote_id integer
+  quote_id integer,
+  accuracy_pct double precision DEFAULT 0,
+  checked_at text DEFAULT '',
+  length_basis text DEFAULT 'obseg'
 );
 
 CREATE TABLE IF NOT EXISTS notifications (

@@ -147,7 +147,12 @@ function buildFieldPackSvg(ctx) {
     );
     e += fpText(mx + 12, my + mh - 8, 'Mere iz fotografije — pred montažo preveri nosilce in višino zaključka.', 7.5, '400', 'start', FP_MUT);
   } else if (measurement && geo) {
-    e += fpText(mx + mw / 2, my + mh / 2, `${fmtCm(geo.maxSideCm)} · ${num(geo.areaM2)} m²`, 13, '700', 'middle', FP_ACC);
+    // v3.13: pri ograji šteje obseg (lomljena izvedba), ne najdaljša stranica
+    const run = (measurement.kind === 'ograja' && typeof fenceRun === 'function') ? fenceRun(measurement, geo) : null;
+    const lenTxt = run
+      ? `${fmtCm(run.L)}${run.sides && run.sides.length > 1 ? ` obsega (${sidesText(run.sides)})` : ''}`
+      : `${fmtCm(geo.maxSideCm)} · ${num(geo.areaM2)} m²`;
+    e += fpText(mx + mw / 2, my + mh / 2, lenTxt, run ? 11 : 13, '700', 'middle', FP_ACC);
     e += fpText(mx + 12, my + mh - 8, `Izmera »${measurement.title}« — brez orisa, glej prilogo.`, 7.5, '400', 'start', FP_MUT);
   } else {
     e += fpText(mx + mw / 2, my + mh / 2 - 6, 'Za to naročilo še ni izmere.', 10, '600', 'middle', FP_MUT);

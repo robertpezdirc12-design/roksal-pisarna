@@ -5,6 +5,52 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.13.0 — 29. 11. 2026
+
+**Tema:** tehnični paket objekta, 1. in 2. sklop — **odseki in obseg** ter
+**kontrolna mera s tolerancami**. Lomljena (L/U) ograja se odslej meri, ceni in reže po
+**odsekih**, ne po najdaljši stranici; vsaka izmera lahko nosi **preverjeno natančnost**,
+ki potuje z risbo do delavnice.
+
+### Nove zmogljivosti
+
+* **Osnova količin (Sklop 1)** — v urejevalniku izmere je nov blok **„Količine ograje — kaj
+  naj se šteje?“**: vsaka stranica orisa je svoj odsek (A, B, C …), izbirate pa med
+  **po obsegu odsekov** (privzeto) in **po najdaljši stranici**. Število stebrov se šteje
+  **po odsekih** (`Σ ceil(odsek / razmik) + 1`), vogal med odsekoma je **en skupni steber**.
+  Izbira se shrani v izmeri (`length_basis`) in se upošteva povsod: v količinah za ponudbo,
+  v meritvenem listu na terenu, v delavniški risbi in v razrezu.
+* **Kontrolna mera in toleranca (Sklop 2)** — v izmeri označite odsek kot **kontrolno mero**
+  in vpišete **izmerjeno dolžino na terenu**; aplikacija primerja terensko mero, mero iz
+  fotografije in odstopanje v % ter pokaže sodbo: **≤1,5 % = v redu**, **≤3 % = preveri**,
+  **>3 % = popravi oris**. Rezultat (`accuracy_pct`, `checked_at`) se shrani kot dokaz in se
+  prikaže kot značka na seznamu izmer, v glavi delavniške risbe in na načrtu.
+* **Delavnica po odsekih** — načrt lahko nosi **odseke** (`segments`); risba dobi
+  **razviti pogled** (odseki drug ob drugem, sorazmerno z dolžino, označeni vogali), razrezna
+  lista pa reže **čez vse odseke v enem teku z enakimi palicami** — ostanki enega odseka se
+  porabijo v naslednjem. Revizija se dvigne tudi ob spremembi odsekov.
+* **Varovalka pri izdaji** — če risba prehaja v *izdan/izdelava*, izmera pa **nima kontrolne
+  mere**, aplikacija vpraša za potrditev („Meritev ni preverjena“) in dogodek ostane v revizijah.
+* **Ponudba in količine** — postavke ograje se glasijo npr. *„WPC ograja DP57, 100 cm (m) ·
+  odseki A 10 m + B 4 m + C 6 m + D 6 m + E 4 m + F 10 m“* s količino **po obsegu** (40 m)
+  in številom stebrov po odsekih (37 kos); terasa in napušč dobita vrstici **robna deska /
+  zaključni rob in obroba (m)**.
+
+### Podatkovni model
+
+* `measurements` +`length_basis TEXT DEFAULT 'obseg'`, +`accuracy_pct REAL DEFAULT 0`,
+  +`checked_at TEXT DEFAULT ''`; `drawings` +`segments TEXT DEFAULT '[]'`.
+  Migracija se izvede samodejno (SQLite in Postgres).
+
+### Preizkus
+
+* L-ograja 10 + 4 + 6 + 6 + 4 + 10 m: obseg **40,00 m**, **37 stebrov** po odsekih,
+  ponudba **40 m × 132 €** (5.280 €) + 37 × 38 € + komplet 145 € + montaža 40 m × 45 €,
+  razrez 40 m v enem teku; kontrola 82 cm teren / 83 cm foto = **0,6 % → v redu**.
+* Demo in vloge: 19/19 strani brez napak (rok, nina), 10/10 (petra, igor).
+
+---
+
 ## v3.12.0 — 29. 11. 2026
 
 **Tema:** zanka se sklene. Ko pisarna prijavo reši, lahko **stranka sama oceni rešitev**

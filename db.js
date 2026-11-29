@@ -129,6 +129,9 @@ CREATE TABLE IF NOT EXISTS measurements (
   height_cm REAL NOT NULL DEFAULT 100,
   post_spacing REAL NOT NULL DEFAULT 120,
   persp TEXT DEFAULT '',
+  accuracy_pct REAL DEFAULT 0,
+  checked_at TEXT DEFAULT '',
+  length_basis TEXT DEFAULT 'obseg',
   notes TEXT DEFAULT '',
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -185,6 +188,7 @@ CREATE TABLE IF NOT EXISTS drawings (
   rev INTEGER NOT NULL DEFAULT 1,
   rev_note TEXT DEFAULT '',
   rev_log TEXT NOT NULL DEFAULT '[]',
+  segments TEXT NOT NULL DEFAULT '[]',
   notes TEXT DEFAULT '',
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -361,7 +365,17 @@ try {
   for (const [name, type] of add29) {
     if (!cols.includes(name)) db.exec(`ALTER TABLE measurements ADD COLUMN ${name} ${type}`);
   }
+  // v3.13: kontrolna mera (odstopanje meritve v %) in odseki pri načrtu
+  [['accuracy_pct', 'REAL DEFAULT 0'], ['checked_at', "TEXT DEFAULT ''"], ['length_basis', "TEXT DEFAULT 'obseg'"]].forEach(([name, type]) => {
+    if (!cols.includes(name)) db.exec(`ALTER TABLE measurements ADD COLUMN ${name} ${type}`);
+  });
 } catch (e) { console.error('migracija measurements:', e.message); }
+
+// migracija v3.13: odseki (A/B/C) pri delavniški risbi
+try {
+  const dcols = db.prepare('PRAGMA table_info(drawings)').all().map((c) => c.name);
+  if (!dcols.includes('segments')) db.exec("ALTER TABLE drawings ADD COLUMN segments TEXT DEFAULT '[]'");
+} catch (e) { console.error('migracija drawings:', e.message); }
 
 // migracija v3.9: obvestilo stranki o rešeni garancijski prijavi
 try {

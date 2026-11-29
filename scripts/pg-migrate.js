@@ -41,6 +41,11 @@ const STATEMENTS = [
   `ALTER TABLE warranty_claims ADD COLUMN IF NOT EXISTS rating integer DEFAULT 0`,
   `ALTER TABLE warranty_claims ADD COLUMN IF NOT EXISTS rating_text text DEFAULT ''`,
   `ALTER TABLE warranty_claims ADD COLUMN IF NOT EXISTS rated_at text DEFAULT ''`,
+  // v3.13 — odseki pri delavniški risbi in kontrolna mera pri izmeri
+  `ALTER TABLE drawings ADD COLUMN IF NOT EXISTS segments text DEFAULT '[]'`,
+  `ALTER TABLE measurements ADD COLUMN IF NOT EXISTS accuracy_pct double precision DEFAULT 0`,
+  `ALTER TABLE measurements ADD COLUMN IF NOT EXISTS checked_at text DEFAULT ''`,
+  `ALTER TABLE measurements ADD COLUMN IF NOT EXISTS length_basis text DEFAULT 'obseg'`,
 ];
 
 (async () => {

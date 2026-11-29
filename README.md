@@ -5,9 +5,17 @@ ponudbe in naročila do dobave, montaže in plačanega računa. Namenjena je izk
 zaposlenim v prodaji, računovodstvu in na terenu; **kupci** v aplikacijo ne vstopajo, **monterji** pa
 dobijo svojo, zoženo vlogo (svoji termini, material brez cen, svoje ure) — glej v2.8.
 
+## Pregled in varna uvedba
+
+Aplikacija podpira pisarniške postopke in delo na terenu. Poslovni in varnostni popravki v tej veji vključujejo preverjanje terenskih dostopov, zaščito spletnih potrditev, ter bolj zanesljivo knjiženje vračil, prevzemov in popravkov zaloge. Razpoložljivost teh sprememb v produkciji je odvisna od izvedene migracije in objavljenega commita; veja GitHub sama po sebi še ni produkcijski deployment.
+
+**Pred objavo:** zagotovite obnovljivo varnostno kopijo in preizkus obnove, izvedite migracije PostgreSQL na izolirani kopiji ter preverite poslovne postopke. Produkcijsko migracijo in prehod odjemalcev uskladite v vzdrževalnem oknu. Preview mora uporabljati ločeno podatkovno bazo; testov, ki ustvarjajo ali spreminjajo zapise, ne zaganjajte na produkcijskih podatkih. Skripta `scripts/pg-import.js` prepisuje podatke in ni produkcijska migracija.
+
+Pri offline vnosih lahko izguba odgovora povzroči ponovni zapis; stare vnose brez potrjenega ID avtorja je treba ročno uskladiti. Čakalna vrsta in njeni podatki so lokalni v posameznem brskalniku, zato izbris podatkov brskalnika lahko vnose odstrani. Demo prijave in podatki so samo za razvoj in predstavitve — niso primerni za produkcijo. Nastavite močan `JWT_SECRET` in upravljajte skrivnosti zunaj repozitorija.
+
 ## Dostava
 
-* **Produkcija (prava uporaba)** — VPS z Ubuntu, Node 20, systemd + Caddy (HTTPS), SQLite v
+* **Alternativna namestitev** — VPS z Ubuntu, systemd + Caddy (HTTPS), SQLite v
   `/var/lib/roksal`, nočne kopije. Koraki po vrstnem redu: [`deploy/README-DEPLOY.md`](deploy/README-DEPLOY.md)
   (`deploy/` vsebuje `roksal.service`, `Caddyfile`, `deploy.sh`, `backup.sh`, `ecosystem.config.js` za pm2).
 * **Namizna različica za Windows (.exe)** — `desktop/`: Electron lupina okoli istega strežnika in baze;
@@ -27,14 +35,14 @@ dobijo svojo, zoženo vlogo (svoji termini, material brez cen, svoje ure) — gl
 
 ```bash
 cd roksal
-npm install        # če še ni nameščeno
+npm ci             # Node.js 22; namestitev iz zaklenjenih različic
 npm start          # http://localhost:3000
 ```
 
 Ob prvem zagonu se baza samodejno ustvari v `data/roksal.db` in napolni z demo podatki.
 Za delo v oblaku ali na strežniku z PostgreSQL nastavite `DATABASE_URL` (glej [`NEON-VERCEL.md`](NEON-VERCEL.md)) —
 takrat SQLite ni potreben.
-Za ponastavitev na začetno stanje preprosto izbrišite mapo `data/` in znova zaženite strežnik.
+**Pozor:** brisanje `data/` trajno odstrani lokalne podatke. To uporabite samo za izolirano demo bazo, nikoli za produkcijo.
 
 ### Demo prijava
 
@@ -51,8 +59,7 @@ na strežniku (403), UI pa gumbe le skrije — glej v2.8 spodaj.
 
 ## Kaj vsebuje
 
-**Brez signala brez izgube** — sporočilo s terena in evidenca se brez povezave shranita v telefon in se
-sama pošljeta ob vrnitvi signala (čakalna vrsta, vidna v vrstici in na »Moj dan«) — glej v3.4.
+**Delo brez signala** — sporočilo s terena in evidenca se lahko shranita v brskalnik in ob vrnitvi povezave pošljeta iz računa avtorja. Vrsta je vidna na »Moj dan«; zavrnjeni vnosi ostanejo za pregled. Lokalna hramba ni varnostna kopija, pri izgubljenem odgovoru pa se vnos lahko podvoji.
 
 **Moj dan** — monterjev domači zaslon: kaj ga danes čaka, navigacija in klic z eno potezo, štoparica,
 kaj peljem (A4 paket), evidenca in sporočilo v pisarno; veliki gumbi in pošteno opozorilo brez signala (glej v3.3).
@@ -147,7 +154,7 @@ meter ali laser da številko; takšna mera dobi prednost in na listu oznako ✓)
 merilo in trak meritev. Podrobnosti in kaj smo prevzeli od ImageMeter, Photo Measures in pravil
 dimenzioniranja: `RAZISKAVA-meritve-UI.md`.
 
-### v3.4 — Brez signala: vnos ostane, nič se ne izgubi
+### v3.4 — Delo brez signala
 
 * **Čakalna vrsta v telefonu** (IndexedDB): sporočilo s terena in evidenca montaže se brez povezave
   shranita lokalno in se **sama pošljeta**, ko se signal vrne. Fotografija gre zraven.
@@ -370,9 +377,9 @@ dokumentacija za 15-letno garancijo.
 | --- | --- |
 | Vmesnik | Vanilla JS SPA (brez ogrodja), ročno pisana CSS, brez zunanjih odvisnosti |
 | Strežnik | Node.js + Express, REST API |
-| Baza | SQLite (`better-sqlite3`), WAL način, tuji ključi; fotografije do 15 MB |
+| Baza | SQLite (`better-sqlite3`) lokalno ali PostgreSQL (`pg`) prek `DATABASE_URL` |
 | Avtentikacija | JWT (12 h seja) + `bcrypt` zgostitev gesel |
-| Podatki | Trajna hramba v `data/roksal.db` |
+| Podatki | Lokalni SQLite v `data/roksal.db` ali konfigurirana PostgreSQL baza |
 
 ### API
 
@@ -408,7 +415,7 @@ GET    /api/public/quote/:token            (javno, brez prijave) ponudba + model
 POST   /api/public/quote/:token/accept     (javno) potrditev s podpisom → ime, datum, IP
 ```
 
-Vsi `/api/*` končni točki razen prijave in obeh `/api/public/quote/*` zahtevajo glavo
+Za zaščitene `/api/*` končne točke je praviloma potrebna glava
 `Authorization: Bearer <token>`. Vsaka pot je vezana na **matriko pravic po vlogah** (`POLICY` +
 `NARROW` v `server.js`): klic brez pravice vrne `403`, monter pa v seznamih dobi le svoje zapise in
 brez cen (`scopeRows`). Javni poti vrneta samo podatke ene ponudbe (brez seznamov in notranjih opomb),
@@ -468,7 +475,7 @@ gumb **»Vstopi brez strežnika (demo)«**. Spremembe se hranijo v pomnilniku do
 
 ## Samostojna različica (za predogled datoteke)
 
-`standalone/Roksal-demo.html` je **ena sama datoteka** (~115 kB), ki vsebuje oblikovanje,
+`standalone/Roksal-demo.html` je **ena sama datoteka**, ki vsebuje oblikovanje,
 logiko in demo bazo. Deluje brez strežnika in brez omrežja, zato jo lahko odprete neposredno
 v predogledovalniku datotek ali dvokliknete lokalno.
 

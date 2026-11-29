@@ -5,6 +5,20 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.19.1 — 29. 11. 2026
+
+**Tema:** popravek zaslona »brez povezave« in posodobitev testov.
+
+* **Popravek (teren):** ob zagonu brez signala se je zaslon »Ni povezave s pisarno«
+  lahko izrisal, še preden se je naložila čakalna vrsta (`offline-queue.js`) — čip
+  s številom čakajočih vnosov je ostal prazen. Zdaj aplikacija počaka na `OQ`
+  in število vnosov vedno prikaže.
+* **Testi:** `smoke-test.js` posodobljen za novejšo postavitev aplikacije — naloži
+  vse skripte iz `index.html` (ne le `app.js`) in počaka na izris prijave,
+  namesto fiksnih 400 ms. Odpravljene podvojene deklaracije skript v jsdom.
+
+---
+
 ## v3.19.0 — 29. 11. 2026
 
 **Tema:** meritve z toleranco, register odrezkov in primerjava dolžin zaloge — 4. in zadnja

@@ -8,7 +8,6 @@ const BASE = 'http://localhost:3000';
   const dom = new JSDOM(fs.readFileSync('public/index.html', 'utf8'), {
     url: BASE + '/',
     runScripts: 'dangerously',
-    resources: 'usable',
     pretendToBeVisual: true,
   });
   const { window } = dom;
@@ -19,12 +18,19 @@ const BASE = 'http://localhost:3000';
   window.addEventListener('error', (e) => errors.push('window.error: ' + e.message));
   const origErr = console.error;
 
-  // naloži app.js ročno (ker resources: usable ne čaka)
-  const appjs = fs.readFileSync('public/app.js', 'utf8');
-  const s = window.document.createElement('script');
-  s.textContent = appjs;
-  window.document.body.appendChild(s);
-  await new Promise((r) => setTimeout(r, 400));
+  // naloži vse skripte iz index.html ročno (ker resources: usable ne čaka)
+  const html = fs.readFileSync('public/index.html', 'utf8');
+  const srcs = [...html.matchAll(/<script src="([^"?]+)(?:\?[^"]*)?"><\/script>/g)].map((m) => m[1]);
+  for (const src of srcs) {
+    const code = fs.readFileSync('public/' + src, 'utf8');
+    const s = window.document.createElement('script');
+    s.textContent = code;
+    window.document.body.appendChild(s);
+  }
+  // boot() naredi health-check in šele nato izriše prijavo — počakaj nanjo
+  for (let i = 0; i < 40 && !window.document.querySelector('#login-form'); i++) {
+    await new Promise((r) => setTimeout(r, 100));
+  }
 
   const $ = (sel) => window.document.querySelector(sel);
   const text = () => window.document.body.textContent.replace(/\s+/g, ' ');

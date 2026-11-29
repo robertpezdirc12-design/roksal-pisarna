@@ -12,7 +12,7 @@ const store = {
 };
 
 // ── stanje ───────────────────────────────────────────────────────────────────
-const APP_VERSION = 'v3.19.0';
+const APP_VERSION = 'v3.19.1';
 
 const S = {
   token: store.get('roksal_token') || null,
@@ -505,7 +505,14 @@ function renderOfflineBoot() {
         </div>
       </div>
     </div>`;
-  if (typeof OQ !== 'undefined') {
+  // v3.19.1: health-check lahko pade, še preden se naloži offline-queue.js
+  // (OQ takrat še ne obstaja) — zato počakamo nanj, namesto da čip ostane prazen.
+  (function fillOfflineBootQ(tries) {
+    if (!document.getElementById('offline-boot-q')) return;
+    if (typeof OQ === 'undefined') {
+      if ((tries || 0) < 50) setTimeout(() => fillOfflineBootQ((tries || 0) + 1), 100);
+      return;
+    }
     OQ.count().then((n) => {
       const q = document.getElementById('offline-boot-q');
       if (!q) return;
@@ -514,7 +521,7 @@ function renderOfflineBoot() {
           slPlural(n, 'čaka', 'čakata', 'čakajo', 'čaka') + ' na pošiljanje.'
         : 'V telefonu ne čaka noben vnos.';
     }).catch(() => {});
-  }
+  })(0);
   document.getElementById('offline-retry').addEventListener('click', async (e) => {
     e.target.disabled = true; e.target.textContent = 'Poskušam …';
     await boot();

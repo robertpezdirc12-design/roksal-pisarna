@@ -11,7 +11,7 @@ Aplikacija podpira pisarniške postopke in delo na terenu. Poslovni in varnostni
 
 **Pred objavo:** zagotovite obnovljivo varnostno kopijo in preizkus obnove, izvedite migracije PostgreSQL na izolirani kopiji ter preverite poslovne postopke. Produkcijsko migracijo in prehod odjemalcev uskladite v vzdrževalnem oknu. Preview mora uporabljati ločeno podatkovno bazo; testov, ki ustvarjajo ali spreminjajo zapise, ne zaganjajte na produkcijskih podatkih. Skripta `scripts/pg-import.js` prepisuje podatke in ni produkcijska migracija.
 
-Pri offline vnosih lahko izguba odgovora povzroči ponovni zapis; stare vnose brez potrjenega ID avtorja je treba ročno uskladiti. Čakalna vrsta in njeni podatki so lokalni v posameznem brskalniku, zato izbris podatkov brskalnika lahko vnose odstrani. Demo prijave in podatki so samo za razvoj in predstavitve — niso primerni za produkcijo. Nastavite močan `JWT_SECRET` in upravljajte skrivnosti zunaj repozitorija.
+Pri offline vnosih lahko izguba odgovora povzroči ponovni zapis; stare vnose brez potrjenega ID avtorja je treba ročno uskladiti. Čakalna vrsta in njeni podatki so lokalni v posameznem brskalniku, zato izbris podatkov brskalnika lahko vnose odstrani. Demo prijave in podatki so samo za razvoj in predstavitve — niso primerni za produkcijo. Preverite in zamenjajte morebitna privzeta gesla v produkcijski bazi. Nastavite močan `JWT_SECRET` in upravljajte skrivnosti zunaj repozitorija. Prijava še nima porazdeljene omejitve števila poskusov; pred javno uporabo nastavite zaščito pred ugibanjem gesel na robu omrežja in nadzor dostopa.
 
 ## Dostava
 

@@ -124,10 +124,19 @@ function withComputed(table, rows, opts = {}) {
 }
 
 // ── avtentikacija ────────────────────────────────────────────────────────────
+// Izenači osnovno delo bcrypt tudi za neznani e-poštni naslov. To ne pomeni
+// popolnoma enakega časa odgovora niti ne nadomesti omejevanja poskusov.
+const DUMMY_PASSWORD_HASH = '$2a$10$SnrsmZGapDVreX/OVsr0FeV5LmhUocsCkKpiSCf2cfIp248dKNTku';
 app.post('/api/auth/login', async (req, res) => {
   const { email, password } = req.body || {};
-  const user = await dbq.get('SELECT * FROM users WHERE email = ?', String(email || '').trim().toLowerCase());
-  if (!user || !bcrypt.compareSync(password || '', user.password_hash)) {
+  // Omejitev velikosti in tipa prepreči napake bcrypt ter pretirano delo z vhodi.
+  if (typeof email !== 'string' || typeof password !== 'string' ||
+      Buffer.byteLength(email, 'utf8') > 320 || Buffer.byteLength(password, 'utf8') > 1024) {
+    return res.status(401).json({ error: 'Napačen e-poštni naslov ali geslo.' });
+  }
+  const user = await dbq.get('SELECT * FROM users WHERE email = ?', email.trim().toLowerCase());
+  const valid = await bcrypt.compare(password, user?.password_hash || DUMMY_PASSWORD_HASH);
+  if (!user || !valid) {
     return res.status(401).json({ error: 'Napačen e-poštni naslov ali geslo.' });
   }
   const token = jwt.sign({ id: user.id, name: user.name, email: user.email, role: user.role, color: user.color }, SECRET, { expiresIn: '12h' });

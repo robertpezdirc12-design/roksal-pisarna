@@ -45,6 +45,9 @@ na strežniku (403), UI pa gumbe le skrije — glej v2.8 spodaj.
 
 ## Kaj vsebuje
 
+**Moj dan** — monterjev domači zaslon: kaj ga danes čaka, navigacija in klic z eno potezo, štoparica,
+kaj peljem (A4 paket), evidenca in sporočilo v pisarno; veliki gumbi in pošteno opozorilo brez signala (glej v3.3).
+
 **Zajem s terena** — monter s telefona: fotografija + dve meri → plan, material, vijaki, montaža (glej v2.9).
 
 **Skica s terena** — monter riše s prstom po praznem listu, orodja pa vstavljajo stebre, deske, dimenzije
@@ -106,6 +109,26 @@ V urejevalniku (v1.8) so še: **vleka obstoječih točk** (z lupo in pripenjanje
 meter ali laser da številko; takšna mera dobi prednost in na listu oznako ✓). Meritveni list ima
 merilo in trak meritev. Podrobnosti in kaj smo prevzeli od ImageMeter, Photo Measures in pravil
 dimenzioniranja: `RAZISKAVA-meritve-UI.md`.
+
+### v3.3 — Moj dan: zaslon, napisan s perspektive monterja
+
+Monter ob prijavi ne pristane več na statistiki prodaje, ampak na **`#/dan`** — enem zaslonu za teren:
+
+* **Kartica = objekt**: ura, delo, naslov, stranka, ekipa, opombe in največ šest velikih gumbov —
+  **Navigiraj** (Google Maps), **Pokliči** (`tel:`), **Začni/Ustavi** (ista štoparica kot v *Čas in marža*),
+  **Kaj peljem** (terenski paket A4), **Evidenca** (fotografije pred/po, podpis), **Sporoči**.
+* **Naslednji termin** je označen, dan je razdeljen na *Danes / Jutri / Ta teden*, dnevi brez dela pa so
+  povedani v eni vrstici (»naslednje delo je 30. 11. ob 07:00«), ne s praznim zaslonom.
+* **Sporoči v pisarno** — manjka material, dodatno delo, ovira, stranka/dostop, opomba; po želji s
+  fotografijo iz kamere. Pisarna dobi kartico **Sporočila s terena** na nadzorni plošči (Prevzemi / Rešeno),
+  monter vidi stanje svojih sporočil (Novo → V prevzemu → Rešeno).
+* **Veliki gumbi** (gumb *roka*) za delo z rokavicami in na soncu — izbira se zapomni.
+* **Brez signala ni tihega preklopa na demo podatke**: rdeča vrstica *»Ni povezave s pisarno«*, jasno
+  opozorilo, da vnos ni shranjen, in obrazec ostane izpolnjen.
+* Postavka v bazi: `field_messages`; API `/api/field_messages` (monter odda sporočilo, pisarna ga prevzame
+  in reši; monter stanja ne more spreminjati).
+
+Podrobnosti: [`MOJ-DAN-v3.3.md`](MOJ-DAN-v3.3.md).
 
 ### v3.2 — Iz zajema v risbo in ponudbo, pošiljanje ponudbe, meritveni listi za tisk
 
@@ -369,6 +392,7 @@ roksal/
 │   ├── capture.js    zajem s terena (fotografija, mere, plan, material, montaža)
 │   ├── sketch.js     skica s terena (ročno risanje z orodji) in prenos v risbo/ponudbo
 │   ├── forms.js      meritveni listi za tisk (fasada, ograja, terasa)
+│   ├── day.js        Moj dan — terenski zaslon monterja in sporočila v pisarno
 │   ├── workshop.js   delavniška risba in razrezna lista
 │   ├── quote3d.js    predogled konstrukcije v 3D
 │   ├── measure.js    izmere iz fotografije

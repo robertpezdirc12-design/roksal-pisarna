@@ -24,6 +24,7 @@ const accountingjs = read('accounting.js');
 const capturejs = read('capture.js');
 const sketchjs = read('sketch.js');
 const formsjs = read('forms.js');
+const dayjs = read('day.js');
 
 const html = `<!DOCTYPE html>
 <html lang="sl">
@@ -68,6 +69,7 @@ ${accountingjs}
 ${capturejs}
 ${sketchjs}
 ${formsjs}
+${dayjs}
   </script>
 </body>
 </html>

@@ -186,6 +186,23 @@ CREATE TABLE IF NOT EXISTS drawings (
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- v3.3: sporočila s terena (monter → pisarna) in odgovor pisarne
+CREATE TABLE IF NOT EXISTS field_messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  schedule_id INTEGER,
+  project_id INTEGER,
+  user_id INTEGER,
+  user_name TEXT NOT NULL DEFAULT '',
+  kind TEXT NOT NULL DEFAULT 'opomba',
+  message TEXT NOT NULL DEFAULT '',
+  photo TEXT DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'novo',
+  resolved_at TEXT,
+  resolved_by TEXT,
+  created_at TEXT DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_field_messages_status ON field_messages(status);
+
 CREATE TABLE IF NOT EXISTS notifications (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   schedule_id INTEGER,
@@ -885,6 +902,29 @@ function seedUsers() {
   } catch (e) { console.warn('demo uporabniki niso bili usklajeni:', e.message); }
 }
 
+// ── v3.3: demo sporočila s terena ───────────────────────────────────────────
+function seedFieldMessages() {
+  try {
+    if (db.prepare('SELECT COUNT(*) c FROM field_messages').get().c > 0) return;
+    const sc = db.prepare("SELECT * FROM schedule WHERE crew LIKE '%Igor%' ORDER BY date, time LIMIT 2").all();
+    if (!sc.length) return;
+    const ins = db.prepare(`INSERT INTO field_messages (schedule_id, project_id, user_id, user_name, kind, message, photo, status, resolved_at, resolved_by, created_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,datetime('now',?))`);
+    ins.run(sc[0].id, sc[0].project_id, 4, 'Igor Lozar', 'manjka',
+      'Na objektu manjkata 2 deski 140 × 25 — potrebujem ju do 9. ure, da zaključim ograjo.',
+      '', 'novo', null, null, '-2 hours');
+    ins.run(sc[0].id, sc[0].project_id, 4, 'Igor Lozar', 'dodatno',
+      'Stranka želi še 40 cm ograje ob stopnicah — izmerjeno 40 × 100 cm, material po istem razrezu.',
+      '', 'prevzeto', null, 'Rok Sal', '-1 hours');
+    if (sc[1]) {
+      ins.run(sc[1].id, sc[1].project_id, 4, 'Igor Lozar', 'ovira',
+        'Pred vhodom parkiran avto stranke; dostop z orodjem možen le skozi dvorišče. Klical sem, gospa pravi, da bo avto premaknila do 8. ure.',
+        '', 'reseno', "datetime('now','-1 day')", 'Nina Zupan', '-1 day');
+    }
+    console.log('✓ Demo sporočila s terena');
+  } catch (e) { console.warn('demo sporočila s terena:', e.message); }
+}
+
 seed();
 seedSketches();
 seedDrawings();
@@ -896,6 +936,7 @@ seedCrewRates();
 seedTimeAndCosts();
 seedSupply();
 seedUsers();
+seedFieldMessages();
 
 // migracija: povezava skice z risbo in ponudbo (v3.1)
 try {

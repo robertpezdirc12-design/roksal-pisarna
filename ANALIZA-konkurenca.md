@@ -244,11 +244,20 @@ seznamom in podpisom — izpolnjen list se vnese v zajem ali skico. Vzorec: **pa
 (Hover/ArcSite »zajem brez naprave«) in CAD60 (ponudba kot dokument iz meritve, ne iz tipkanja). Glej
 [`IZ-ZAJEMA-V-PONUDBO-v3.2.md`](IZ-ZAJEMA-V-PONUDBO-v3.2.md) in [`MERITVENI-LISTI-v3.2.md`](MERITVENI-LISTI-v3.2.md).
 
+**Dodatek k v3.2 (v3.3):** *Moj dan — monterjev zaslon.* Terenska orodja so bila na voljo, manjkal pa je
+**en zaslon za monterja**: kaj ga čaka, s katerim naslovom in kdaj, klic in navigacija z eno potezo,
+štart ure, kaj peljem, evidenca in **sporočilo v pisarno** (manjka material, ovira, dodatno delo) z
+zaključenim krogom Novo → V prevzemu → Rešeno. Ob tem: **veliki gumbi** za rokavice in sonce ter
+**pošteno vedenje brez signala** (rdeča vrstica, jasno opozorilo, obrazec ostane izpolnjen) namesto tihega
+preklopa na demo podatke. Vzorec: mobilno-najprej terenska orodja (Hover, ArcSite) in »feedback loop«
+med terenom in pisarno, ki ga pri nas prej ni bilo. Glej [`MOJ-DAN-v3.3.md`](MOJ-DAN-v3.3.md).
+
 Predlogi za naslednji krog (po istem vzorcu — najprej raziskava, nato implementacija):
 (11) merjenje po fotografiji z referenco (±3 %, brez metra), (12) ~~gumb »Ustvari risbo in ponudbo iz
 zajema/skice«~~ **✔ v3.1 (skica) in v3.2 (zajem)**, (13) e-račun in pošiljanje računa po
 e-pošti s prilogo PDF, (14) admin zaslon za urejanje pravic po vlogi brez posega v kodo,
-(15) QR koda na natisnjenem meritvenem listu, ki na telefonu odpre isti zajem s prednastavljenim sistemom.
+(15) QR koda na natisnjenem meritvenem listu, ki na telefonu odpre isti zajem s prednastavljenim sistemom,
+(16) **offline čakalna vrsta** za zajeme in sporočila (shrani v telefon, pošlji ob signalu).
 
 ---
 

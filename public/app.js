@@ -12,7 +12,7 @@ const store = {
 };
 
 // ── stanje ───────────────────────────────────────────────────────────────────
-const APP_VERSION = 'v3.2';
+const APP_VERSION = 'v3.3';
 
 const S = {
   token: store.get('roksal_token') || null,
@@ -94,6 +94,7 @@ const ICONS = {
   box: '<path d="M21 8 12 3 3 8v8l9 5 9-5V8z"/><path d="m3 8 9 5 9-5M12 13v8"/>',
   layers: '<path d="M12 3 3 8l9 5 9-5-9-5z"/><path d="m3 13 9 5 9-5"/><path d="m3 18 9 5 9-5"/>',
   qr: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 20h1M17 21h1M21 17h1"/>',
+  hand: '<path d="M8 13V5a1.5 1.5 0 0 1 3 0v6"/><path d="M11 11V4.5a1.5 1.5 0 0 1 3 0V11"/><path d="M14 11V6a1.5 1.5 0 0 1 3 0v8a6 6 0 0 1-6 6h-1a5 5 0 0 1-4-2l-3-4a1.6 1.6 0 0 1 2.6-1.8L8 14"/>',
   printer: '<path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 17h10v4H7z"/>',
   link: '<path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>',
 };
@@ -176,6 +177,26 @@ function useLocalBackend(reason) {
   return window.RoksalLocal;
 }
 
+// Ali smo v pravi seji s strežnikom (ne v samostojni/demo različici)?
+function setConnection(ok) {
+  const wasLive = S.liveServer;
+  if (ok) S.liveServer = true;
+  const bar = document.getElementById('offline-bar');
+  if (!bar) return;
+  if (ok) {
+    bar.classList.add('hidden');
+    if (wasLive === false && S.liveServer) toast('Povezava je spet vzpostavljena.');
+    return;
+  }
+  if (bar.classList.contains('hidden')) {
+    bar.classList.remove('hidden');
+    toast('Ni povezave — podatki se ne shranjujejo.', 'err');
+  }
+}
+
+window.addEventListener('online', () => { if (S.liveServer) setConnection(true); });
+window.addEventListener('offline', () => { if (S.liveServer) setConnection(false); });
+
 function localCall(path, opts = {}) {
   const local = useLocalBackend();
   if (!local) throw new Error('Povezava s strežnikom ni mogoča.');
@@ -201,12 +222,24 @@ async function api(path, opts = {}) {
   try {
     res = await fetch('/api' + withToken(path), init);
   } catch (e) {
-    return localCall(path, opts); // omrežna napaka → vgrajeni podatki
+    // Prava seja (enkrat smo že dobili odgovor strežnika): v nobenem primeru ne
+    // smemo tiho prikazati demo podatkov — monter mora vedeti, da vnos ni shranjen.
+    if (S.liveServer) {
+      setConnection(false);
+      throw new Error('Ni povezave s pisarno. Vnos ni bil shranjen — poskusi znova, ko boš imel signal.');
+    }
+    return localCall(path, opts); // samostojna/demo različica brez strežnika
   }
+
+  if (res.ok || res.status === 400 || res.status === 401 || res.status === 403 || res.status === 404) setConnection(true);
 
   // strežnik lahko vrne HTML (napačna pot, posrednik) — takrat preklopimo
   const type = res.headers && res.headers.get ? (res.headers.get('content-type') || '') : '';
   if (!type.includes('json') && res.status !== 204) {
+    if (S.liveServer) {
+      setConnection(false);
+      throw new Error('Strežnik je vrnil nepričakovan odgovor (' + res.status + '). Poskusi znova.');
+    }
     const local = useLocalBackend('odgovor ni JSON (' + res.status + ')');
     if (local) return localCall(path, opts);
   }
@@ -367,7 +400,9 @@ function renderLogin() {
       S.data = { clients: null, projects: null, quotes: null, materials: null, schedule: null, invoices: null };
       S.dashboard = null;
       S.shellReady = false;
-      if (!location.hash || location.hash === '#/login') location.hash = '#/dashboard';
+      if (!location.hash || location.hash === '#/login') {
+        location.hash = (S.user && S.user.role === 'monter') ? '#/dan' : '#/dashboard';
+      }
       await boot();
     } catch (ex) {
       err.textContent = ex.message;
@@ -415,6 +450,7 @@ const POLICY = {
   sketches: { read: ['admin', 'prodaja', 'monter'], write: ['admin', 'prodaja', 'monter'] },
   drawings: { read: ['admin', 'prodaja'], write: ['admin', 'prodaja'] },
   field_reports: { read: ['admin', 'prodaja', 'monter'], write: ['admin', 'prodaja', 'monter'] },
+  field_messages: { read: ['admin', 'prodaja', 'monter'], write: ['admin', 'prodaja', 'monter'] },
   notifications: { read: ['admin', 'prodaja'], write: ['admin', 'prodaja'] },
   time_entries: { read: ['admin', 'prodaja', 'racunovodja', 'monter'], write: ['admin', 'prodaja', 'monter'] },
   crew_rates: { read: ['admin', 'prodaja', 'racunovodja'], write: ['admin', 'prodaja'] },
@@ -442,6 +478,7 @@ function can(resource, action = 'read') {
 const ROLE_LABEL = { admin: 'Administrator', prodaja: 'Prodaja', racunovodja: 'Računovodstvo', monter: 'Monter' };
 
 const NAV = [
+  { key: 'dan', label: 'Moj dan', icon: 'sun' },
   { key: 'dashboard', label: 'Nadzorna plošča', icon: 'grid' },
   { key: 'capture', label: 'Zajem s terena', icon: 'camera' },
   { key: 'sketch', label: 'Skica s terena', icon: 'pen' },
@@ -459,13 +496,15 @@ const NAV = [
   { key: 'invoices', label: 'Računi', icon: 'receipt' },
 ];
 const NAV_ROLE = {
-  monter: ['dashboard', 'capture', 'sketch', 'forms', 'schedule', 'planer', 'materials'],
+  monter: ['dan', 'capture', 'sketch', 'forms', 'schedule', 'planer', 'materials', 'dashboard'],
   racunovodja: ['dashboard', 'projects', 'clients', 'quotes', 'schedule', 'planer', 'margins', 'materials', 'orders', 'invoices'],
 };
 function navForRole() {
   const role = (S.user && S.user.role) || 'prodaja';
   const allow = NAV_ROLE[role];
-  return allow ? NAV.filter((n) => allow.includes(n.key)) : NAV;
+  const list = allow ? NAV.filter((n) => allow.includes(n.key)) : NAV.slice();
+  // monterju je domači zaslon »Moj dan«; nadzorna plošča s statistiko mu v meniju ni v pomoč
+  return role === 'monter' ? list.filter((n) => n.key !== 'dashboard') : list;
 }
 
 function buildShell() {
@@ -497,6 +536,10 @@ function buildShell() {
     </aside>
 
     <div class="main">
+      <div id="offline-bar" class="offline-bar hidden">
+        ${icon('alert', 16)} <b>Ni povezave s pisarno.</b>
+        <span>Kar vpišeš, se ne shrani. Počakaj na signal ali pokliči v pisarno.</span>
+      </div>
       <header class="topbar">
         <button class="btn btn-ghost btn-icon menu-btn" id="menu-btn" aria-label="Meni">${icon('menu', 18)}</button>
         <div class="topbar-title" id="crumb">Nadzorna plošča</div>
@@ -505,6 +548,7 @@ function buildShell() {
           <input id="global-search" type="search" placeholder="${(S.user && S.user.role) === 'monter' ? 'Iskanje terminov, strank …' : (S.user && S.user.role) === 'racunovodja' ? 'Iskanje računov, kupcev …' : 'Iskanje naročil, kupcev, ponudb …'}" autocomplete="off" />
           <div id="search-results" class="hidden"></div>
         </div>
+        <button class="btn btn-ghost btn-icon touch-btn" id="touch-btn" title="Veliki gumbi (rokavice, sonce)" aria-label="Veliki gumbi">${icon('hand', 18)}</button>
         <div class="user-wrap">
           <button class="user-btn" id="user-btn">
             ${avatar(S.user.name)}
@@ -522,6 +566,15 @@ function buildShell() {
   document.getElementById('menu-btn').addEventListener('click', () => {
     document.getElementById('sidebar').classList.toggle('open');
   });
+  // veliki gumbi za delo z rokavicami / na soncu — izbira se zapomni
+  const touchBtn = document.getElementById('touch-btn');
+  const applyTouch = (on) => {
+    document.body.classList.toggle('touch-big', on);
+    touchBtn?.classList.toggle('on', on);
+    try { localStorage.setItem('roksal.touchbig', on ? '1' : ''); } catch (e) { /* zasebni način */ }
+  };
+  touchBtn?.addEventListener('click', () => applyTouch(!document.body.classList.contains('touch-big')));
+  try { if (localStorage.getItem('roksal.touchbig') === '1') applyTouch(true); } catch (e) { /* nič */ }
   document.getElementById('side-cta')?.addEventListener('click', () => {
     location.hash = '#/quotes';
     setTimeout(() => openForm(QUOTE_CFG), 60);
@@ -980,6 +1033,7 @@ function updateCounts() {
   if (!S.dashboard) return;
   const st = S.dashboard.stats;
   const map = {
+    dan: st.novaSporocila,
     projects: st.aktivniProjekti,
     quotes: st.odprtePonudbe,
     materials: st.nizkaZaloga,
@@ -997,6 +1051,7 @@ function updateCounts() {
 
 // ── usmerjanje ───────────────────────────────────────────────────────────────
 const ROUTE_VIEWS = {
+  dan: () => (typeof renderDay === 'function' ? renderDay() : missingModule('day.js')),
   dashboard: () => renderDashboard(),
   capture: () => (typeof renderCapture === 'function' ? renderCapture() : missingModule('capture.js')),
   sketch: () => (typeof renderSketch === 'function' ? renderSketch() : missingModule('sketch.js')),
@@ -1014,6 +1069,7 @@ const ROUTE_VIEWS = {
   invoices: async () => { await renderListPage(INVOICE_CFG); if (typeof addAccountingButton === 'function') addAccountingButton(); },
 };
 const CRUMBS = {
+  dan: 'Moj dan — kaj me čaka na terenu',
   dashboard: 'Nadzorna plošča', capture: 'Zajem s terena — fotografija, mere, material, montaža', projects: 'Naročila', clients: 'Kupci', quotes: 'Ponudbe',
   schedule: 'Dobave in montaže', planer: 'Planer — teden in ekipe', margins: 'Čas in marža — ure, stroški, marža', materials: 'Skladišče', orders: 'Naročilnice — dobava materiala', invoices: 'Računi', measure: 'Izmere iz fotografije',
   workshop: 'Delavnica — risbe in razrez',
@@ -1065,7 +1121,9 @@ async function boot() {
   buildShell();
   loadResource('clients').catch(() => {});
   loadResource('projects').catch(() => {});
-  if (!location.hash || location.hash === '#/login') location.hash = '#/dashboard';
+  if (!location.hash || location.hash === '#/login') {
+    location.hash = (S.user && S.user.role === 'monter') ? '#/dan' : '#/dashboard';
+  }
   await route();
 }
 
@@ -1316,6 +1374,8 @@ async function renderDashboard() {
           </div>
         </div>
 
+        ${typeof fieldInboxCard === 'function' ? fieldInboxCard(d.fieldMessages || []) : ''}
+
         <div class="card">
           <div class="card-head"><div><h3>Aktivnost</h3><p class="sub">Spremembe v delovnem prostoru</p></div></div>
           <div class="feed">
@@ -1336,6 +1396,7 @@ async function renderDashboard() {
   document.getElementById('dash-new-project').addEventListener('click', () => openForm(PROJECT_CFG));
   document.getElementById('dash-new-client').addEventListener('click', () => openForm(CLIENT_CFG));
   document.getElementById('dash-add-term')?.addEventListener('click', () => openForm(SCHEDULE_CFG));
+  if (typeof bindFieldInbox === 'function') bindFieldInbox(document.getElementById('view'));
 }
 
 function emptyState(ic, title, text, btn, id = '') {

@@ -5,6 +5,42 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.3.0 — 29. 11. 2026
+
+**Tema:** monterjev zaslon — kaj me čaka, s čim se peljem, kako sporočim, da nekaj manjka.
+
+### Nove zmogljivosti
+
+* **Moj dan (`#/dan`)** — domači zaslon za teren in privzeta stran po prijavi za monterja:
+  kartice današnjih/jutrišnjih objektov z uro, naslovom, stranko, ekipo in opombami; razdelki
+  *Danes / Jutri / Ta teden*; oznaka **Naslednji**.
+* **Gumbi na kartici** — **Navigiraj** (Google Maps), **Pokliči** (`tel:`), **Začni/Ustavi** (štoparica iz
+  *Čas in marža*), **Kaj peljem** (terenski paket A4), **Evidenca** (montaža, fotografije, podpis),
+  **Sporoči**.
+* **Sporočila s terena** — nova tabela `field_messages` + `/api/field_messages`: monter odda sporočilo
+  (manjka material / dodatno delo / ovira / stranka / opomba) s fotografijo; pisarna ga v kartici
+  **Sporočila s terena** prevzame in reši, monter vidi stanje.
+* **Veliki gumbi** — preklop *roka* poveča gumbe in vrstice (rokavice, sonce); izbira se zapomni.
+* **Brez signala brez prevare** — ob izgubi povezave rdeča vrstica in jasno opozorilo, da vnos ni shranjen;
+  prej je aplikacija tiho preklopila na demo podatke.
+
+### Spremembe
+
+* Montermu nadzorna plošča ni več v meniju (ostane dostopna prek `#/dashboard`); meni se začne z *Moj dan*.
+* Števec v meniju pri *Moj dan* = nova (še neprevzeta) sporočila s terena.
+* `db.js`: demo sporočila s terena (novo / v prevzemu / rešeno).
+
+### Preverjeno
+
+* Vloge × strani: administrator 16/16, prodaja 16/16, računovodstvo 10/10, monter 7 v meniju + nadzorna
+  plošča — brez napak konzole in brez 4xx.
+* Mobilno (390 × 844): navigacija/klic na pravi naslov, štoparica start/stop, sporočilo → pisarna →
+  prevzem → rešeno, veliki gumbi 58 → 76 px.
+* Prekinjeno omrežje: rdeča vrstica + opozorilo, obrazec ostane izpolnjen, brez tihega preklopa na demo.
+* Samostojna različica: `#/dan` in sporočila delujejo tudi brez strežnika.
+
+---
+
 ## v3.2.0 — 29. 11. 2026
 
 **Tema:** pot od terena do ponudbe je sklenjena — tudi ko monter na terenu **nima telefona**.

@@ -1078,3 +1078,135 @@ body.pl-dragging .pl-card { cursor: grabbing; }
 .fm-step a { color: var(--brand, #b45309); text-decoration: none; font-weight: 600; }
 .fm-preview-wrap { background: #f5f5f4; padding: 12px; border-radius: 10px; }
 .fm-preview-wrap .fm-sheet { background: #fff; box-shadow: 0 2px 10px rgba(0,0,0,.08); border-radius: 6px; }
+
+/* ── v3.3 · Moj dan (terenski zaslon) ─────────────────────────────────────── */
+.day-wrap { max-width: 880px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+.day-loading { padding: 40px; text-align: center; color: var(--muted); }
+
+.day-hero { background: linear-gradient(135deg, #1c1917 0%, #292524 100%); color: #fafaf9;
+  border-radius: var(--r-lg); padding: 20px 20px 16px; }
+.day-hero-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.day-date { font-size: 11.5px; text-transform: uppercase; letter-spacing: .8px; color: #d6c3a5; }
+.day-hero h2 { margin: 6px 0 6px; font-size: 22px; line-height: 1.25; color: #fff; }
+.day-sub { margin: 0; font-size: 13px; color: #c9c2bc; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.day-hero-actions .btn { background: rgba(255,255,255,.10); color: #f5f5f4; border-color: rgba(255,255,255,.18); }
+.day-quick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 16px; }
+.day-quick-btn { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 6px;
+  border-radius: 12px; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.10);
+  color: #f5f5f4; font-size: 11.5px; font-weight: 600; text-decoration: none; cursor: pointer; }
+.day-quick-btn:hover { background: rgba(255,255,255,.14); }
+.day-quick-btn span { text-align: center; line-height: 1.2; }
+
+.day-alert { display: flex; flex-direction: column; gap: 2px; background: #fef3c7; border: 1px solid #fcd34d;
+  color: #78350f; border-radius: var(--r); padding: 11px 14px; font-size: 12.5px; }
+.day-alert b { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.day-alert span { color: #92400e; font-size: 11.5px; }
+
+.day-section { display: flex; flex-direction: column; gap: 10px; }
+.day-section-head { display: flex; align-items: center; gap: 9px; }
+.day-section-head h3 { margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); font-weight: 700; }
+.day-count { background: var(--line-soft); color: var(--muted); border-radius: 99px; padding: 1px 8px; font-size: 11px; font-weight: 700; }
+
+.day-card { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-lg);
+  padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+.day-card.next { border-color: #b45309; box-shadow: 0 0 0 3px rgba(180,83,9,.10); }
+.day-card.done { opacity: .75; }
+.day-card-head { display: flex; gap: 12px; align-items: flex-start; }
+.day-time { font-size: 17px; font-weight: 750; color: var(--brand); background: var(--brand-soft, #fef3c7);
+  border-radius: 10px; padding: 4px 9px; line-height: 1.2; min-width: 62px; text-align: center; }
+.day-head-main { flex: 1; min-width: 0; }
+.day-head-main h3 { margin: 0 0 3px; font-size: 15.5px; line-height: 1.25; }
+.day-where { margin: 0; font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.day-next-flag { background: #b45309; color: #fff; border-radius: 99px; font-size: 10.5px; font-weight: 700;
+  padding: 3px 9px; text-transform: uppercase; letter-spacing: .4px; white-space: nowrap; }
+.day-done-flag { background: #dcfce7; color: #166534; border-radius: 99px; font-size: 10.5px; font-weight: 700; padding: 3px 9px; }
+
+.day-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; }
+.day-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  min-height: 58px; padding: 8px 6px; border-radius: 12px; border: 1px solid var(--line);
+  background: var(--bg-soft, #faf9f8); color: var(--ink); font-size: 12px; font-weight: 650;
+  text-decoration: none; cursor: pointer; line-height: 1.15; }
+.day-btn:hover { border-color: var(--brand); color: var(--brand); }
+.day-btn small { font-size: 10px; font-weight: 600; color: var(--muted); }
+.day-btn-main { background: var(--brand); border-color: var(--brand); color: #fff; }
+.day-btn-main:hover { background: #92400e; color: #fff; }
+.day-btn.on { border-color: #b45309; color: #b45309; background: #fff7ed; }
+.day-btn-msg { border-style: dashed; }
+
+.day-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 11.5px; color: var(--muted); }
+.day-meta span { display: inline-flex; align-items: center; gap: 4px; }
+.day-note { flex-basis: 100%; font-style: italic; }
+.day-msg-count { color: #b45309; font-weight: 600; }
+
+.day-empty { background: var(--card); border: 1px dashed var(--line); border-radius: var(--r-lg);
+  padding: 26px 18px; text-align: center; color: var(--muted); display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.day-empty h4 { margin: 4px 0 0; color: var(--ink); font-size: 14.5px; }
+.day-empty p { margin: 0; font-size: 12.5px; max-width: 420px; }
+.day-empty-actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; justify-content: center; }
+
+.day-done-row, .day-week-row { display: flex; align-items: center; gap: 8px; background: var(--card);
+  border: 1px solid var(--line); border-radius: var(--r); padding: 9px 12px; font-size: 12.5px; }
+.day-done-row b { flex: 1; font-weight: 600; }
+.day-week-row { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 12px; }
+.day-week-row .day-week-title { font-weight: 600; }
+
+.day-msg-list { display: flex; flex-direction: column; gap: 8px; }
+.day-msg { background: var(--card); border: 1px solid var(--line); border-left: 3px solid #d97706;
+  border-radius: var(--r); padding: 10px 12px; }
+.day-msg.reseno { border-left-color: #16a34a; opacity: .8; }
+.day-msg.prevzeto { border-left-color: #2563eb; }
+.day-msg-top { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.day-msg-top b { color: var(--ink); }
+.day-msg-status { margin-left: auto; background: var(--line-soft); border-radius: 99px; padding: 1px 8px; font-size: 10.5px; font-weight: 700; }
+.day-msg p { margin: 6px 0 5px; font-size: 13px; line-height: 1.45; }
+.day-msg-foot { font-size: 11px; color: var(--muted); }
+.day-foot { font-size: 11.5px; color: var(--muted); text-align: center; }
+.day-foot a { color: var(--brand); }
+
+/* modal za sporočilo */
+.fm-kind-row { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 12px; }
+.fm-kind { display: inline-flex; align-items: center; gap: 6px; padding: 7px 11px; border-radius: 99px;
+  border: 1px solid var(--line); background: var(--bg-soft, #faf9f8); font-size: 12px; font-weight: 600; cursor: pointer; }
+.fm-kind.on { background: #fff7ed; border-color: var(--brand); color: var(--brand); }
+.fmsg-photo { margin-top: 10px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.fmsg-prev { display: flex; align-items: center; gap: 8px; }
+.fmsg-prev img { width: 64px; height: 64px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
+
+/* pisarna: sporočila s terena */
+.inbox-card .inbox-item { display: flex; gap: 10px; padding: 11px 12px; border-bottom: 1px solid var(--line-soft); align-items: flex-start; }
+.inbox-card .inbox-item:last-child { border-bottom: 0; }
+.inbox-ico { width: 30px; height: 30px; border-radius: 9px; background: #fef3c7; color: #92400e;
+  display: grid; place-items: center; flex: 0 0 auto; }
+.inbox-main { flex: 1; min-width: 0; }
+.inbox-top { display: flex; align-items: center; gap: 7px; font-size: 12px; }
+.inbox-status { background: var(--line-soft); border-radius: 99px; padding: 1px 7px; font-size: 10.5px; font-weight: 700; color: var(--muted); }
+.inbox-item.novo .inbox-status { background: #fef3c7; color: #92400e; }
+.inbox-main p { margin: 4px 0; font-size: 12.5px; line-height: 1.4; }
+.inbox-foot { font-size: 11px; color: var(--muted); }
+.inbox-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+
+/* vrstica »ni povezave« */
+.offline-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; background: #b91c1c; color: #fff;
+  padding: 9px 16px; font-size: 12.5px; }
+.offline-bar b { font-weight: 700; }
+.offline-bar span { opacity: .92; }
+
+/* način velikih gumbov (rokavice, sonce, ena roka) */
+body.touch-big .day-btn { min-height: 76px; font-size: 13.5px; }
+body.touch-big .day-quick-btn { padding: 16px 8px; font-size: 12.5px; }
+body.touch-big .btn { min-height: 46px; font-size: 14px; }
+body.touch-big .tbl td, body.touch-big .tbl th { padding: 13px 12px; font-size: 13.5px; }
+body.touch-big .nav a { padding: 14px 12px; font-size: 15px; }
+.touch-btn.on { color: var(--brand); background: #fff7ed; }
+
+@media (max-width: 720px) {
+  .day-hero { padding: 16px; border-radius: 0; }
+  .day-hero h2 { font-size: 19px; }
+  .day-quick { grid-template-columns: repeat(2, 1fr); }
+  .day-actions { grid-template-columns: repeat(2, 1fr); }
+  .day-time { min-width: 54px; font-size: 15px; }
+  .day-wrap { gap: 12px; }
+}
+
+.day-slack { display: flex; align-items: center; gap: 8px; background: var(--card); border: 1px dashed var(--line);
+  border-radius: var(--r); padding: 10px 13px; font-size: 12.5px; color: var(--muted); }

@@ -6,7 +6,7 @@ const Database = require('better-sqlite3');
 
 const root = __dirname;
 const dbPath = path.join(root, 'data', 'roksal.db');
-let seed = { clients: [], projects: [], quotes: [], schedule: [], materials: [], invoices: [], measurements: [], field_reports: [], drawings: [], sketches: [], notifications: [], time_entries: [], crew_rates: [], project_costs: [], suppliers: [], purchase_orders: [], purchase_order_items: [], activity: [] };
+let seed = { clients: [], projects: [], quotes: [], schedule: [], materials: [], invoices: [], measurements: [], field_reports: [], field_messages: [], drawings: [], sketches: [], notifications: [], time_entries: [], crew_rates: [], project_costs: [], suppliers: [], purchase_orders: [], purchase_order_items: [], activity: [] };
 
 if (fs.existsSync(dbPath)) {
   const db = new Database(dbPath, { readonly: true });
@@ -22,6 +22,7 @@ if (fs.existsSync(dbPath)) {
     drawings: all('drawings').map((d) => ({ ...d, rev_log: JSON.parse(d.rev_log || '[]') })),
     sketches: all('sketches').map((k) => ({ ...k, elements: JSON.parse(k.elements || '[]'), setup: JSON.parse(k.setup || '{}') })),
     field_reports: all('field_reports').map((r) => ({ ...r, checklist: JSON.parse(r.checklist || '[]'), photos_before: JSON.parse(r.photos_before || '[]'), photos_after: JSON.parse(r.photos_after || '[]') })),
+    field_messages: all('field_messages'),
     notifications: all('notifications'),
     time_entries: all('time_entries'),
     crew_rates: all('crew_rates'),
@@ -59,6 +60,7 @@ const js = `/* Vgrajeno demo zaledje — posnema REST API aplikacije Roksal.
     sketches: { fields: ['project_id', 'title', 'elements', 'setup', 'system', 'notes', 'status', 'created_by', 'drawing_id', 'quote_id'], required: ['title'], label: 'skico' },
     drawings: { fields: ['project_id', 'measurement_id', 'title', 'system', 'length_cm', 'height_cm', 'post_spacing', 'post_size', 'board_w', 'board_gap', 'board_dir', 'status', 'rev', 'rev_note', 'rev_log', 'notes'], required: ['title'], label: 'načrt' },
     field_reports: { fields: ['schedule_id', 'project_id', 'number', 'crew', 'checklist', 'photos_before', 'photos_after', 'signature', 'signed_by', 'issues', 'notes', 'invoice_id', 'finished_at'], required: ['number'], label: 'poročilo' },
+    field_messages: { fields: ['schedule_id', 'project_id', 'user_id', 'user_name', 'kind', 'message', 'photo', 'status', 'resolved_at', 'resolved_by'], required: ['message'], label: 'sporočilo s terena' },
     notifications: { fields: ['schedule_id', 'project_id', 'client_id', 'channel', 'template', 'recipient', 'subject', 'body', 'status', 'error', 'sent_at', 'sent_by'], required: ['channel', 'recipient', 'body'], label: 'obvestilo' },
     time_entries: { fields: ['schedule_id', 'project_id', 'crew', 'started_at', 'ended_at', 'minutes', 'note'], required: ['started_at'], label: 'vnos časa' },
     crew_rates: { fields: ['name', 'rate', 'active'], required: ['name'], label: 'urno postavko' },
@@ -114,6 +116,8 @@ const js = `/* Vgrajeno demo zaledje — posnema REST API aplikacije Roksal.
       nizkaZaloga: DB.materials.filter((m) => m.stock <= m.min_stock).length,
       skupajStrank: DB.clients.length,
       skupnaVrednost: DB.projects.reduce((s, p) => s + Number(p.budget || 0), 0),
+      novaSporocila: DB.field_messages.filter((m) => m.status === 'novo').length,
+      odprtaSporocila: DB.field_messages.filter((m) => m.status !== 'reseno').length,
     };
     const order = ['povprasevanje', 'ponudba', 'narocilo', 'dobava', 'zakljuceno'];
     const pipeline = order.map((status) => ({ status, c: DB.projects.filter((p) => p.status === status).length })).filter((x) => x.c);
@@ -123,7 +127,8 @@ const js = `/* Vgrajeno demo zaledje — posnema REST API aplikacije Roksal.
       .map((s) => ({ ...s, project_title: projectTitle(s.project_id) }));
     const lowStock = DB.materials.filter((m) => m.stock <= m.min_stock).sort((a, b) => a.stock - b.stock).slice(0, 6);
     const recentProjects = [...DB.projects].sort((a, b) => b.id - a.id).slice(0, 5).map((p) => ({ ...p, client_name: clientName(p.client_id) }));
-    return { stats, pipeline, upcoming, lowStock, recentProjects, activity: DB.activity.slice(0, 8) };
+    const fieldMessages = DB.field_messages.filter((m) => m.status !== 'reseno').slice(0, 6);
+    return { stats, pipeline, upcoming, lowStock, recentProjects, activity: DB.activity.slice(0, 8), fieldMessages };
   }
 
   // ── pravice po vlogah (zrcalo strežnika) ────────────────────────────────
@@ -138,6 +143,7 @@ const js = `/* Vgrajeno demo zaledje — posnema REST API aplikacije Roksal.
     sketches: { read: ['admin', 'prodaja', 'monter'], write: ['admin', 'prodaja', 'monter'] },
     drawings: { read: ['admin', 'prodaja'], write: ['admin', 'prodaja'] },
     field_reports: { read: ['admin', 'prodaja', 'monter'], write: ['admin', 'prodaja', 'monter'] },
+    field_messages: { read: ['admin', 'prodaja', 'monter'], write: ['admin', 'prodaja', 'monter'] },
     notifications: { read: ['admin', 'prodaja'], write: ['admin', 'prodaja'] },
     time_entries: { read: ['admin', 'prodaja', 'racunovodja', 'monter'], write: ['admin', 'prodaja', 'monter'] },
     crew_rates: { read: ['admin', 'prodaja', 'racunovodja'], write: ['admin', 'prodaja'] },
@@ -166,6 +172,10 @@ const js = `/* Vgrajeno demo zaledje — posnema REST API aplikacije Roksal.
     if (res === 'schedule') return rows.filter((r) => String(r.crew || '').toLowerCase().indexOf(String(USER.name).toLowerCase()) >= 0);
     if (res === 'materials') return rows.map((r) => { const o = { ...r }; delete o.price; delete o.cost; return o; });
     if (res === 'time_entries') return rows.filter((r) => String(r.crew || '').toLowerCase().indexOf(String(USER.name).toLowerCase()) >= 0);
+    if (res === 'field_messages') {
+      const me = String(USER.name).toLowerCase();
+      return rows.filter((r) => String(r.user_name || '').toLowerCase() === me);
+    }
     if (res === 'sketches' || res === 'measurements') {
       const me = String(USER.name).toLowerCase();
       return rows.filter((r) => r.created_by && String(r.created_by).toLowerCase() === me);

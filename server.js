@@ -135,7 +135,9 @@ app.get('/api/dashboard', auth, (req, res) => {
         taTeden: one("SELECT COUNT(*) c FROM schedule WHERE LOWER(crew) LIKE ? AND date >= date('now','weekday 0','-6 days') AND date < date('now','weekday 0','+1 day')", like).c,
         tece: openTime.c,
         opravljeni: one("SELECT COUNT(*) c FROM schedule WHERE LOWER(crew) LIKE ? AND status='opravljeno'", like).c,
+        odprtaSporocila: one("SELECT COUNT(*) c FROM field_messages WHERE LOWER(user_name)=? AND status<>'reseno'", String(req.user.name || '').toLowerCase()).c,
       },
+      messages: all("SELECT * FROM field_messages WHERE LOWER(user_name)=? ORDER BY id DESC LIMIT 6", String(req.user.name || '').toLowerCase()),
       upcoming,
       lowStock: all('SELECT * FROM materials WHERE stock <= min_stock ORDER BY stock LIMIT 5').map((m) => {
         const o = { ...m }; delete o.price; delete o.cost; return o;
@@ -158,6 +160,8 @@ app.get('/api/dashboard', auth, (req, res) => {
     nizkaZaloga: one('SELECT COUNT(*) c FROM materials WHERE stock <= min_stock').c,
     skupajStrank: one('SELECT COUNT(*) c FROM clients').c,
     skupnaVrednost: one('SELECT COALESCE(SUM(budget),0) s FROM projects').s,
+    novaSporocila: one("SELECT COUNT(*) c FROM field_messages WHERE status='novo'").c,
+    odprtaSporocila: one("SELECT COUNT(*) c FROM field_messages WHERE status<>'reseno'").c,
   };
 
   const pipeline = all(`SELECT status, COUNT(*) c FROM projects GROUP BY status
@@ -173,7 +177,12 @@ app.get('/api/dashboard', auth, (req, res) => {
   );
   const activity = all('SELECT * FROM activity ORDER BY created_at DESC, id DESC LIMIT 8');
 
-  res.json({ stats, pipeline, upcoming, lowStock, recentProjects, activity });
+  const fieldMessages = all(`SELECT f.*, s.title AS schedule_title, s.date AS schedule_date, s.time AS schedule_time,
+      p.title AS project_title, p.address AS project_address
+    FROM field_messages f LEFT JOIN schedule s ON s.id=f.schedule_id LEFT JOIN projects p ON p.id=f.project_id
+    WHERE f.status <> 'reseno' ORDER BY CASE f.status WHEN 'novo' THEN 0 ELSE 1 END, f.id DESC LIMIT 6`);
+
+  res.json({ stats, pipeline, upcoming, lowStock, recentProjects, activity, fieldMessages });
 });
 
 // ── globalno iskanje ─────────────────────────────────────────────────────────
@@ -228,6 +237,24 @@ const RESOURCES = {
     join: `SELECT s.*, p.title AS project_title, p.client_id, p.address AS project_address,
         c.name AS client_name, c.email AS client_email, c.phone AS client_phone, c.address AS client_address
       FROM schedule s LEFT JOIN projects p ON p.id=s.project_id LEFT JOIN clients c ON c.id=p.client_id`,
+  },
+  field_messages: {
+    table: 'field_messages',
+    fields: ['schedule_id', 'project_id', 'user_id', 'user_name', 'kind', 'message', 'photo', 'status', 'resolved_at', 'resolved_by'],
+    required: ['message'],
+    label: 'sporočilo s terena',
+    join: `SELECT f.*, s.title AS schedule_title, s.date AS schedule_date, s.time AS schedule_time,
+        p.title AS project_title, p.address AS project_address
+      FROM field_messages f LEFT JOIN schedule s ON s.id=f.schedule_id LEFT JOIN projects p ON p.id=f.project_id`,
+    // avtorja in začetno stanje vedno določi strežnik (monter ne more sporočiti "v imenu" drugega)
+    beforeCreate: (req, body) => ({
+      user_id: req.user.id || null,
+      user_name: req.user.name || '',
+      status: 'novo',
+      resolved_at: null,
+      resolved_by: null,
+      created_at: new Date().toISOString().slice(0, 19).replace('T', ' '),
+    }),
   },
   measurements: {
     table: 'measurements',
@@ -310,6 +337,7 @@ const POLICY = {
   sketches:       { read: ['admin', 'prodaja', 'monter'], write: ['admin', 'prodaja', 'monter'] },
   drawings:       { read: ['admin', 'prodaja'], write: ['admin', 'prodaja'] },
   field_reports:  { read: ['admin', 'prodaja', 'monter'], write: ['admin', 'prodaja', 'monter'] },
+  field_messages: { read: ['admin', 'prodaja', 'monter'], write: ['admin', 'prodaja', 'monter'] },
   notifications:  { read: ['admin', 'prodaja'], write: ['admin', 'prodaja'] },
   time_entries:   { read: ['admin', 'prodaja', 'racunovodja', 'monter'], write: ['admin', 'prodaja', 'monter'] },
   crew_rates:     { read: ['admin', 'prodaja', 'racunovodja'], write: ['admin', 'prodaja'] },
@@ -325,6 +353,8 @@ const NARROW = {
   materials: { create: ['admin', 'prodaja'], update: ['admin', 'prodaja'], delete: ['admin', 'prodaja'] },
   // računovodstvo račune izda in popravi, briše pa jih le administrator (revizijska sled)
   invoices: { delete: ['admin'] },
+  // monter s terena sporočilo odda; prevzem/reševanje je stvar pisarne
+  field_messages: { update: ['admin', 'prodaja'], delete: ['admin', 'prodaja'] },
 };
 
 function can(role, resource, action) {
@@ -366,6 +396,9 @@ function scopeRows(resource, rows, req) {
     }
     if (resource === 'field_reports') {
       return rows.filter((r) => String(r.crew || '').toLowerCase().includes(String(user.name).toLowerCase()));
+    }
+    if (resource === 'field_messages') {
+      return rows.filter((r) => String(r.user_name || '').toLowerCase() === String(user.name || '').toLowerCase());
     }
     if (resource === 'materials') {
       return rows.map((r) => { const o = { ...r }; delete o.price; delete o.cost; return o; });
@@ -411,7 +444,8 @@ for (const [key, cfg] of Object.entries(RESOURCES)) {
   });
 
   app.post(base, auth, guard(key, 'create'), (req, res) => {
-    const body = req.body || {};
+    const body = { ...(req.body || {}) };
+    if (typeof cfg.beforeCreate === 'function') Object.assign(body, cfg.beforeCreate(req, body));
     for (const f of cfg.required) {
       if (!body[f] || String(body[f]).trim() === '') {
         const labels = { title: 'Naziv', name: 'Ime', number: 'Številka', date: 'Datum' };
@@ -426,7 +460,12 @@ for (const [key, cfg] of Object.entries(RESOURCES)) {
         .run(body.number, info.lastInsertRowid);
     }
     const row = db.prepare(`SELECT * FROM ${cfg.table} WHERE id=?`).get(info.lastInsertRowid);
-    logActivity(req.user, `doda ${cfg.label} »${row.title || row.name || row.number || ''}«`);
+    if (cfg.table === 'field_messages') {
+      const kinds = { manjka: 'manjka material', dodatno: 'dodatno delo', ovira: 'ovira na terenu', stranka: 'stranka', opomba: 'opomba' };
+      logActivity(req.user, `sporoči s terena (${kinds[row.kind] || row.kind}): ${String(row.message || '').slice(0, 70)}`);
+    } else {
+      logActivity(req.user, `doda ${cfg.label} »${row.title || row.name || row.number || ''}«`);
+    }
     res.status(201).json(withComputed(cfg.table, [row])[0]);
   });
 

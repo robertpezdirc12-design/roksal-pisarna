@@ -51,7 +51,7 @@ app.use(express.static(path.join(__dirname, 'public'), {
 app.get('/api/health', async (req, res) => {
   let dbOk = false;
   try { dbOk = !!await dbq.get('SELECT 1 AS x'); } catch (e) { dbOk = false; }
-  res.json({ ok: dbOk, app: 'roksal-pisarna', version: 'v3.4', uptime: Math.round(process.uptime()), db: dbOk });
+  res.json({ ok: dbOk, app: 'roksal-pisarna', version: 'v' + require('./package.json').version, uptime: Math.round(process.uptime()), db: dbOk, driver: process.env.DATABASE_URL ? 'postgres' : 'sqlite' });
 });
 
 // ── pomočniki ────────────────────────────────────────────────────────────────

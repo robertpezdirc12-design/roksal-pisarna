@@ -498,6 +498,10 @@ for (const [key, cfg] of Object.entries(RESOURCES)) {
         return res.status(400).json({ error: `Polje »${labels[f] || f}« je obvezno.` });
       }
     }
+    // čas nastanka/urejanja nastavi strežnik, če ga obrazec ne pošlje
+    const stamp = () => new Date().toISOString().slice(0, 19).replace('T', ' ');
+    if (cfg.fields.includes('created_at') && !body.created_at) body.created_at = stamp();
+    if (cfg.fields.includes('updated_at') && !body.updated_at) body.updated_at = body.created_at || stamp();
     const vals = cfg.fields.map((f) => normalize(f, body[f]));
     const info = await dbq.run(`INSERT INTO ${cfg.table} (${cfg.fields.join(',')}) VALUES (${cfg.fields.map(() => '?').join(',')})`, ...vals);
     // nova ponudba je vedno svoja skupina z različico A

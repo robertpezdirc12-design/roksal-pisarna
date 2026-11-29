@@ -77,7 +77,9 @@ osnutek naročilnice (glej v3.8 in v3.9).
 **Garancijske prijave** — prijava stranke z GL- številko lista, fotografijami, številko `GP-letnik-zaporedna`,
 statusom in rešitvijo; A4 zapisnik za stranko. Ko je prijava rešena, pisarna s klikom **Obvesti stranko**
 pošlje sporočilo s povezavo do javne strani `/prijava.html?t=…`, kjer stranka brez prijave vidi opis,
-potek in odgovor Roksala ter si zapisnik natisne ali shrani v PDF (glej v3.8 in v3.9).
+potek in odgovor Roksala ter si zapisnik natisne ali shrani v PDF. Če prijava nima odgovora 7 dni,
+pisarna to vidi na nadzorni plošči in v enem kliku pošlje **opomnik**; pošta gre prek Resenda
+(`RESEND_API_KEY`), povezavo pa lahko pošlješ tudi kot SMS (glej v3.8, v3.9 in v3.10).
 
 **Meritveni listi** — natisljivi A4 listi za **fasado, ograjo in teraso** za monterja brez telefona:
 mere, skica v mreži 5 mm, kontrolni seznam in podpis; izpolnjen list se vnese v zajem ali skico (glej v3.2).

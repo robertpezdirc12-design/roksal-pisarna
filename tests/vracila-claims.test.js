@@ -79,15 +79,13 @@ const login = async (email) => {
     assert.strictEqual(clPut.status, 403, 'monter ne rešuje prijave');
     console.log('  ✔ monter prijave ne more rešiti (403)');
 
-    // 3) pisarna reši prijavo
-    const solved = await call(`/warranty_claims/${cl.body.id}`, {
+    // 3) pisarna vzame prijavo v obdelavo
+    const taken = await call(`/warranty_claims/${cl.body.id}`, {
       token: office, method: 'PUT',
-      body: { ...cl.body, status: 'resena', resolution: 'Zamenjani dve deski.', resolved_at: '2026-11-29 12:00:00', resolved_by: 'Rok Sal' },
+      body: { ...cl.body, status: 'v_obdelavi' },
     });
-    assert.strictEqual(solved.status, 200);
-    assert.strictEqual(solved.body.status, 'resena');
-    assert.strictEqual(solved.body.resolution, 'Zamenjani dve deski.');
-    console.log('  ✔ pisarna prijavo reši (status + rešitev + kdo)');
+    assert.strictEqual(taken.body.status, 'v_obdelavi', 'pisarna prevzame prijavo');
+    console.log('  ✔ pisarna prijavo prevzame (v obdelavi)');
 
     // 4) pisarna knjiži vračilo v zalogo
     const bookMat = await call(`/materials/${mat.id}`, {
@@ -108,21 +106,56 @@ const login = async (email) => {
     assert.strictEqual(ntDenied.status, 403, 'monter ne pošilja obvestil stranki');
     const ntNoMail = await call(`/warranty_claims/${cl.body.id}/notify`, { token: office, method: 'POST', body: {} });
     if (ntNoMail.status === 400) assert.ok(/e-pošte/.test(ntNoMail.body.error || ''), 'brez naslovnika javi, da manjka e-pošta');
-    const nt = await call(`/warranty_claims/${cl.body.id}/notify`, { token: office, method: 'POST', body: { recipient: 'stranka@example.com', subject: 'Vaša prijava je rešena', body: 'Spoštovani, prijava je rešena.' } });
+    const nt = await call(`/warranty_claims/${cl.body.id}/notify`, {
+      token: office, method: 'POST',
+      body: { recipient: 'stranka@example.com', subject: 'Vaša prijava je v obdelavi', body: 'Spoštovani, prijavo smo prevzeli v obdelavo.' },
+    });
     assert.ok([200, 201].includes(nt.status), 'pisarna pošlje obvestilo: ' + JSON.stringify(nt.body).slice(0, 120));
     assert.ok(nt.body.token && nt.body.path.startsWith('/prijava.html?t='), 'dobi javno povezavo');
     assert.ok(nt.body.delivered !== undefined, 'zabeleži, ali je bilo sporočilo dostavljeno');
     const pub = await call('/public/claim/' + nt.body.token);
     assert.strictEqual(pub.status, 200, 'javna stran prijave dostopna brez prijave');
     assert.strictEqual(pub.body.number, cl.body.number);
-    assert.strictEqual(pub.body.status, 'resena');
-    assert.strictEqual(pub.body.resolution, 'Zamenjani dve deski.');
+    assert.strictEqual(pub.body.status, 'v_obdelavi');
     assert.ok(Array.isArray(pub.body.photos), 'fotografije so seznam');
     assert.ok(pub.body.company && pub.body.company.name, 'na strani so podatki podjetja');
     assert.ok(pub.body.notified_at, 'zabeležen čas obvestila');
     const badTok = await call('/public/claim/xyz-123');
     assert.strictEqual(badTok.status, 404, 'neveljaven žeton vrne 404');
     console.log(`  ✔ obvestilo stranki → ${nt.body.path.slice(0, 24)}… (javna stran brez prijave)`);
+
+    // 4c) opomnik stranki (v3.10) — zabeleži se, po rešitvi ni več smiseln
+    const rem = await call(`/warranty_claims/${cl.body.id}/notify`, {
+      token: office, method: 'POST', body: { kind: 'opomnik', recipient: 'stranka@example.com' },
+    });
+    assert.ok([200, 201].includes(rem.status), 'opomnik se pošlje: ' + JSON.stringify(rem.body).slice(0, 120));
+    assert.strictEqual(rem.body.kind, 'opomnik');
+    assert.strictEqual(Number(rem.body.reminder_count), 1, 'opomnik se šteje');
+    assert.ok(rem.body.reminded_at, 'zabeležen datum opomnika');
+    assert.ok(rem.body.sms.includes('/prijava.html?t='), 'kratko besedilo za SMS vsebuje povezavo');
+    console.log(`  ✔ opomnik stranki (${rem.body.reminder_count}×) + besedilo za SMS`);
+
+    // 3b) pisarna prijavo reši
+    const solved = await call(`/warranty_claims/${cl.body.id}`, {
+      token: office, method: 'PUT',
+      body: { ...cl.body, status: 'resena', resolution: 'Zamenjani dve deski.', resolved_at: '2026-11-29 12:00:00', resolved_by: 'Rok Sal' },
+    });
+    assert.strictEqual(solved.status, 200);
+    assert.strictEqual(solved.body.status, 'resena');
+    assert.strictEqual(solved.body.resolution, 'Zamenjani dve deski.');
+    console.log('  ✔ pisarna prijavo reši (status + rešitev + kdo)');
+
+    const pubSolved = await call('/public/claim/' + nt.body.token);
+    assert.strictEqual(pubSolved.body.status, 'resena', 'javna stran pokaže rešitev');
+    assert.strictEqual(pubSolved.body.resolution, 'Zamenjani dve deski.');
+    const remSolved = await call(`/warranty_claims/${cl.body.id}/notify`, {
+      token: office, method: 'POST', body: { kind: 'opomnik', recipient: 'stranka@example.com' },
+    });
+    assert.strictEqual(remSolved.status, 409, 'za rešeno prijavo opomnika ni več');
+    const claimAfter = (await call('/warranty_claims', { token: office })).body.find((x) => x.id === cl.body.id);
+    assert.strictEqual(Number(claimAfter.reminder_count), 1, 'opomnik ostane zapisan v prijavi');
+    assert.ok(claimAfter.notify_token, 'žeton ostane po popravkih prijave');
+    console.log('  ✔ javna stran pokaže rešitev; opomnik po rešitvi ni več mogoč (409)');
 
     // 5) monter vidi svoja vračila/prijave
     const mine = await call('/warranty_claims', { token: monter });

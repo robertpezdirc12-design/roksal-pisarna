@@ -331,5 +331,7 @@ CREATE TABLE IF NOT EXISTS warranty_claims (
   created_by text DEFAULT '',
   created_at text DEFAULT to_char(now() AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI:SS'),
   notify_token text DEFAULT '',
-  notified_at text DEFAULT ''
+  notified_at text DEFAULT '',
+  reminded_at text DEFAULT '',
+  reminder_count integer DEFAULT 0
 );

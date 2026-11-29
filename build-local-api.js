@@ -69,7 +69,7 @@ const js = `/* Vgrajeno demo zaledje — posnema REST API aplikacije Roksal.
     project_costs: { fields: ['project_id', 'kind', 'label', 'amount', 'date'], required: ['label'], label: 'strošek' },
     suppliers: { fields: ['name', 'contact', 'email', 'phone', 'address', 'city', 'tax_no', 'lead_days', 'notes'], required: ['name'], label: 'dobavitelja' },
     material_returns: { fields: ['report_id', 'project_id', 'material_id', 'name', 'qty', 'unit', 'status', 'note', 'created_by', 'created_at', 'booked_at', 'booked_by'], required: ['name'], label: 'vračilo materiala' },
-    warranty_claims: { fields: ['project_id', 'client_id', 'number', 'gl_number', 'date', 'kind', 'description', 'photos', 'status', 'resolution', 'resolved_at', 'resolved_by', 'created_by', 'created_at'], required: ['description'], label: 'garancijsko prijavo' },
+    warranty_claims: { fields: ['project_id', 'client_id', 'number', 'gl_number', 'date', 'kind', 'description', 'photos', 'status', 'resolution', 'resolved_at', 'resolved_by', 'created_by', 'created_at', 'notify_token', 'notified_at', 'reminded_at', 'reminder_count'], required: ['description'], label: 'garancijsko prijavo' },
   };
   const clientName = (id) => (DB.clients.find((c) => c.id === Number(id)) || {}).name || null;
   const token = () => Math.random().toString(16).slice(2, 10) + Math.random().toString(16).slice(2, 10);
@@ -288,16 +288,27 @@ const js = `/* Vgrajeno demo zaledje — posnema REST API aplikacije Roksal.
       if (!recipient) return [400, { error: 'Stranka nima e-pošte — vnesite naslov.' }];
       if (!c.notify_token) c.notify_token = token();
       const path = '/prijava.html?t=' + c.notify_token;
-      const subject = String(b.subject || ('Garancijska prijava ' + c.number + ' – Roksal'));
+      const kind = b.kind === 'opomnik' ? 'opomnik' : 'obvestilo';
+      const subject = String(b.subject || (kind === 'opomnik'
+        ? 'Opomnik: garancijska prijava ' + c.number + ' je v obdelavi'
+        : 'Garancijska prijava ' + c.number + ' – Roksal'));
       const body2 = String(b.body || '').split('[TU-BO-POVEZAVA]').join(path);
       const now2 = now();
-      c.notified_at = now2;
+      if (kind === 'opomnik') {
+        c.reminded_at = now2;
+        c.reminder_count = Number(c.reminder_count || 0) + 1;
+        if (!c.notified_at) c.notified_at = now2;
+      } else {
+        c.notified_at = now2;
+      }
       DB.notifications.unshift({ id: nextId++, schedule_id: null, project_id: c.project_id || null, client_id: c.client_id || null,
-        channel: 'email', template: 'garancija', recipient, subject, body: body2, status: 'demo', error: '',
-        sent_at: now2, sent_by: USER.name, created_at: now2 });
-      log('pošlje obvestilo o prijavi ' + c.number + ' na ' + recipient);
-      return [201, { ok: true, token: c.notify_token, url: path, path, recipient, subject, body: body2,
-        delivered: 'demo', error: '', notified_at: now2 }];
+        channel: 'email', template: kind === 'opomnik' ? 'garancija_opomnik' : 'garancija', recipient, subject, body: body2,
+        status: 'demo', error: '', sent_at: now2, sent_by: USER.name, created_at: now2 });
+      log((kind === 'opomnik' ? 'pošlje opomnik stranki za prijavo ' : 'pošlje obvestilo o prijavi ') + c.number + ' na ' + recipient);
+      return [201, { ok: true, kind, token: c.notify_token, url: path, path, recipient, subject, body: body2,
+        sms: ('Roksal: prijava ' + c.number + '. ' + path).slice(0, 300),
+        delivered: 'demo', channel: 'demo', error: '', notified_at: c.notified_at || '',
+        reminded_at: c.reminded_at || '', reminder_count: Number(c.reminder_count || 0) }];
     }
     if (parts[0] === 'purchase_orders') {
       if (!can('purchase_orders', method === 'GET' ? 'read' : 'write')) return [403, { error: 'Za to vlogo ni dovoljenja.' }];

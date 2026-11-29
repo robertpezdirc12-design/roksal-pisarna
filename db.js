@@ -325,7 +325,9 @@ CREATE TABLE IF NOT EXISTS warranty_claims (
   created_by TEXT DEFAULT '',
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   notify_token TEXT DEFAULT '',
-  notified_at TEXT DEFAULT ''
+  notified_at TEXT DEFAULT '',
+  reminded_at TEXT DEFAULT '',
+  reminder_count INTEGER DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS activity (
@@ -357,7 +359,8 @@ try {
 // migracija v3.9: obvestilo stranki o rešeni garancijski prijavi
 try {
   const wcols = db.prepare('PRAGMA table_info(warranty_claims)').all().map((c) => c.name);
-  [['notify_token', "TEXT DEFAULT ''"], ['notified_at', "TEXT DEFAULT ''"]].forEach(([name, type]) => {
+  [['notify_token', "TEXT DEFAULT ''"], ['notified_at', "TEXT DEFAULT ''"],
+   ['reminded_at', "TEXT DEFAULT ''"], ['reminder_count', 'INTEGER DEFAULT 0']].forEach(([name, type]) => {
     if (!wcols.includes(name)) db.exec(`ALTER TABLE warranty_claims ADD COLUMN ${name} ${type}`);
   });
 } catch (e) { console.error('migracija warranty_claims:', e.message); }
@@ -982,9 +985,9 @@ function seedClaims() {
     const p1 = db.prepare("SELECT * FROM projects WHERE status='zakljuceno' AND kind IN ('terasa','napusc','fasada','pregradna') ORDER BY id DESC LIMIT 1").get()
       || db.prepare("SELECT * FROM projects WHERE status='zakljuceno' ORDER BY id DESC LIMIT 1").get();
     if (p1) {
-      ins.run(p1.id, p1.client_id, `GP-${year}-001`, `GL-${year}-002`, day(3), 'material',
+      ins.run(p1.id, p1.client_id, `GP-${year}-001`, `GL-${year}-002`, day(12), 'material',
         'Na zaključnem robu obloge se je po nekaj mesecih dvignila deska — višina približno 7 mm. Prosimo za ogled.',
-        '[]', 'v_obdelavi', '', '', '', '-3 days');
+        '[]', 'v_obdelavi', '', '', '', '-12 days');
     }
     // 2) rešena: poškodovana ograja po neurju, pritrditev obnovljena
     const p2 = db.prepare("SELECT * FROM projects WHERE status='zakljuceno' AND kind='ograja' ORDER BY id DESC LIMIT 1").get();

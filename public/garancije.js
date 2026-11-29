@@ -25,12 +25,31 @@ function claimsAll() {
   return (S.data.warranty_claims || []).slice();
 }
 
+/* v3.10: koliko dni je prijava odprta in ali je čas za opomnik */
+const CLAIM_REMIND_DAYS = 7;
+function claimOpenDays(c) {
+  const d = String(c && c.date || '').slice(0, 10);
+  const t = Date.parse(d + 'T00:00:00Z');
+  if (!Number.isFinite(t)) return 0;
+  const today = Date.parse(new Date().toISOString().slice(0, 10) + 'T00:00:00Z');
+  return Math.max(0, Math.round((today - t) / 86400000));
+}
+function claimNeedsReminder(c) {
+  if (!c || !['nova', 'v_obdelavi'].includes(c.status)) return false;
+  const open = claimOpenDays(c);
+  if (open < CLAIM_REMIND_DAYS) return false;
+  const rem = String(c.reminded_at || '').slice(0, 10);
+  if (!rem) return true;
+  return Math.round((Date.now() - Date.parse(rem + 'T00:00:00Z')) / 86400000) >= CLAIM_REMIND_DAYS;
+}
+
 /* Kartica za nadzorno ploščo pisarne: kaj s terena čaka (v3.9). */
 function fieldPulseCard(st) {
   const s = st || {};
   const rows = [
     { key: 'vracila', n: Number(s.vracilaCakajo || 0), t: 'Vračila materiala', d: 'čaka na knjiženje v zalogo', href: '#/materials', icon: 'box' },
     { key: 'prijave', n: Number(s.prijaveOdprte || 0), t: 'Garancijske prijave', d: `${Number(s.prijaveNove || 0)} novih · odprte`, href: '#/garancije', icon: 'alert' },
+    { key: 'opomniki', n: Number(s.prijaveOpomnik || 0), t: 'Prijave brez odgovora', d: `${Number(s.prijaveNajstarejsa || 0)} dni najstarejša · pošlji opomnik`, href: '#/garancije', icon: 'clock' },
     { key: 'sporocila', n: Number(s.odprtaSporocila || 0), t: 'Sporočila s terena', d: 'monterji čakajo na odgovor', href: '#/dan', icon: 'bell' },
   ];
   const total = rows.reduce((a, r) => a + r.n, 0);
@@ -142,7 +161,8 @@ async function renderGarancije() {
               <td><div class="strong">${esc(r.client_name || '—')}</div><div class="sub">${esc(r.project_title || r.project_address || '')}</div></td>
               <td><div class="cl-desc">${esc(String(r.description || '').slice(0, 90))}</div>
                   <div class="sub">${esc(CLAIM_KIND[r.kind] || r.kind || '')}</div></td>
-              <td>${fmtDate(r.date)}</td>
+              <td>${fmtDate(r.date)}
+                ${['nova', 'v_obdelavi'].includes(r.status) && claimOpenDays(r) ? `<div class="sub ${claimNeedsReminder(r) ? 'cl-remind' : ''}">${claimOpenDays(r)} dni odprta${claimNeedsReminder(r) ? ' · opomnik' : ''}</div>` : ''}</td>
               <td><span class="badge ${st.cls}">${esc(st.label)}</span></td>
               <td class="actions"><div class="row-actions">
                 <button class="btn btn-ghost btn-sm" data-cl-open="${r.id}" title="Odpri">${icon('file', 14)}</button>
@@ -283,25 +303,45 @@ async function openClaimView(id, done) {
           <div class="sub">${esc(c.resolved_by || '')} · ${fmtDate(c.resolved_at)}</div></div>` : ''}
         ${c.notified_at ? `<div class="claim-block"><h4>Stranka obveščena</h4>
           <p>${fmtDate(c.notified_at)} — stranka je prejela povezavo do prijave.</p></div>` : ''}
+        ${Number(c.reminder_count || 0) > 0 ? `<div class="claim-block"><h4>Opomniki</h4>
+          <p>${Number(c.reminder_count)} × poslan opomnik · zadnji ${fmtDate(c.reminded_at)}</p></div>` : ''}
+        ${claimNeedsReminder(c) ? `<div class="claim-block cl-warn"><h4>Čas za opomnik</h4>
+          <p>Prijava je odprta ${claimOpenDays(c)} dni${c.reminded_at ? `, zadnji opomnik ${fmtDate(c.reminded_at)}` : ', stranka še ni bila opomnjenа'}. Pošlji opomnik, da vedo, da smo na vezi.</p></div>` : ''}
         ${photos.length ? `<div class="claim-photos">${photos.map((p, i) =>
           `<img src="${p}" alt="fotografija ${i + 1}" />`).join('')}</div>` : ''}
       </div>`,
     footer: `<button class="btn btn-ghost" data-close>Zapri</button>
              <button class="btn btn-ghost" id="cl-print">${icon('printer', 15)} Natisni zapisnik</button>
              ${can('warranty_claims', 'update') ? `<button class="btn btn-ghost" id="cl-notify">${icon('mail', 15)} Obvesti stranko</button>` : ''}
+             ${can('warranty_claims', 'update') && ['nova', 'v_obdelavi'].includes(c.status) ? `<button class="btn btn-ghost" id="cl-remind">${icon('bell', 15)} Pošlji opomnik</button>` : ''}
              ${can('warranty_claims', 'update') ? `<button class="btn btn-primary" id="cl-res">${icon('check', 15)} Reši prijavo</button>` : ''}`,
   });
   m.querySelector('#cl-print').addEventListener('click', () => printSvg(claimSvg(c, photos), `Prijava ${c.number || ''}`));
   m.querySelector('#cl-res')?.addEventListener('click', () => openClaimResolve(id, done));
   m.querySelector('#cl-notify')?.addEventListener('click', () => openClaimNotify(c, done));
+  m.querySelector('#cl-remind')?.addEventListener('click', () => openClaimNotify(c, done, 'opomnik'));
 }
 
 /* ── obvestilo stranki (pisarna) + javna povezava ─────────────────────────── */
-async function openClaimNotify(claim, done) {
+async function openClaimNotify(claim, done, kind) {
+  const reminder = kind === 'opomnik';
   try { if (!S.data.clients) await loadResource('clients'); } catch (e) { /* brez */ }
   const client = (S.data.clients || []).find((x) => Number(x.id) === Number(claim.client_id)) || null;
   const st = claimStatus(claim.status);
-  const lines = [
+  const days = claimOpenDays(claim);
+  const lines = (reminder ? [
+    'Pozdravljeni,',
+    '',
+    `opominjamo vas na garancijsko prijavo ${claim.number || ''}${claim.gl_number ? ` (garancijski list ${claim.gl_number})` : ''} z dne ${fmtDate(claim.date)}.`,
+    days ? `Prijava je odprta ${days} dni; ogled in rešitev usklajujemo.` : '',
+    'Če se vam zadeva mudi, odgovorite na to sporočilo ali nas pokličite.',
+    '',
+    'Stanje prijave in zapisnik (povezava se ustvari ob pošiljanju):',
+    'TU-BO-POVEZAVA',
+    '',
+    'Lep dan,',
+    'Roksal d.o.o.',
+  ] : [
     'Pozdravljeni,',
     '',
     `vaša garancijska prijava ${claim.number || ''}${claim.gl_number ? ` (garancijski list ${claim.gl_number})` : ''} je v stanju: ${st.label.toLowerCase()}.`,
@@ -312,21 +352,23 @@ async function openClaimNotify(claim, done) {
     '',
     'Lep dan,',
     'Roksal d.o.o.',
-  ].filter((l) => l !== '').join('\n');
+  ]).filter((l) => l !== '').join('\n');
 
   const m = openModal({
-    title: `Obvesti stranko — ${claim.number || ''}`,
-    subtitle: 'E-pošta s povezavo do prijave in zapisnika',
+    title: `${reminder ? 'Opomnik stranki' : 'Obvesti stranko'} — ${claim.number || ''}`,
+    subtitle: reminder ? `Prijava je odprta ${days} dni${Number(claim.reminder_count || 0) ? ` · ${claim.reminder_count}. opomnik` : ''}` : 'E-pošta s povezavo do prijave in zapisnika',
     size: 'lg',
     body: `<div class="form-grid">
         <div class="field"><label for="nt-to">Prejemnik</label>
           <input class="input" id="nt-to" value="${esc((client && client.email) || '')}" placeholder="ime@primer.si" /></div>
         <div class="field"><label for="nt-subj">Zadeva</label>
-          <input class="input" id="nt-subj" value="${esc(`Garancijska prijava ${claim.number || ''} — ${st.label.toLowerCase()}`)}" /></div>
+          <input class="input" id="nt-subj" value="${esc(reminder ? `Opomnik: garancijska prijava ${claim.number || ''} je v obdelavi` : `Garancijska prijava ${claim.number || ''} — ${st.label.toLowerCase()}`)}" /></div>
         <div class="field span-full cl-full"><label for="nt-body">Sporočilo</label>
           <textarea class="input" id="nt-body" rows="10">${esc(lines)}</textarea></div>
       </div>
-      <div class="hint">Stranka v povezavi vidi stanje prijave, odgovor in svoje fotografije ter zapisnik natisne ali shrani kot PDF.
+      <div class="hint">${reminder
+        ? 'Opomnik se zabeleži (kdo, kdaj); pošlje se ista javna povezava do prijave. Priporočilo: po 7 dneh brez odgovora.'
+        : 'Stranka v povezavi vidi stanje prijave, odgovor in svoje fotografije ter zapisnik natisne ali shrani kot PDF.'}
         Povezava je naključna in ne kaže drugih prijav.</div>`,
     footer: `<button class="btn btn-ghost" data-close>Prekliči</button>
              <button class="btn btn-primary" id="nt-send">${icon('mail', 15)} Pošlji</button>`,
@@ -338,6 +380,7 @@ async function openClaimNotify(claim, done) {
       const res = await api(`/warranty_claims/${claim.id}/notify`, {
         method: 'POST',
         body: {
+          kind: reminder ? 'opomnik' : 'obvestilo',
           recipient: m.querySelector('#nt-to').value.trim(),
           subject: m.querySelector('#nt-subj').value.trim(),
           body: m.querySelector('#nt-body').value,
@@ -346,22 +389,30 @@ async function openClaimNotify(claim, done) {
       S.data.warranty_claims = null;
       closeModal();
       const delivered = res.delivered === 'poslano';
-      toast(delivered ? `Obvestilo poslano na ${res.recipient}.`
-        : `Obvestilo pripravljeno (${res.delivered}) — povezava je v evidenci obvestil.`);
+      const word = res.kind === 'opomnik' ? 'Opomnik' : 'Obvestilo';
+      toast(delivered ? `${word} poslan na ${res.recipient}.`
+        : `${word} pripravljen (${res.delivered}) — povezava je v evidenci obvestil.`);
       openModal({
-        title: 'Povezava za stranko',
-        subtitle: `${claim.number || ''} · ${res.recipient}`,
+        title: res.kind === 'opomnik' ? 'Opomnik pripravljen' : 'Povezava za stranko',
+        subtitle: `${claim.number || ''} · ${res.recipient}${res.reminder_count ? ` · ${res.reminder_count}. opomnik` : ''}`,
         body: `<div class="field"><label for="nt-link">Javna povezava</label>
             <input class="input" id="nt-link" value="${esc(res.url)}" readonly /></div>
+          ${res.sms ? `<div class="field" style="margin-top:10px"><label for="nt-sms">Kratko besedilo za SMS / Viber</label>
+            <textarea class="input" id="nt-sms" rows="3" readonly>${esc(res.sms)}</textarea></div>` : ''}
           <p class="hint" style="margin-top:2px">${delivered
-            ? 'Povezava je bila poslana stranki v e-pošti.'
-            : 'Poštni strežnik ni nastavljen (demo) — povezavo lahko pošljete sami.'}${/^https?:\/\//.test(res.url || '') ? '' : ' Samostojna različica (brez strežnika) povezave ne more odpreti — na strežniku je povezava polna.'}</p>`,
-        footer: `<button class="btn btn-ghost" id="nt-copy">${icon('file', 15)} Kopiraj povezavo</button>
+            ? 'Sporočilo je bilo poslano po e-pošti.'
+            : `Poštni strežnik ni nastavljen (${esc(res.channel || 'demo')}) — povezavo lahko pošljete sami.`}${/^https?:\/\//.test(res.url || '') ? '' : ' Samostojna različica (brez strežnika) povezave ne more odpreti — na strežniku je povezava polna.'}</p>`,
+        footer: `<button class="btn btn-ghost" id="nt-copy-sms">${icon('bell', 15)} Kopiraj za SMS</button>
+                 <button class="btn btn-ghost" id="nt-copy">${icon('file', 15)} Kopiraj povezavo</button>
                  <button class="btn btn-primary" data-close>Zapri</button>`,
       });
       document.getElementById('nt-copy')?.addEventListener('click', async () => {
         try { await navigator.clipboard.writeText(res.url); toast('Povezava je kopirana.'); }
         catch (e) { document.getElementById('nt-link')?.select(); toast('Označi in kopiraj ročno.', 'err'); }
+      });
+      document.getElementById('nt-copy-sms')?.addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(res.sms || res.url); toast('Besedilo za SMS je kopirano.'); }
+        catch (e) { document.getElementById('nt-sms')?.select(); toast('Označi in kopiraj ročno.', 'err'); }
       });
       if (typeof done === 'function') await done();
     } catch (e) {

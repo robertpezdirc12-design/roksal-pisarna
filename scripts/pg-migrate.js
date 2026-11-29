@@ -34,6 +34,8 @@ const STATEMENTS = [
   // v3.9 — obvestilo stranki o rešeni prijavi (javna povezava)
   `ALTER TABLE warranty_claims ADD COLUMN IF NOT EXISTS notify_token text DEFAULT ''`,
   `ALTER TABLE warranty_claims ADD COLUMN IF NOT EXISTS notified_at text DEFAULT ''`,
+  `ALTER TABLE warranty_claims ADD COLUMN IF NOT EXISTS reminded_at text DEFAULT ''`,
+  `ALTER TABLE warranty_claims ADD COLUMN IF NOT EXISTS reminder_count integer DEFAULT 0`,
 ];
 
 (async () => {

@@ -16,8 +16,8 @@ const day = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10
     const p2 = (await pool.query("SELECT * FROM projects WHERE status='zakljuceno' AND kind='ograja' ORDER BY id DESC LIMIT 1")).rows[0];
     if (p1) {
       await pool.query(`INSERT INTO warranty_claims (project_id, client_id, number, gl_number, date, kind, description, photos, status, resolution, resolved_at, resolved_by, created_by, created_at)
-        VALUES ($1,$2,$3,$4,$5,'material',$6,'[]','v_obdelavi','','','','Nina Zupan', now() - interval '3 days')`,
-        [p1.id, p1.client_id, `GP-${year}-001`, `GL-${year}-002`, day(3),
+        VALUES ($1,$2,$3,$4,$5,'material',$6,'[]','v_obdelavi','','','','Nina Zupan', now() - interval '12 days')`,
+        [p1.id, p1.client_id, `GP-${year}-001`, `GL-${year}-002`, day(12),
          'Na zaključnem robu obloge se je po nekaj mesecih dvignila deska — višina približno 7 mm. Prosimo za ogled.']);
     }
     if (p2) {

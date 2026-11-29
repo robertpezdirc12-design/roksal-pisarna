@@ -5,6 +5,30 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.10.0 — 29. 11. 2026
+
+**Tema:** prijava ne obtiči. Če stranka po tednu dni še ni dobila odgovora, pisarna to vidi in
+v enem kliku pošlje opomnik. Zraven: pravo pošiljanje e-pošte (Resend) in kratko besedilo za SMS.
+
+### Nove zmogljivosti
+
+* **Opomnik stranki** — v prijavi gumb **Pošlji opomnik**: pripravljeno besedilo (»opominjamo vas
+  na prijavo GP-… z dne …«), ista javna povezava. Opomnik se zabeleži (`reminded_at`, `reminder_count`)
+  in vidi v pogledu prijave; za rešeno prijavo strežnik opomnik zavrne (409).
+* **Prijave brez odgovora** — kartica **S terena** na nadzorni plošči dobi vrstico z opozorilom:
+  koliko prijav je odprtih 7+ dni in koliko dni je najstarejša. V seznamu prijav piše
+  »12 dni odprta · opomnik«.
+* **Pošta prek Resend** — z `RESEND_API_KEY` (in neobveznim `MAIL_FROM`) gre e-pošta res v svet;
+  brez ključa ostane `MAIL_WEBHOOK_URL` ali demo. `GET /api/mail/status` pove, kateri kanal je v uporabi.
+* **Kopiraj za SMS** — ob pošiljanju se pripravi kratko besedilo (do 300 znakov) s povezavo za
+  SMS/Viber; gumb **Kopiraj za SMS**.
+* `CLAIM_REMIND_DAYS` (privzeto 7) določi, po kolikih dneh se prijava šteje za »brez odgovora«.
+
+### Popravki
+
+* Popravek prijave (status, rešitev) ne zbriše več javne povezave stranke — `notify_token`,
+  `notified_at`, `reminded_at` in `reminder_count` so izvzeti iz polj, ki jih urejanje prepiše.
+
 ## v3.9.1 — 29. 11. 2026
 
 **Popravki k v3.9.0.** Samostojna različica (datoteka brez strežnika) je ob zagonu javila napako

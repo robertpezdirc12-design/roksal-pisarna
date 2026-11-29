@@ -183,7 +183,7 @@ app.get('/api/dashboard', auth, async (req, res) => {
     prihodkiMesec, zapadliRacuni, zapadliZnesek, nizkaZaloga, skupajStrank,
     skupnaVrednost, novaSporocila, odprtaSporocila, pipeline, upcoming, lowStock,
     recentProjects, activity, fieldMessages,
-    vracilaCakajo, prijaveOdprte, prijaveNove,
+    vracilaCakajo, prijaveOdprte, prijaveNove, odprtePrijave,
   ] = await Promise.all([
     one("SELECT COUNT(*) c FROM projects WHERE status IN ('povprasevanje','ponudba','narocilo','dobava')"),
     one("SELECT COUNT(*) c FROM projects WHERE status='povprasevanje'"),
@@ -214,6 +214,7 @@ app.get('/api/dashboard', auth, async (req, res) => {
     one("SELECT COUNT(*) c FROM material_returns WHERE status='za_knjizenje'"),
     one("SELECT COUNT(*) c FROM warranty_claims WHERE status IN ('nova','v_obdelavi')"),
     one("SELECT COUNT(*) c FROM warranty_claims WHERE status='nova'"),
+    all("SELECT id, number, date, status, reminded_at FROM warranty_claims WHERE status IN ('nova','v_obdelavi')"),
   ]);
 
   const stats = {
@@ -233,9 +234,40 @@ app.get('/api/dashboard', auth, async (req, res) => {
     vracilaCakajo: vracilaCakajo.c,
     prijaveOdprte: prijaveOdprte.c,
     prijaveNove: prijaveNove.c,
+    prijaveOpomnik: odprtePrijave.filter((r) => claimNeedsReminder(r)).length,
+    prijaveNajstarejsa: odprtePrijave.reduce((m, r) => Math.max(m, openClaimDays(r)), 0),
   };
 
   res.json({ stats, pipeline, upcoming, lowStock, recentProjects, activity, fieldMessages });
+});
+
+// ── v3.10: opomniki prijav ──────────────────────────────────────────────────
+const CLAIM_REMIND_DAYS = Number(process.env.CLAIM_REMIND_DAYS || 7);
+const openClaimDays = (row) => {
+  const t = Date.parse(String(row.date || '').slice(0, 10) + 'T00:00:00Z');
+  if (!Number.isFinite(t)) return 0;
+  const today = Date.parse(new Date().toISOString().slice(0, 10) + 'T00:00:00Z');
+  return Math.max(0, Math.round((today - t) / 86400000));
+};
+const claimNeedsReminder = (row, days = CLAIM_REMIND_DAYS) => {
+  if (!['nova', 'v_obdelavi'].includes(row.status)) return false;
+  const open = openClaimDays(row);
+  if (open < days) return false;
+  const rem = String(row.reminded_at || '').slice(0, 10);
+  if (!rem) return true;
+  const remDays = Math.round((Date.now() - new Date(`${rem}T00:00:00Z`).getTime()) / 86400000);
+  return remDays >= days;
+};
+
+// stanje pošiljanja (ali gre e-pošta v svet ali le v evidenco)
+app.get('/api/mail/status', auth, guard('notifications', 'read'), (req, res) => {
+  res.json({
+    channel: mailChannel(),
+    from: MAIL_FROM(),
+    resend: !!process.env.RESEND_API_KEY,
+    webhook: !!process.env.MAIL_WEBHOOK_URL,
+    remind_days: CLAIM_REMIND_DAYS,
+  });
 });
 
 // ── globalno iskanje ─────────────────────────────────────────────────────────
@@ -396,9 +428,10 @@ const RESOURCES = {
   // v3.8: garancijske prijave — številka GP-letnik-zaporedna, vezana na GL- številko lista
   warranty_claims: {
     table: 'warranty_claims',
+    // notify_token / notified_at / reminded_at / reminder_count nastavlja strežnik sam (obvestilo, opomnik)
+    // in niso med polji, ki jih urejanje prepiše — sicer bi vsak popravek prijave zbrisal povezavo stranke.
     fields: ['project_id', 'client_id', 'number', 'gl_number', 'date', 'kind', 'description',
-      'photos', 'status', 'resolution', 'resolved_at', 'resolved_by', 'created_by', 'created_at',
-      'notify_token', 'notified_at'],
+      'photos', 'status', 'resolution', 'resolved_at', 'resolved_by', 'created_by', 'created_at'],
     required: ['description'],
     label: 'garancijsko prijavo',
     join: `SELECT w.*, p.title AS project_title, p.address AS project_address, c.name AS client_name
@@ -788,8 +821,27 @@ app.post('/api/warranty_claims/:id/notify', auth, guard('warranty_claims', 'upda
   const url = `${proto}://${host}/prijava.html?t=${token}`;
 
   const statusLabel = { nova: 'nova', v_obdelavi: 'v obdelavi', resena: 'rešena', zavrnjena: 'zavrnjena' }[c.status] || c.status;
-  const subject = String(b.subject || `Garancijska prijava ${c.number} — ${statusLabel}`).slice(0, 160);
-  const text = String(b.body || [
+  const kind = b.kind === 'opomnik' ? 'opomnik' : 'obvestilo';
+  if (kind === 'opomnik' && !['nova', 'v_obdelavi'].includes(c.status)) {
+    return res.status(409).json({ error: 'Prijava je že rešena ali zavrnjena — opomnika ni več smiselno pošiljati.' });
+  }
+  const openDays = c.date ? Math.max(0, Math.round((Date.now() - new Date(`${String(c.date).slice(0, 10)}T00:00:00Z`).getTime()) / 86400000)) : 0;
+  const subject = String(b.subject || (kind === 'opomnik'
+    ? `Opomnik: garancijska prijava ${c.number} je v obdelavi`
+    : `Garancijska prijava ${c.number} — ${statusLabel}`)).slice(0, 160);
+  const text = String(b.body || (kind === 'opomnik' ? [
+    'Pozdravljeni,',
+    '',
+    `opominjamo vas na garancijsko prijavo ${c.number}${c.gl_number ? ` (garancijski list ${c.gl_number})` : ''} z dne ${c.date || ''}.`,
+    openDays ? `Prijava je odprta ${openDays} dni; ogled in rešitev usklajujemo.` : '',
+    'Če se vam zadeva mudi, odgovorite na to sporočilo ali nas pokličite.',
+    '',
+    'Stanje prijave in zapisnik:',
+    url,
+    '',
+    'Lep dan,',
+    'Roksal d.o.o.',
+  ] : [
     'Pozdravljeni,',
     '',
     `vaša garancijska prijava ${c.number}${c.gl_number ? ` (garancijski list ${c.gl_number})` : ''} je v stanju: ${statusLabel}.`,
@@ -800,29 +852,43 @@ app.post('/api/warranty_claims/:id/notify', auth, guard('warranty_claims', 'upda
     '',
     'Lep dan,',
     'Roksal d.o.o.',
-  ].filter((l) => l !== '').join('\n')).slice(0, 2000);
+  ]).filter((l) => l !== '').join('\n')).slice(0, 2000);
+  // kratko besedilo za SMS/Viber (do 300 znakov)
+  const sms = `${kind === 'opomnik' ? 'Opomnik' : 'Roksal'}: prijava ${c.number} je ${statusLabel}. ${url}`.slice(0, 300);
 
   const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
+  const template = kind === 'opomnik' ? 'garancija_opomnik' : 'garancija';
   const info = await dbq.run(`INSERT INTO notifications (schedule_id, project_id, client_id, channel, template, recipient,
       subject, body, status, error, sent_at, sent_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
-    null, c.project_id || null, c.client_id || null, 'email', 'garancija', recipient, subject, text, 'demo', '', now, req.user?.name || '');
+    null, c.project_id || null, c.client_id || null, 'email', template, recipient, subject, text, 'demo', '', now, req.user?.name || '');
   const rec = await dbq.get('SELECT * FROM notifications WHERE id=?', info.lastInsertRowid);
   const result = await deliverNotification(rec);
   await dbq.run('UPDATE notifications SET status=?, error=? WHERE id=?', result.status, result.error || '', rec.id);
-  await dbq.run('UPDATE warranty_claims SET notified_at=? WHERE id=?', now, c.id);
-  await logActivity(req.user, `obvesti stranko o prijavi ${c.number}${result.status === 'poslano' ? '' : ' — zabeleženo'}`);
+  if (kind === 'opomnik') {
+    await dbq.run('UPDATE warranty_claims SET reminded_at=?, reminder_count=COALESCE(reminder_count,0)+1 WHERE id=?', now, c.id);
+    await dbq.run("UPDATE warranty_claims SET notified_at=? WHERE id=? AND (notified_at IS NULL OR notified_at='')", now, c.id);
+  } else {
+    await dbq.run('UPDATE warranty_claims SET notified_at=? WHERE id=?', now, c.id);
+  }
+  await logActivity(req.user, `${kind === 'opomnik' ? 'pošlje opomnik stranki za prijavo' : 'obvesti stranko o prijavi'} ${c.number}${result.status === 'poslano' ? '' : ' — zabeleženo'}`);
 
+  const fresh = await dbq.get('SELECT notified_at, reminded_at, reminder_count FROM warranty_claims WHERE id=?', c.id);
   res.status(201).json({
     ok: true,
+    kind,
     token,
     url,
     path: `/prijava.html?t=${token}`,
     recipient,
     subject,
     body: text,
+    sms,
     delivered: result.status,
+    channel: mailChannel(),
     error: result.error || '',
-    notified_at: now,
+    notified_at: fresh.notified_at || '',
+    reminded_at: fresh.reminded_at || '',
+    reminder_count: Number(fresh.reminder_count || 0),
     notification: await dbq.get('SELECT * FROM notifications WHERE id=?', rec.id),
   });
 });
@@ -897,7 +963,38 @@ app.post('/api/quotes/:id/revision', auth, guard('quotes', 'write'), async (req,
 // ── obveščanje stranke iz termina (v2.5) ─────────────────────────────────────
 // Če sta nastavljena SMS_WEBHOOK_URL / MAIL_WEBHOOK_URL, se sporočilo res odpošlje;
 // sicer se zabeleži v evidenco s statusom »demo« (pripravljeno za pošiljanje).
+// v3.10: pošiljanje e-pošte — Resend (api.resend.com) ali lasten webhook; brez ključa = demo
+const MAIL_FROM = () => process.env.MAIL_FROM || 'Roksal d.o.o. <onboarding@resend.dev>';
+function mailChannel() {
+  if (process.env.RESEND_API_KEY) return 'resend';
+  if (process.env.MAIL_WEBHOOK_URL) return 'webhook';
+  return 'demo';
+}
+
 async function deliverNotification(rec) {
+  // Resend: uradni API (https://resend.com/docs/api-reference/emails/send-email)
+  if (rec.channel !== 'sms' && process.env.RESEND_API_KEY) {
+    try {
+      const res = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+        },
+        body: JSON.stringify({
+          from: MAIL_FROM(),
+          to: [rec.recipient],
+          subject: rec.subject || 'Roksal d.o.o.',
+          text: rec.body || '',
+        }),
+      });
+      if (res.ok) return { status: 'poslano', error: '' };
+      const detail = (await res.text().catch(() => '')).slice(0, 160);
+      return { status: 'napaka', error: `Resend HTTP ${res.status} ${detail}`.slice(0, 200) };
+    } catch (e) {
+      return { status: 'napaka', error: e.message.slice(0, 200) };
+    }
+  }
   const url = rec.channel === 'sms' ? process.env.SMS_WEBHOOK_URL : process.env.MAIL_WEBHOOK_URL;
   if (!url) return { status: 'demo', error: '' };
   try {

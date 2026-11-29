@@ -72,9 +72,6 @@ const login = async (email) => (await call('/auth/login', { method: 'POST', body
   const wc = await call('/warranty_claims', { method: 'POST', token: igor,
     body: { project_id: 3, gl_number: 'GL-PG-TEST', description: 'PG test — prijava.' } });
   ok(wc.status === 201 && /^GP-/.test(wc.data.number || ''), 'monter odda garancijsko prijavo (' + (wc.data.number || '—') + ')');
-  const wcSolve = await call('/warranty_claims/' + wc.data.id, { method: 'PUT', token: rok,
-    body: { ...wc.data, status: 'resena', resolution: 'PG test rešitev.' } });
-  ok(wcSolve.data.status === 'resena', 'pisarna reši prijavo');
   // obvestilo stranki + javna povezava (brez prijave)
   const nt = await call('/warranty_claims/' + wc.data.id + '/notify', { method: 'POST', token: rok,
     body: { recipient: 'stranka@example.com', subject: 'PG test', body: 'PG test obvestilo.' } });
@@ -83,10 +80,33 @@ const login = async (email) => (await call('/auth/login', { method: 'POST', body
   ok(!!nt.data.url && !!nt.data.recipient && nt.data.delivered !== undefined, 'obvestilo zabeleženo (prejemnik, dostava)');
   const pubClaim = await call('/public/claim/' + nt.data.token);
   ok(pubClaim.status === 200 && pubClaim.data.number === wc.data.number, 'javna stran prijave brez prijave (' + (pubClaim.data.number || '—') + ')');
-  ok(pubClaim.data.status === 'resena' && /PG test/.test(pubClaim.data.resolution || ''), 'javna stran pokaže rešitev');
+  ok(pubClaim.data.status === 'nova', 'javna stran pokaže stanje (nova)');
   ok(!!pubClaim.data.notified_at, 'zabeležen čas obvestila stranki');
   const bad = await call('/public/claim/neobstaja-123');
   ok(bad.status === 404, 'neveljaven žeton → 404');
+
+  // v3.10: opomnik stranki + stanje poštnika
+  const rem = await call('/warranty_claims/' + wc.data.id + '/notify', { method: 'POST', token: rok,
+    body: { kind: 'opomnik', recipient: 'stranka@example.com' } });
+  ok([200, 201].includes(rem.status) && rem.data.kind === 'opomnik', 'opomnik stranki (vrsta opomnik)');
+  ok(Number(rem.data.reminder_count) === 1 && !!rem.data.reminded_at, 'opomnik se zabeleži (štetje + datum)');
+  ok(!!rem.data.sms && rem.data.url && rem.data.sms.indexOf('/prijava.html?t=') > 0, 'kratko besedilo za SMS vsebuje povezavo');
+  const mail = await call('/mail/status', { token: rok });
+  ok(['demo', 'webhook', 'resend'].includes(mail.data.channel), 'stanje poštnika (' + mail.data.channel + ')');
+  const ds = await call('/dashboard', { token: rok });
+  ok(typeof ds.data.stats.prijaveOpomnik === 'number' && typeof ds.data.stats.prijaveNajstarejsa === 'number',
+    'nadzorna plošča: prijave brez odgovora (' + ds.data.stats.prijaveOpomnik + ')');
+  const wcSolve = await call('/warranty_claims/' + wc.data.id, { method: 'PUT', token: rok,
+    body: { ...wc.data, status: 'resena', resolution: 'PG test rešitev.' } });
+  ok(wcSolve.data.status === 'resena', 'pisarna reši prijavo');
+  const tokAfterEdit = (await call('/public/claim/' + nt.data.token)).status;
+  ok(tokAfterEdit === 200, 'popravek/rešitev prijave ne zbriše povezave stranke');
+  const remSolved = await call('/warranty_claims/' + wc.data.id + '/notify', { method: 'POST', token: rok,
+    body: { kind: 'opomnik', recipient: 'stranka@example.com' } });
+  ok(remSolved.status === 409, 'opomnika za rešeno prijavo ni več (409)');
+  const pubAfter = await call('/public/claim/' + nt.data.token);
+  ok(pubAfter.data.status === 'resena' && /PG test rešitev/.test(pubAfter.data.resolution || ''),
+    'javna stran pokaže rešitev in odgovor');
   await call('/warranty_claims/' + wc.data.id, { method: 'DELETE', token: rok });
 
   // štoparica

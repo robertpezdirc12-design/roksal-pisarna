@@ -5,6 +5,48 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.18.0 — 29. 11. 2026
+
+**Tema:** terenski checklist s številkami — 3. faza izboljšav za monterja in delavnico.
+Checklista montaže je bila do zdaj **10 besednih kljukic** (»razmik po risbi«, »vijačenje po
+predpisu«). Nobena ni imela vrednosti ne meje, zato se je dalo »potrditi« tudi 200 cm razmik
+stebrov pri profilu, ki dovoli 145 cm. Zdaj ima checklista **12 točk, od tega 5 meritev z
+mejo**, in **vrednost izven meje blokira korak 7** v tehničnem paketu.
+
+### Kontrolne točke z mejami
+
+| Točka | Enota | Meja | Vir |
+|---|---|---|---|
+| Razmik stebrov (ograja) | cm | ≤ 145 / 133 / 110 (po profilu) | roksal.com |
+| Razmik nosilcev (terasa) | cm | ≤ 40 | roksal.com |
+| Reža med deskami | mm | 5–6 (terasa), 5–30 (ograja) | navodila |
+| Odmik od tal / zidu | mm | ≥ 30 | roksal.com |
+| Vijak od roba deske | mm | ≤ 150 | roksal.com |
+| Temperatura ob montaži | °C | −20…40 | → rezerva za raztezek |
+| + 7 kljukic | — | podlaga, podkonstrukcija, luknje/vijaki, smer desk, letve, varnost, predaja | — |
+
+* Profil in sistem se **ne ugibata**: bereta se iz risbe projekta in izbire v kalkulatorju
+  Montaža (`fpProfileFor`), zato so meje vedno za pravi profil.
+* **Vrednost izven meje = rdeča vrstica** v evidenci montaže, rdeč zapis na A4 in **blokiran
+  korak 7** (»Tu se ustavi: 7. Montaža — Razmik stebrov: 200 cm (dovoljeno 1–145 cm)«).
+* **Manjkajoča točka ni blokada** — delo v teku je opozorilo, blokira le izmerjena vrednost
+  izven meje (da ne blokiramo vsake evidence, ki še ni izpolnjena).
+* **Temperatura ob montaži** se zapiše na terenu; iz nje se po tabeli iz Montaže izračuna
+  rezerva za raztezek (`fpReserve`).
+* Evidence **pred v3.18** (brez meritev) se prikažejo kot »evidenca pred v3.18 — meritve
+  manjkajo« (opozorilo), ne kot napaka — stari zapisi se ne pokvarijo.
+* Zaključek montaže ob izven-mejni vrednosti zahteva **izrecno potrditev** z razlogom v opombah.
+
+### Povezava s tehničnim paketom
+
+* **Korak 6 (Naročilnica / razrez)** ima novo kontrolo **»razrez brez napak«** — če ima
+  razrez rdeče opozorilo (nerabni odpad > 18 %, spone izven 20–22 kos/m², kos = zaloga),
+  korak blokira.
+* Banner v kartici zdaj pokaže **pravi razlog** blokade (prej prvo ne-ok kljukico, ki ni bila
+  vzrok).
+
+---
+
 ## v3.17.0 — 29. 11. 2026
 
 **Tema:** vijaki in pritrdila — 2. faza izboljšav za monterja in delavnico.

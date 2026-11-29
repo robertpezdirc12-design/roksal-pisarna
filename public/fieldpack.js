@@ -4,6 +4,81 @@
    Evidenca montaže: kljukice, fotografije pred/po, podpis kupca; ob zaključku
    se termin označi kot opravljen, naročilo zaključi in pripravi račun.        */
 
+// ── v3.18: kontrolne točke z mejami ─────────────────────────────────────────
+// Meje so prepisane iz navodil proizvajalca (roksal.com) — enake kot v kalkulatorju
+// Montaža. Vsaka točka ima vrednost, mejo in enoto; vrednost izven meje je napaka,
+// ki blokira korak 7 (Montaža) v tehničnem paketu.
+const FP_LIMITS = {
+  romb67:   { label: 'ROMB-67',   maxPost: 145, gapMin: 5, gapMax: 30, drill: '3,2 mm skozi alu → luknja 4,2–4,5 mm' },
+  polna128: { label: 'POLNA-128', maxPost: 110, gapMin: 5, gapMax: 30, drill: '5,0×50 vidno, sveder 6,0 mm' },
+  deska150: { label: 'DESKA-150', maxPost: 133, gapMin: 5, gapMax: 30, drill: '5,0×50 vidno, sveder 6,0 mm' },
+  terasa:   { label: 'Terasa',    maxPost: 40,  gapMin: 5, gapMax: 6,  drill: 'spona + inox 3,9×32' },
+};
+
+// profil iz risbe projekta (sistem) in izbire v Montaži — brez ugibanja na terenu
+function fpProfileFor(ctx) {
+  const drawings = (typeof S !== 'undefined' && S.data && S.data.drawings) ? S.data.drawings : [];
+  const dr = drawings
+    .filter((x) => Number(x.project_id) === Number(ctx.projectId))
+    .sort((a, b) => Number(b.id) - Number(a.id))[0];
+  const sys = dr?.system || 'ograja';
+  if (sys === 'terasa' || sys === 'napusc') return { key: 'terasa', ...FP_LIMITS.terasa, system: sys };
+  const pk = (typeof MZ !== 'undefined' && MZ.rProfile) || 'romb67';
+  return { key: pk, ...(FP_LIMITS[pk] || FP_LIMITS.romb67), system: sys || 'ograja' };
+}
+
+// 12 točk: 8 kljukic + 4 meritve z mejami
+function fpChecks(ctx) {
+  const p = fpProfileFor(ctx || {});
+  const isDeck = p.key === 'terasa';
+  return [
+    { key: 'substrate', label: 'Podlaga pripravljena in ravna', short: 'Podlaga ravna', type: 'bool' },
+    { key: 'frame',     label: 'Podkonstrukcija po risbi',       short: 'Podkonstrukcija', type: 'bool' },
+    { key: 'spacing',   label: isDeck ? 'Razmik nosilcev' : 'Razmik stebrov', short: isDeck ? 'Razmik nosilcev' : 'Razmik stebrov',
+      type: 'num', unit: 'cm', min: 1, max: p.maxPost, hint: `največ ${p.maxPost} cm (${p.label})` },
+    { key: 'gap',       label: 'Reža med deskami', short: 'Reža med deskami',
+      type: 'num', unit: 'mm', min: p.gapMin, max: p.gapMax, hint: `${p.gapMin}–${p.gapMax} mm` },
+    { key: 'ground',    label: 'Odmik od tal / zidu', short: 'Odmik od tal',
+      type: 'num', unit: 'mm', min: 30, max: 999, hint: 'najmanj 30 mm' },
+    { key: 'edge',      label: 'Vijak od roba deske', short: 'Vijak od roba',
+      type: 'num', unit: 'mm', min: 20, max: 150, hint: 'največ 150 mm od roba' },
+    { key: 'temp',      label: 'Temperatura ob montaži', short: 'Temperatura',
+      type: 'num', unit: '°C', min: -20, max: 40, hint: 'za rezervo pri raztezku' },
+    { key: 'fasten',    label: 'Vijačenje in luknje po predpisu', short: 'Luknje/vijaki', type: 'bool', hint: p.drill },
+    { key: 'direction', label: 'Smer desk po risbi', short: 'Smer desk', type: 'bool' },
+    { key: 'edges',     label: 'Zaključne letve in profili', short: 'Zaključne letve', type: 'bool' },
+    { key: 'safety',    label: 'Varnost: konstrukcija trdna', short: 'Konstrukcija trdna', type: 'bool' },
+    { key: 'clean',     label: 'Čiščenje in predaja kupcu', short: 'Čiščenje / predaja', type: 'bool' },
+  ];
+}
+
+// preverjanje zapisa: manjkajoče meritve in vrednosti izven mej
+function fpChecklistIssues(report) {
+  const out = [];
+  (report?.checklist || []).forEach((c) => {
+    if (c.type === 'num') {
+      const v = Number(c.value);
+      const has = c.value !== '' && c.value != null && Number.isFinite(v);
+      if (!has) { out.push({ key: c.key, label: c.label, kind: 'missing', text: `${c.label}: meritev manjka` }); return; }
+      if ((c.min != null && v < c.min) || (c.max != null && v > c.max)) {
+        out.push({ key: c.key, label: c.label, kind: 'range', text: `${c.label}: ${v} ${c.unit || ''} (dovoljeno ${c.min}–${c.max} ${c.unit || ''})` });
+      }
+      return;
+    }
+    if (!c.done) out.push({ key: c.key, label: c.label, kind: 'missing', text: `${c.label}: ni potrjeno` });
+  });
+  return out;
+}
+
+// rezerva za raztezek pri izmerjeni temperaturi (uporabi tabelo iz Montaže, če je na voljo)
+function fpReserve(report, boardM) {
+  const t = (report?.checklist || []).find((c) => c.key === 'temp');
+  if (!t || t.value === '' || t.value == null) return null;
+  if (typeof mzReserve !== 'function') return null;
+  try { return mzReserve(Number(t.value), Number(boardM) || 4); } catch (e) { return null; }
+}
+
+// stare oznake (do v3.17) — berejo se naprej, da stari zapisi ne izgubijo kljukic
 const FIELD_CHECKS = [
   'Podlaga pripravljena in ravna',
   'Podkonstrukcija po risbi',
@@ -177,24 +252,34 @@ function buildFieldPackSvg(ctx) {
   e += fpLine(px + 10, py + 222, px + 186, py + 222);
   e += fpText(px + 12, py + 238, 'Prevzeto / naloženo:', 7.5, '600', 'start', FP_MUT);
 
-  // checklist
-  const cy0 = 468, cw = 734, ch = 236;
+  // checklist — v3.18: 3 stolpci × 4 točke, meritve z mejami
+  const cy0 = 462, cw = 734, ch = 250;
+  const defs = fpChecks({ projectId: ctx.projectId });
   e += fpRect(30, cy0, cw, ch);
   e += fpText(42, cy0 + 18, 'CHECKLIST MONTAŽE', 8.5, '700', 'start', FP_MUT);
-  e += fpText(752, cy0 + 18, 'vsaka točka = fotografija', 7.5, '400', 'end', FP_MUT);
-  FIELD_CHECKS.forEach((label, i) => {
-    const col = Math.floor(i / 5), row = i % 5;
-    const bx = 44 + col * 360, by = cy0 + 48 + row * 36;
-    const item = (report?.checklist || []).find((c) => c.label === label);
+  e += fpText(752, cy0 + 18, 'meritve z mejami · vsaka točka = fotografija', 7.2, '400', 'end', FP_MUT);
+  defs.forEach((def, i) => {
+    const col = Math.floor(i / 4), row = i % 4;
+    const bx = 44 + col * 244, by = cy0 + 44 + row * 48;
+    const item = (report?.checklist || []).find((c) => c.key === def.key || c.label === def.label || c.label === FIELD_CHECKS[i]);
     if (item?.done) {
-      e += fpRect(bx, by - 11, 13, 13, FP_INK, FP_INK, 2);
-      e += `<path d="M${bx + 3} ${by - 4.5} l3 3.2 l4.4 -5" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>`;
+      e += fpRect(bx, by - 10, 12, 12, FP_INK, FP_INK, 2);
+      e += `<path d="M${bx + 2.5} ${by - 4} l2.8 3 l4 -4.6" fill="none" stroke="#fff" stroke-width="1.7" stroke-linecap="round"/>`;
     } else {
-      e += fpRect(bx, by - 11, 13, 13, 'none', FP_INK, 2);
+      e += fpRect(bx, by - 10, 12, 12, 'none', FP_INK, 2);
     }
-    e += fpText(bx + 22, by, label, 9.5);
-    e += fpRect(bx + 22, by + 7, 300, 16, '#faf7f3', FP_LINE, 2);
-    e += fpText(bx + 26, by + 18, item?.photo ? 'fotografija priložena' : 'foto', 7, '400', 'start', '#a8a29a');
+    e += fpText(bx + 18, by, def.short, 8.4, '600');
+    if (def.type === 'num') {
+      const v = item && item.value !== '' && item.value != null ? `${item.value} ${def.unit}` : '';
+      const bad = v && ((def.min != null && Number(item.value) < def.min) || (def.max != null && Number(item.value) > def.max));
+      e += fpRect(bx + 18, by + 5, 96, 15, '#faf7f3', FP_LINE, 2);
+      e += fpText(bx + 22, by + 16, v || '____', 8, '600', 'start', bad ? '#b91c1c' : '#a8a29a');
+      e += fpText(bx + 120, by + 16, def.hint || '', 6.6, '400', 'start', FP_MUT);
+      e += fpText(bx + 120, by + 25, item?.photo ? 'foto ✓' : 'foto', 6.4, '400', 'start', item?.photo ? '#15803d' : '#a8a29a');
+    } else {
+      e += fpRect(bx + 18, by + 5, 200, 15, '#faf7f3', FP_LINE, 2);
+      e += fpText(bx + 22, by + 16, item?.photo ? 'fotografija priložena' : def.hint || 'foto', 6.8, '400', 'start', item?.photo ? '#15803d' : '#a8a29a');
+    }
   });
 
   // primopredajni zapisnik
@@ -272,8 +357,14 @@ function buildFieldReportSvg(ctx) {
   e += fpRect(30, 196, 734, 190);
   e += fpText(42, 214, 'CHECKLIST MONTAŽE', 8.5, '700', 'start', FP_MUT);
   checks.forEach((c, i) => {
-    const col = Math.floor(i / 5), row = i % 5;
-    const bx = 44 + col * 360, by = 240 + row * 27;
+    const col = Math.floor(i / 4), row = i % 4;
+    const bx = 44 + col * 244, by = 240 + row * 36;
+    const bad = c.type === 'num' && c.value !== '' && c.value != null
+      && ((c.min != null && Number(c.value) < c.min) || (c.max != null && Number(c.value) > c.max));
+    if (c.type === 'num') {
+      e += fpText(bx + 18, by - 2, `${c.label}: ${c.value === '' || c.value == null ? '—' : c.value + ' ' + (c.unit || '')}`, 8, bad ? '700' : '600', 'start', bad ? '#b91c1c' : FP_INK);
+      e += fpText(bx + 18, by + 8, `${bad ? 'IZVEN MEJE — ' : ''}${c.hint || ''}`, 6.6, '400', 'start', bad ? '#b91c1c' : FP_MUT);
+    }
     if (c.done) {
       e += fpRect(bx, by - 9, 11, 11, FP_INK, FP_INK, 2);
       e += `<path d="M${bx + 2.5} ${by - 3.5} l2.6 2.8 l3.8 -4.4" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>`;
@@ -401,9 +492,15 @@ async function openFieldReport(scheduleId) {
   const ctx = fieldContext(schedule.project_id, scheduleId);
   const rep = ctx.report;
   const st = {
-    checklist: FIELD_CHECKS.map((label, i) => {
-      const found = (rep?.checklist || []).find((c) => c.label === label);
-      return { key: 'c' + i, label, done: !!(found && found.done), photo: found?.photo || '' };
+    checklist: fpChecks(ctx).map((def, i) => {
+      const found = (rep?.checklist || []).find((c) => c.key === def.key
+        || c.label === def.label || c.label === FIELD_CHECKS[i]);
+      return {
+        ...def,
+        done: !!(found && found.done) || (found && found.value !== '' && found.value != null && def.type === 'num'),
+        photo: found?.photo || '',
+        value: found && found.value != null ? found.value : '',
+      };
     }),
     before: [...(rep?.photos_before || [])],
     after: [...(rep?.photos_after || [])],
@@ -507,11 +604,21 @@ async function openFieldReport(scheduleId) {
 
   // ── checklista
   const checksBox = m.querySelector('#fr-checks');
+  const checkBad = (c) => {
+    if (c.type !== 'num') return false;
+    if (c.value === '' || c.value == null) return false;
+    const v = Number(c.value);
+    return (c.min != null && v < c.min) || (c.max != null && v > c.max);
+  };
   const renderChecks = () => {
     checksBox.innerHTML = st.checklist.map((c, i) => `
-      <label class="fr-check-row">
+      <label class="fr-check-row ${checkBad(c) ? 'is-bad' : ''}">
         <input type="checkbox" data-chk="${i}" ${c.done ? 'checked' : ''} />
         <span>${esc(c.label)}</span>
+        ${c.type === 'num' ? `<input class="input fr-check-num" data-chk-val="${i}" type="number" step="any"
+            value="${c.value === '' || c.value == null ? '' : esc(String(c.value))}" placeholder="—" />
+          <em class="fr-check-unit">${esc(c.unit || '')}</em>
+          <i class="fr-check-lim">${esc(c.hint || '')}</i>` : ''}
         <button class="btn btn-ghost btn-sm" data-chk-photo="${i}" title="Dodaj fotografijo k točki">
           ${c.photo ? icon('check', 13) + ' foto' : icon('plus', 13)}
         </button>
@@ -524,6 +631,15 @@ async function openFieldReport(scheduleId) {
       const done = st.checklist.filter((c) => c.done).length;
       m.querySelector('#fr-check-count').textContent = `${done}/${st.checklist.length} opravljeno`;
     }));
+    checksBox.querySelectorAll('[data-chk-val]').forEach((inp) => {
+      inp.addEventListener('change', () => {
+        const i = Number(inp.dataset.chkVal);
+        const c = st.checklist[i];
+        c.value = inp.value === '' ? '' : Number(inp.value);
+        if (c.value !== '') c.done = true;
+        renderChecks();
+      });
+    });
     checksBox.querySelectorAll('[data-chk-photo]').forEach((b) => b.addEventListener('click', (ev) => {
       ev.preventDefault();
       const i = Number(b.dataset.chkPhoto);
@@ -723,6 +839,17 @@ async function openFieldReport(scheduleId) {
     const btn = m.querySelector('#fr-finish');
     if (!hasInk && !st.signature) return toast('Dodajte podpis kupca (ali shranite kot osnutek).', 'err');
     if (!m.querySelector('#fr-signed-by').value.trim()) return toast('Vnesite ime podpisnika.', 'err');
+    // v3.18: meritve izven mej — montaža se ne zaključi brez potrditve
+    const issues = fpChecklistIssues({ checklist: st.checklist });
+    if (issues.length && !window.__frAckBad) {
+      confirmDialog({
+        title: 'Checklist ni v mejah',
+        text: `<b>${issues.length}</b> točk manjka ali je izven meje:<br>${issues.slice(0, 6).map((x) => '• ' + esc(x.text)).join('<br>')}${issues.length > 6 ? '<br>…' : ''}<br><br>Ali vseeno zaključite montažo? Razlog zapišite v opombe.`,
+        confirmLabel: 'Vseeno zaključi',
+        onConfirm: () => { window.__frAckBad = true; btn.click(); window.__frAckBad = false; },
+      });
+      return;
+    }
     btn.disabled = true; btn.textContent = 'Zaključujem …';
     try {
       const saved = await saveReport(true);

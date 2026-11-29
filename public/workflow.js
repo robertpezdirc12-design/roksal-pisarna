@@ -151,12 +151,17 @@ function tpSteps(projectId) {
     const po = pos[0] || null;
     const ordered = pos.some((p) => p.ordered_at || ['naroceno', 'prevzeto'].includes(String(p.status)));
     const linked = pos.some((p) => p.drawing_id && drawIds.includes(Number(p.drawing_id)));
+    // v3.18: razrez mora biti brez napak (kerf, odpadek, spone, reža)
+    let model6 = null;
+    try { if (dMain) model6 = wsCompute(dMain); } catch (e) { model6 = null; }
+    const badSan = model6 && model6.sanity ? model6.sanity.filter((w) => w.level === 'bad') : [];
     const checks = [
       { label: 'naročilnica za material', ok: !!po, hint: po ? `${po.number || 'brez številke'}` : 'ni naročilnice' },
       { label: 'naročeno po trenutni reviziji', ok: linked, hint: linked ? `povezano na risbo R${tpNum(dMain && dMain.rev) || 1}` : 'naročilnica ni vezana na risbo' },
       { label: 'razrez pripravljen', ok: !!draws.length, hint: draws.length ? 'razrezna lista v risbi' : 'ni razrezne liste' },
+      { label: 'razrez brez napak', ok: !!model6 && badSan.length === 0, bad: badSan.length > 0, hint: badSan.length ? badSan[0].text : (model6 ? 'kerf, odpadek in pritrdila v redu' : 'ni razreza') },
     ];
-    const state = !draws.length ? 'todo' : ordered && linked ? 'ok' : po ? 'warn' : 'todo';
+    const state = !draws.length ? 'todo' : badSan.length ? 'bad' : ordered && linked ? 'ok' : po ? 'warn' : 'todo';
     steps.push({ ...TP_STEPS[5], state, checks, action: { label: po ? 'Odpri naročilnice' : 'Pripravi naročilnico', href: '#/orders' } });
   }
 
@@ -165,12 +170,21 @@ function tpSteps(projectId) {
     const term = sch.slice().sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')))[0] || null;
     const done = reps.some((r) => r.finished_at);
     const photos = reps.some((r) => tpJson(r.photos_after, []).length > 0);
+    // v3.18: checklist montaže ima meritve z mejami — izven meje blokira prevzem
+    const rep = reps.slice().sort((a, b) => tpNum(b.id) - tpNum(a.id))[0] || null;
+    let issues = [];
+    try { if (rep && typeof fpChecklistIssues === 'function') issues = fpChecklistIssues(rep); } catch (e) { issues = []; }
+    // evidenca pred v3.18 nima meritev z mejami — to je opozorilo, ne blokada
+    const newSchema = !!rep && tpJson(rep.checklist, []).some((c) => !!c.type);
     const checks = [
       { label: 'termin planiran', ok: !!term, hint: term ? `${tpDate(term.date)} ${term.time || ''}`.trim() : 'ni termina' },
       { label: 'shema + QR pri monterju', ok: issued.length > 0, hint: issued.length ? `izdan načrt R${tpNum(dMain && dMain.rev) || 1} z QR` : 'načrt še ni izdan' },
+      { label: 'meritve z mejami', ok: newSchema && issues.length === 0, bad: issues.some((x) => x.kind === 'range'), hint: !rep ? 'ni evidence montaže' : !newSchema ? 'evidenca pred v3.18 — meritve manjkajo' : issues.length ? `${(issues.find((x) => x.kind === 'range') || issues[0]).text}${issues.length > 1 ? ` · še ${issues.length - 1} točk` : ''}` : 'vse vrednosti v mejah' },
       { label: 'poročilo s fotografijami', ok: done && photos, hint: done ? (photos ? 'poročilo in fotografije' : 'poročilo brez fotografij') : 'ni evidence montaže' },
     ];
-    const state = !term ? (sch.length ? 'warn' : 'todo') : (done && photos) ? 'ok' : 'warn';
+    // vrednost izven meje blokira; manjkajoča točka je le opozorilo (delo v teku)
+    const rangeBad = issues.filter((x) => x.kind === 'range');
+    const state = !term ? (sch.length ? 'warn' : 'todo') : (newSchema && rangeBad.length) ? 'bad' : (done && photos && newSchema && !issues.length) ? 'ok' : 'warn';
     steps.push({ ...TP_STEPS[6], state, checks, action: { label: 'Odpri dobave in montaže', href: '#/schedule' } });
   }
 
@@ -242,7 +256,7 @@ function openTechPackCard(projectId) {
     body: `<div class="tp-sum ${stuck ? (stuck.state === 'bad' ? 'is-bad' : stuck.state === 'warn' ? 'is-warn' : 'is-todo') : 'is-done'}">
         ${stuck
           ? `<b>Tu se ustavi: ${stuck.n}. ${esc(stuck.label)}</b>
-             <span>${esc((stuck.checks.find((c) => !c.ok) || {}).label || '')}${(stuck.checks.find((c) => !c.ok) || {}).hint ? ` — ${esc(stuck.checks.find((c) => !c.ok).hint)}` : ''}</span>`
+             <span>${esc(((stuck.checks.find((c) => c.bad && !c.ok) || stuck.checks.find((c) => !c.ok)) || {}).label || '')}${(() => { const c = stuck.checks.find((x) => x.bad && !x.ok) || stuck.checks.find((x) => !x.ok); return c && c.hint ? ` — ${esc(c.hint)}` : ''; })()}</span>`
           : `<b>Vseh 8 korakov je v redu</b><span>objekt je pripravljen na izročitev</span>`}
       </div>
       <div class="tp-steps">${steps.map(rowOf).join('')}</div>`,

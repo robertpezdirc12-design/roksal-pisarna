@@ -1,0 +1,31 @@
+const { chromium } = require('playwright');
+(async () => {
+  const b = await chromium.launch();
+  const p = await b.newPage({ viewport: { width: 1500, height: 1000 } });
+  const errs = [];
+  p.on('pageerror', (e) => errs.push(e.message)); p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
+  await p.goto('https://roksal-pisarna.vercel.app', { waitUntil: 'networkidle' });
+  await p.fill('#email', 'rok@roksal.si'); await p.fill('#password', 'demo123'); await p.click('#login-btn');
+  await p.waitForTimeout(2500);
+  await p.goto('https://roksal-pisarna.vercel.app/#/workshop', { waitUntil: 'networkidle' }); await p.waitForTimeout(2500);
+  await p.locator('[data-edit]').nth(1).click(); await p.waitForTimeout(1800);
+  const rows = await p.locator('#ws-calc .ws-row').allInnerTexts();
+  console.log('panel:', rows.filter((r) => /Zaloga|Odrezki v|Pritrdila/.test(r)).map((r) => r.replace(/\n/g, ': ')).join(' || '));
+  await p.screenshot({ path: 'shots/prod-v319-panel.png' });
+  await p.keyboard.press('Escape'); await p.waitForTimeout(500);
+  await p.locator('[data-sheet]').nth(1).click(); await p.waitForTimeout(1000);
+  const [pop] = await Promise.all([p.waitForEvent('popup'), p.locator('#ws-cut').click()]);
+  await pop.waitForLoadState('domcontentloaded'); await pop.waitForTimeout(600);
+  const stockRows = await pop.locator('table.stock tbody tr').count();
+  const tol = ((await pop.locator('body').innerText()).match(/meritev:[^\n]*/) || ['—'])[0];
+  console.log('lista · vrstic zaloge:', stockRows, '· toleranca:', tol.slice(0, 90));
+  await pop.screenshot({ path: 'shots/prod-v319-lista.png' });
+  await pop.close();
+  // register odrezkov: odpri in zapri (brez pisanja v produkcijo)
+  await p.locator('#ws-off').click(); await p.waitForTimeout(1800);
+  const off = await p.locator('.modal [data-off-del]').count();
+  console.log('register odprt · vnosov v prod:', off);
+  await p.screenshot({ path: 'shots/prod-v319-register.png' });
+  console.log('napake konzole:', errs.length, errs.slice(0, 2).join(' / '));
+  await b.close();
+})();

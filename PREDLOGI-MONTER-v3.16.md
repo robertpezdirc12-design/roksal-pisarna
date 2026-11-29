@@ -5,6 +5,21 @@ Raziskovalno-predlogovni dokument · 29. 11. 2026 · izhodišče: v3.15.0
 
 ---
 
+## ✅ Izvedeno (29. 11. 2026)
+
+Vse štiri faze so izdane, objavljene in preverjene v produkciji:
+
+| Faza | Verzija | Kaj je šlo v produkcijo |
+|---|---|---|
+| 1 | **v3.16.0 / 3.16.1** | kerf 3,2 mm, best-fit, odpadek v % in €, lista razreza z nalepkami K-xx, sanity opozorila |
+| 2 | **v3.17.0** | 4 vrste vijakov + svedri, sponke po geometriji (39,4 → 20,2 kos/m²), prečni nosilci, ročaj na 50 cm, tabela PRITRDILA |
+| 3 | **v3.18.0** | checklist z 12 točkami in 5 meritvami z mejami, blokada koraka 7, kontrola razreza v koraku 6 |
+| 4 | **v3.19.0** | primerjava zaloge 2200/3000/4000/5800 mm, register odrezkov (`offcuts`), toleranca meritve na listi |
+
+Podrobnosti: `CHANGELOG.md` (v3.16–v3.19). Spodnji dokument ostaja kot izhodiščna analiza.
+
+---
+
 ## 0. Povzetek v šestih vrsticah
 
 1. **Razrez ne pozna debeline lista** — koda prilega kose v palico brez 3,2 mm na rez, zato so najdaljši kosi na papirju dolgi točno do konca palice, v delavnici pa 3 mm prekratki. To je edina napaka v dokumentu, ki lahko uniči material.

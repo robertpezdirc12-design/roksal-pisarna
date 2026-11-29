@@ -1,5 +1,7 @@
 # odvisnosti in gradnja
 node_modules/
+desktop/node_modules/
+desktop/dist/
 
 # baza in priloge (ostanejo na strežniku, ne v gitu)
 data/

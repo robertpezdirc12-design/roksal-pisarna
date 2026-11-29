@@ -10,6 +10,9 @@ dobijo svojo, zoženo vlogo (svoji termini, material brez cen, svoje ure) — gl
 * **Produkcija (prava uporaba)** — VPS z Ubuntu, Node 20, systemd + Caddy (HTTPS), SQLite v
   `/var/lib/roksal`, nočne kopije. Koraki po vrstnem redu: [`deploy/README-DEPLOY.md`](deploy/README-DEPLOY.md)
   (`deploy/` vsebuje `roksal.service`, `Caddyfile`, `deploy.sh`, `backup.sh`, `ecosystem.config.js` za pm2).
+* **Namizna različica za Windows (.exe)** — `desktop/`: Electron lupina okoli istega strežnika in baze;
+  prenosljiva mapa z `Roksal.exe`, podatki v `%APPDATA%\Roksal`. Navodila za uporabo in ponovno gradnjo:
+  [`desktop/README.md`](desktop/README.md).
 * **Demo za predstavitev** — statična samostojna različica na Vercelu (brez strežnika in baze),
   `vercel.json` je pripravljen; podrobnosti v 9. poglavju navodil za dostavo.
 * **Zgodovina različic** — [`CHANGELOG.md`](CHANGELOG.md) (v3.2.0, v3.1.0, v3.0.0, v2.9.0 …).

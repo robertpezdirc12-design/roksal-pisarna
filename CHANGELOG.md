@@ -5,6 +5,11 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.10.1 — 29. 11. 2026
+
+**Popravek postavitve.** Številka prijave (`GP-2026-001`) in GL- številka lista se v seznamu
+garancijskih prijav ne lomita več v dve vrstici.
+
 ## v3.10.0 — 29. 11. 2026
 
 **Tema:** prijava ne obtiči. Če stranka po tednu dni še ni dobila odgovora, pisarna to vidi in

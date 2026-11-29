@@ -157,7 +157,7 @@ async function renderGarancije() {
           <tbody>${rows.map((r) => {
             const st = claimStatus(r.status);
             return `<tr data-cl="${r.id}">
-              <td><div class="strong">${esc(r.number || '—')}</div><div class="sub">${esc(r.gl_number ? 'list ' + r.gl_number : 'brez GL')}</div></td>
+              <td><div class="strong cl-num">${esc(r.number || '—')}</div><div class="sub cl-num">${esc(r.gl_number ? 'list ' + r.gl_number : 'brez GL')}</div></td>
               <td><div class="strong">${esc(r.client_name || '—')}</div><div class="sub">${esc(r.project_title || r.project_address || '')}</div></td>
               <td><div class="cl-desc">${esc(String(r.description || '').slice(0, 90))}</div>
                   <div class="sub">${esc(CLAIM_KIND[r.kind] || r.kind || '')}</div></td>

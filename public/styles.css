@@ -1361,3 +1361,4 @@ body.touch-big .day-outbox { font-size: 15px; padding: 14px 16px; }
 .cl-remind { color: #b45309; font-weight: 600; }
 .claim-block.cl-warn { border-left: 3px solid #b45309; background: #fff8ed; padding: 10px 12px; border-radius: 8px; }
 .claim-block.cl-warn h4 { color: #92400e; }
+.cl-num { white-space: nowrap; }

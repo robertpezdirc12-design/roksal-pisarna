@@ -11,7 +11,15 @@ const WS_P = {
   steber68: { code: 'S68',  name: 'Steber 68×68×1,5 (inox/alu)', kgm: 3.2, eurM: 12.6, stock: 3000 },
   nosilec:  { code: 'N50',  name: 'Nosilec 50×30 (podkonstrukcija)', kgm: 1.2, eurM: 6.2, stock: 6000 },
   aluProfil:{ code: 'A40',  name: 'Alu profil 40×40 (podkonstrukcija)', kgm: 1.6, eurM: 9.4, stock: 6000 },
-  vijak:    { code: 'V50',  name: 'Vijak inox A2 5×50', kgm: 0, eurKos: 0.28 },
+  // v3.17: vijak ni več en sam — vsak detajl ima svoj vijak in svoj sveder
+  vijak39:  { code: 'V39',  name: 'Vijak inox A2 3,9×32 (skrit, romb)', kgm: 0, eurKos: 0.24 },
+  vijak50:  { code: 'V50',  name: 'Vijak inox A2 5,0×50 (vidno)', kgm: 0, eurKos: 0.28 },
+  vijak42:  { code: 'V42',  name: 'Vijak inox A2 4,2×25 (ročaj, letve)', kgm: 0, eurKos: 0.16 },
+  vijak60:  { code: 'VS60', name: 'Vijak inox A2 5×60 + sidro (podkonstrukcija)', kgm: 0, eurKos: 0.42 },
+  sv32:     { code: 'SV32', name: 'Sveder 3,2 mm (skozi alu / romb)', kgm: 0, eurKos: 2.4 },
+  sv42:     { code: 'SV42', name: 'Sveder 4,2 mm (luknja v rombu)', kgm: 0, eurKos: 2.6 },
+  sv50:     { code: 'SV50', name: 'Sveder 5,0 mm (vidno, ročaj)', kgm: 0, eurKos: 2.8 },
+  sv60:     { code: 'SV60', name: 'Sveder 6,0 mm (polna deska)', kgm: 0, eurKos: 3.1 },
   spona:    { code: 'SP',   name: 'Spona za desko', kgm: 0, eurKos: 0.45 },
   pritrdilo:{ code: 'PK',   name: 'Pritrdilni komplet za steber', kgm: 0, eurKos: 9.5 },
   distancnik:{code: 'DS',   name: 'Distančnik podkonstrukcije', kgm: 0, eurKos: 1.1 },
@@ -65,6 +73,31 @@ const WS_STATUS = {
 const WS_KERF = 3.2;      // mm — 2,5 ročna žaga / 3,2 mizna in panelna / 4,0 panelna z širokim listom
 const WS_REMNANT = 400;   // mm — odrezek, ki se shrani in porabi naprej (< 400 mm gre v odpad)
 const WS_WASTE_MAX = 12;  // % — ciljna meja odpadka (best-fit + odrezki)
+
+// ── v3.17: pravila pritrdil (en vir resnice za delavnico in Montažo) ─────────
+// Terasa/ograja: sponke po geometriji — (vrst - 1) × število nosilcev + 2 na vrsto
+// (enako kot montaza.js:141–142, kar da 20–22 kos/m² pri 5 mm reži in letvah 400 mm).
+const WS_FIX = {
+  sponaPerRowEnd: 2,      // zaključna sponka na vsakem koncu vrste
+  screwPerSpona: 1,       // 1 inox vijak na sponko
+  screwPerBoardSupport: 2,// ograja: 2 vijaka na desko na vsak steber (zgoraj/spodaj)
+  handrailSpacingMm: 500, // ročaj: vijak na vsakih 50 cm
+  reserve: 0.03,          // 3 % rezerve na drobni material (izguba, padci)
+  holesPerDrill: 70,      // 1 sveder ≈ 70 vrtin (alu/kompozit)
+};
+const wsFixQty = (qty) => Math.ceil(qty * (1 + WS_FIX.reserve));
+
+// kje gre katero pritrdilo in s katerim svedrom (vir: navodila proizvajalca)
+const WS_FIXINFO = {
+  vijak39: { where: 'skrit spoj pri rombu (skozi alu cev)', drill: '3,2 mm + luknja 4,2–4,5 mm' },
+  vijak50: { where: 'vidno vijačenje (polna deska, fasada)', drill: '6,0 mm (1 mm več od vijaka)' },
+  vijak42: { where: 'ročaj in zaključne letve (na 50 cm)', drill: '5,0 mm' },
+  vijak60: { where: 'podkonstrukcija / sidranje v podlago', drill: '8,0 mm' },
+  spona:   { where: 'terasa — spoj med dvema deskama', drill: 'vijak 3,9×32 skozi spono' },
+  pritrdilo:{ where: 'pritrdilni komplet stebra', drill: 'po navodilih kompleta' },
+  distancnik:{ where: 'podkonstrukcija — distančnik pod nosilcem', drill: '—' },
+};
+const wsFixInfo = (k) => WS_FIXINFO[k] || { where: '—', drill: '—' };
 
 // Razrez: best-fit decreasing + kerf + kode kosov + odrezki.
 // pieces: [{ key, len, qty }] — dolžine v mm
@@ -310,9 +343,12 @@ function wsFenceModel(d) {
     runs.forEach((r) => {
       pieces.push({ key: 'deska140', len: Math.round((r.cm * 10) / r.n - post), qty: rows * r.n });
       pieces.push({ key: 'letva60', len: Math.round(r.cm * 10), qty: 2 });
+      // ročaj: vijak na vsakih 50 cm (navodilo proizvajalca), 2 ročajna kosa na odsek
+      const handrailScrews = Math.ceil((r.cm * 10) / WS_FIX.handrailSpacingMm) + 1;
+      pieces.push({ key: 'vijak42', len: 1, qty: wsFixQty(handrailScrews * 2) });
     });
     pieces.push({ key: 'steber68', len: Math.round(Hmm), qty: posts });
-    pieces.push({ key: 'vijak', len: 1, qty: rows * n * 4 });
+    pieces.push({ key: 'vijak50', len: 1, qty: wsFixQty(rows * n * WS_FIX.screwPerBoardSupport * 2) });
     pieces.push({ key: 'pritrdilo', len: 1, qty: posts });
     return {
       kind: 'fence', L, H, Wmm, Hmm, n, step, posts, post, clearPanel, bw, gap, vertical,
@@ -335,7 +371,7 @@ function wsFenceModel(d) {
     pieces.push({ key: 'letva60', len: Math.round(r.cm * 10), qty: 2 });
   });
   pieces.push({ key: 'steber68', len: Math.round(Hmm), qty: posts });
-  pieces.push({ key: 'vijak', len: 1, qty: cols * 4 });
+  pieces.push({ key: 'vijak50', len: 1, qty: wsFixQty(cols * WS_FIX.screwPerBoardSupport * 2) });
   pieces.push({ key: 'pritrdilo', len: 1, qty: posts });
   return {
     kind: 'fence', L, H, Wmm, Hmm, n, step, posts, post, clearPanel, bw, gap, vertical,
@@ -358,20 +394,22 @@ function wsDeckModel(d, system) {
   const usedD = rows * bw + (rows - 1) * gap;
   const segs = Math.max(1, Math.ceil(Wmm / (WS_P.deska140.stock || 3000)));
   const segLen = Math.round(Wmm / segs);
-  const joistCount = Math.max(2, Math.floor(Dmm / (S * 10)) + 1);
-  const joistSegs = Math.max(1, Math.ceil(Wmm / (WS_P.nosilec.stock || 6000)));
-  const joistLen = Math.round(Wmm / joistSegs);
+  // v3.17: nosilci so PREČNI na deske — razmak teče po dolžini (W), nosilec leži po globini (D).
+  // Prej je bil razmak izračunan po globini in narisan po dolžini, zato so bile sponke napačne.
+  const joistCount = Math.max(2, Math.floor(Wmm / (S * 10)) + 1);
+  const joistSegs = Math.max(1, Math.ceil(Dmm / (WS_P.nosilec.stock || 6000)));
+  const joistLen = Math.round(Dmm / joistSegs);
 
   const boards = [];
   for (let r = 0; r < rows; r++) boards.push({ y: r * (bw + gap), h: bw });
   const joists = [];
-  for (let i = 0; i < joistCount; i++) joists.push({ x: Math.min(Wmm, (i * Dmm) / (joistCount - 1)) });
+  for (let i = 0; i < joistCount; i++) joists.push({ x: Math.min(Wmm, (i * Wmm) / (joistCount - 1)) });
 
   const pieces = [
     { key: 'deska140', len: segLen, qty: rows * segs },
     { key: 'nosilec', len: joistLen, qty: joistCount * joistSegs },
-    { key: 'spona', len: 1, qty: rows * (joistCount - 1) * 2 },
-    { key: 'vijak', len: 1, qty: rows * (joistCount - 1) * 4 },
+    { key: 'spona', len: 1, qty: wsFixQty(Math.max(0, rows - 1) * joistCount + rows * WS_FIX.sponaPerRowEnd) },
+    { key: 'vijak39', len: 1, qty: wsFixQty((Math.max(0, rows - 1) * joistCount + rows * WS_FIX.sponaPerRowEnd) * WS_FIX.screwPerSpona) },
     { key: 'distancnik', len: 1, qty: (joistCount - 1) * (joistSegs + 1) },
   ];
   return {
@@ -380,7 +418,7 @@ function wsDeckModel(d, system) {
     bars: wsBars(pieces),
     notes: [
       `Deske ${rows} vrst × ${segs} kos (${segLen} mm) — skupaj ${rows * segs} kos.`,
-      `Nosilci: ${joistCount} × ${joistLen} mm, razmik ${Math.round(Dmm / Math.max(1, joistCount - 1))} mm.`,
+      `Nosilci: ${joistCount} × ${joistLen} mm, razmik ${Math.round(Wmm / Math.max(1, joistCount - 1))} mm (prečno na deske).`,
     ],
     warning: Dmm - usedD > bw ? [] : [],
   };
@@ -405,7 +443,7 @@ function wsWallModel(d, system) {
     for (let c = 0; c < cols; c++) boards.push({ x: c * (bw + gap), w: bw });
     pieces.push({ key: 'deska140', len: Math.round(Hmm), qty: cols });
     pieces.push({ key: profKey, len: Math.round(Hmm), qty: Math.max(2, Math.ceil(L / S) + 1) });
-    pieces.push({ key: 'vijak', len: 1, qty: cols * 6 });
+    pieces.push({ key: 'vijak50', len: 1, qty: wsFixQty(cols * 6) });
     pieces.push({ key: 'distancnik', len: 1, qty: cols * 2 });
     return {
       kind: 'wall', system, L, H, Wmm, Hmm, bw, gap, post, vertical, cols,
@@ -419,7 +457,7 @@ function wsWallModel(d, system) {
   const segs = Math.max(1, Math.ceil(Wmm / (WS_P.deska140.stock || 3000)));
   pieces.push({ key: 'deska140', len: Math.round(Wmm / segs), qty: rows * segs });
   pieces.push({ key: profKey, len: Math.round(Hmm), qty: Math.max(2, Math.ceil(L / S) + 1) });
-  pieces.push({ key: 'vijak', len: 1, qty: rows * segs * 6 });
+  pieces.push({ key: 'vijak50', len: 1, qty: wsFixQty(rows * segs * 6) });
   return {
     kind: 'wall', system, L, H, Wmm, Hmm, bw, gap, post, vertical, cols: 0, rows, boards,
     postsN: Math.max(2, Math.ceil(L / S) + 1), clearH: rows * bw + (rows - 1) * gap,
@@ -462,8 +500,27 @@ function wsCompute(d) {
   const mont = sys.montaza;
   const qty = mont.unit === 'm' ? m.lineM : m.areaM2;
   m.montaza = { qty: Math.round(qty * 100) / 100, unit: mont.unit, price: mont.price, sum: Math.round(qty * mont.price * 100) / 100 };
-  m.material = Math.round(m.parts * 100) / 100;
-  m.total = Math.round((m.parts + m.montaza.sum) * 100) / 100;
+  m.material = Math.round((m.parts + m.drillsEur) * 100) / 100;
+  m.total = Math.round((m.parts + m.drillsEur + m.montaza.sum) * 100) / 100;
+
+  // v3.17: svedri — koliko vrtin, toliko svedrov (1 sveder ≈ 70 vrtin)
+  const holes = {
+    sv32: (m.bars.vijak39 ? m.bars.vijak39.totalPieces : 0),                    // skozi alu
+    sv42: (m.bars.vijak39 ? m.bars.vijak39.totalPieces : 0),                    // luknja v rombu
+    sv50: (m.bars.vijak42 ? m.bars.vijak42.totalPieces : 0),                    // ročaj / letve
+    sv60: ((m.bars.vijak50 ? m.bars.vijak50.totalPieces : 0) + (m.bars.vijak60 ? m.bars.vijak60.totalPieces : 0)),
+  };
+  m.drills = Object.keys(holes).filter((k) => holes[k] > 0).map((k) => ({
+    key: k,
+    name: WS_P[k].name,
+    holes: holes[k],
+    qty: Math.max(1, Math.ceil(holes[k] / WS_FIX.holesPerDrill)),
+    eur: Math.max(1, Math.ceil(holes[k] / WS_FIX.holesPerDrill)) * WS_P[k].eurKos,
+  }));
+  m.drillsEur = m.drills.reduce((s2, d) => s2 + d.eur, 0);
+  // material in skupaj se obračunata šele zdaj, ko so znani svedri
+  m.material = Math.round((m.parts + m.drillsEur) * 100) / 100;
+  m.total = Math.round((m.parts + m.drillsEur + m.montaza.sum) * 100) / 100;
 
   // količine za ponudbo
   const rows = [];
@@ -476,6 +533,7 @@ function wsCompute(d) {
       rows.push({ desc: prof.name + ' (m)', qty: Math.round((b.usedMm / 1000) * 100) / 100, unit: 'm', price: prof.eurM });
     }
   });
+  m.drills.forEach((d) => rows.push({ desc: `${d.name} (kos)`, qty: d.qty, unit: 'kos', price: WS_P[d.key].eurKos }));
   rows.push({ desc: `Montaža ${sys.label.toLowerCase()} (${mont.unit})`, qty: m.montaza.qty, unit: mont.unit, price: mont.price });
   m.bom = rows;
   m.warning = m.warning || [];
@@ -1281,6 +1339,11 @@ function openWorkshopEditor(row = null, preset = null) {
       ['Od tega nerabno', `${(((model.wasteMm || 0) && model.scrapMm != null ? model.scrapMm : 0) ? Math.round(model.scrapMm) : 0)} mm · ${money((model.wasteEur || 0) - (model.remnantEur || 0))}`],
       ['Rezi (kerf)', `${num(model.kerfMm)} mm · ${String(WS_KERF).replace('.', ',')} mm/rez`],
       ['Odrezki (uporabno)', model.remnantCount ? `${model.remnantCount} × · ${num(model.remnantMm)} mm · ${money(model.remnantEur)}` : '—'],
+      ['Pritrdila', (() => {
+        const fx = ['spona', 'vijak39', 'vijak50', 'vijak42', 'vijak60'].filter((k) => model.bars[k] && model.bars[k].totalPieces);
+        if (!fx.length) return '—';
+        return fx.map((k) => `${WS_P[k].code} ${num(model.bars[k].totalPieces)}`).join(' · ') + (model.drills.length ? ` · svedri ${model.drills.length}` : '');
+      })()],
       ['Masa', `${Math.round(model.kg)} kg`],
       ['Material', money(model.material)],
       ['Montaža', `${num(model.montaza.qty)} ${model.montaza.unit} · ${money(model.montaza.sum)}`],
@@ -1514,6 +1577,9 @@ function wsCutSheetHtml(row, model) {
   ul.san li.warn { color: #92400e }
   ul.san i { color: #57534e }
   .minor { margin-top: 8px; font-size: 9px; color: #57534e }
+  table.fix { margin-top: 10px }
+  table.fix td { font-size: 9px }
+  table.fix tr.drill td { color: #57534e; font-style: italic }
   .lbl-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4mm; page-break-before: always }
   .lbl { border: 1px dashed #a8a29a; border-radius: 3px; padding: 3mm; height: 24mm; overflow: hidden }
   .lbl-code { font-size: 18px; font-weight: 700; letter-spacing: .02em }
@@ -1536,7 +1602,14 @@ function wsCutSheetHtml(row, model) {
   <thead><tr><th>#</th><th>Rezi po vrsti (koda + mm)</th><th>Izraba</th><th>%</th><th>Ostanek</th></tr></thead>
   <tbody>${barsHtml || '<tr><td colspan="5">Ni palic.</td></tr>'}</tbody>
 </table>
-${minor.length ? `<div class="minor"><b>Drobni material (brez razreza):</b> ${minor.map((k) => `${esc2(model.bars[k].profile.name)} ${num(model.bars[k].totalPieces)} kos`).join(' · ')}</div>` : ''}
+${minor.length ? `<table class="fix"><thead><tr><th>Pritrdilo</th><th>Koda</th><th class="r">Količina</th><th>Kje</th><th>Sveder</th></tr></thead><tbody>
+${minor.map((k) => {
+  const b = model.bars[k];
+  const fi = wsFixInfo(k);
+  return `<tr><td>${esc2(b.profile.name)}</td><td class="c">${esc2(b.profile.code)}</td><td class="r">${num(b.totalPieces)} kos</td><td>${esc2(fi.where)}</td><td>${esc2(fi.drill)}</td></tr>`;
+}).join('')}
+${(model.drills || []).map((d) => `<tr class="drill"><td>${esc2(d.name)}</td><td class="c">${esc2(WS_P[d.key].code)}</td><td class="r">${num(d.qty)} kos</td><td>do ${WS_FIX.holesPerDrill} vrtin na sveder (${num(d.holes)} vrtin)</td><td>—</td></tr>`).join('')}
+</tbody></table>` : ''}
 ${san ? `<ul class="san">${san}</ul>` : ''}
 <div class="hint">Rezi se izvajajo po vrsti od leve proti desni; ostanek pod ${WS_REMNANT} mm gre v odpad, večji se shrani kot odrezek in se porabi naprej. Vsaka koda (K-xx) ima svojo nalepko na naslednji strani — nalepko prilepite na kos takoj po rezu.</div>
 <div class="lbl-grid">${labelHtml || ''}</div>

@@ -5,6 +5,51 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.17.0 — 29. 11. 2026
+
+**Tema:** vijaki in pritrdila — 2. faza izboljšav za monterja in delavnico.
+Do zdaj je bila v razrezu **ena sama vrstica »Vijak inox 5×50«** za vse detajle, količina
+sponk pa je bila izračunana z napačno formulo. Zdaj ima vsak detajl svoj vijak, svoj sveder
+in svoje mesto, sponke pa se ujemajo s predpisom proizvajalca **20–22 kos/m²**.
+
+### Popravki, ki spremenijo količine
+
+* **Terasa — nosilci so bili vzporedni z deskami.** Razmik nosilcev se je računal po globini
+  in risal po dolžini, zato je bilo nosilcev premalo in sponk preveč. Nosilci so zdaj **prečni
+  na deske** (razmik teče po dolžini), dolžina nosilca je globina terase.
+* **Sponke po geometriji** — `(vrst − 1) × nosilcev + 2 na vrsto`, enako kot v kalkulatorju
+  Montaža (`montaza.js:141–142`). Terasa 6 × 4 m: **972 → 485 sponk** (39,4 → **20,2 kos/m²**),
+  pri 0,45 €/kos približno **−220 €** materiala na enem objoku. Sanity opozorilo za spone
+  izven 20–22 kos/m² ostaja kot kontrola.
+* **4 ločeni vijaki namesto enega:**
+  | Koda | Vijak | Kje | Sveder |
+  |---|---|---|---|
+  | **V39** | inox A2 3,9×32 | skrit spoj pri rombu (skozi alu cev) | 3,2 mm + luknja 4,2–4,5 mm |
+  | **V50** | inox A2 5,0×50 | vidno vijačenje (polna deska, fasada) | 6,0 mm, ≥ 150 mm od roba |
+  | **V42** | inox A2 4,2×25 | ročaj in zaključne letve, **na 50 cm** | 5,0 mm |
+  | **VS60** | inox A2 5×60 + sidro | podkonstrukcija / sidranje | 8,0 mm |
+* **Ročaj se vijači po pravilu 50 cm** (`ceil(dolžina / 500) + 1` na kos) — prej se v delavnici
+  ni štel posebej.
+* **Svedri kot potrošni material** v količinah in v ceni: 1 sveder ≈ **70 vrtin**
+  (3,2 / 4,2 / 5,0 / 6,0 mm), izpeljano iz števila vijakov.
+* **3 % rezerve** na drobni material (izguba, padci) — ena konstanta `WS_FIX.reserve`.
+* Vsa pravila pritrdil so na enem mestu (`WS_FIX`, `WS_FIXINFO`) — preverljiva in prilagodljiva.
+
+### Kje monter to vidi
+
+* **Lista razreza** ima novo tabelo **PRITRDILA**: koda, količina, *kje gre* in *s katerim
+  svedrom*, plus vrstice svedrov.
+* **Izračun v živo** v delavnici: vrstica `Pritrdila · SP 485 · V39 485 · svedri 2`.
+* **Terenski paket (A4)** ima nov pas **PRITRDILA** nad podpisi: romb 3,2 → 4,2–4,5; vidno
+  5,0×50 s svedrom 6,0 in ≥ 150 mm od roba; ročaj na 50 cm; sponke 20–22 kos/m², reža 5–6 mm.
+
+### Znano / naslednje faze
+
+* Faza 3 (v3.18): terenski checklist s številkami in mejami po profilu (razmik stebrov,
+  reža, odmik od tal, temperatura → raztezek).
+* Faza 4 (v3.19): tolerance meritev (`±2 mm` laser / `±3 cm` telefon), register odrezkov,
+  primerjava dolžin zaloge (3000 mm pri fasadi 4000 mm je vzrok za 33 % odpadka).
+
 ## v3.16.1 — 29. 11. 2026
 
 **Popravek:** kartica v delavnici je kazala `nerabno 0 %`, tudi ko je bil nerabni odpad

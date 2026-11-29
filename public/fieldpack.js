@@ -226,6 +226,10 @@ function buildFieldPackSvg(ctx) {
       e += fpText(sx, sy + 220, name ? name.slice(0, 34) : 'ime, datum, podpis', 7, '400', 'start', name ? FP_INK : '#a8a29a');
     });
 
+  // v3.17: pritrdila — kateri vijak gre kam in s katerim svedrom
+  e += fpRect(30, 972, 734, 32, '#fffaf2', '#f0d9b8', 2);
+  e += fpText(42, 986, 'PRITRDILA', 7.5, '700', 'start', FP_ACC);
+  e += fpText(42, 997, '3,9×32 skrit (romb): sveder 3,2 skozi alu → luknja 4,2–4,5 v rombu · 5,0×50 vidno: sveder 6,0, ≥ 150 mm od roba · 4,2×25 ročaj/letve: sveder 5,0, na 50 cm · sponke: 20–22 kos/m², reža 5–6 mm', 6.6, '400', 'start', FP_MUT);
   e += fpLine(16, 1010, W - 16, 1010);
   e += fpText(34, 1030, 'Roksal d.o.o. · Ljubljanska cesta 24, 4000 Kranj · 04 201 55 20 · info@roksal.si', 7, '400', 'start', FP_MUT);
   e += fpText(W - 34, 1030, `list 1/1 · natisnjeno ${fmtDate(new Date().toISOString())}`, 7, '400', 'end', FP_MUT);
@@ -324,6 +328,10 @@ function buildFieldReportSvg(ctx) {
   e += fpText(430, sigY + 110, 'Roksal d.o.o. · monter / ekipa', 8, '600', 'start', FP_MUT);
   e += fpText(42, sigY + 124, 'Stranka je prejela navodila za vzdrževanje. Garancija na material: 15 let.', 7.5, '400', 'start', FP_MUT);
 
+  // v3.17: pritrdila — kateri vijak gre kam in s katerim svedrom
+  e += fpRect(30, 972, 734, 32, '#fffaf2', '#f0d9b8', 2);
+  e += fpText(42, 986, 'PRITRDILA', 7.5, '700', 'start', FP_ACC);
+  e += fpText(42, 997, '3,9×32 skrit (romb): sveder 3,2 skozi alu → luknja 4,2–4,5 v rombu · 5,0×50 vidno: sveder 6,0, ≥ 150 mm od roba · 4,2×25 ročaj/letve: sveder 5,0, na 50 cm · sponke: 20–22 kos/m², reža 5–6 mm', 6.6, '400', 'start', FP_MUT);
   e += fpLine(16, 1010, W - 16, 1010);
   e += fpText(34, 1030, 'Roksal d.o.o. · Ljubljanska cesta 24, 4000 Kranj · 04 201 55 20 · info@roksal.si', 7, '400', 'start', FP_MUT);
   e += fpText(W - 34, 1030, `poročilo ${report?.number || ''} · list 1/1`, 7, '400', 'end', FP_MUT);

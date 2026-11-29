@@ -659,8 +659,9 @@ async function openFieldReport(scheduleId) {
     const payload = collect();
     payload.finished_at = finish ? new Date().toISOString().slice(0, 19).replace('T', ' ') : '';
     let saved;
-    if (rep) saved = await api(`/field_reports/${rep.id}`, { method: 'PUT', body: payload });
-    else saved = await api('/field_reports', { method: 'POST', body: payload });
+    const label = 'Evidenca montaže — ' + (ctx.project?.title || 'termin');
+    if (rep) saved = await api(`/field_reports/${rep.id}`, { method: 'PUT', offlineLabel: label, body: payload });
+    else saved = await api('/field_reports', { method: 'POST', offlineLabel: label, body: payload });
     S.data.field_reports = null;
     return saved;
   }
@@ -669,8 +670,11 @@ async function openFieldReport(scheduleId) {
     const btn = m.querySelector('#fr-save');
     btn.disabled = true;
     try {
-      await saveReport(false);
-      toast('Osnutek evidence je shranjen.');
+      const saved = await saveReport(false);
+      toast(saved && saved.queued
+        ? 'Osnutek je shranjen v telefonu — v pisarno gre, ko pride signal.'
+        : 'Osnutek evidence je shranjen.');
+      if (saved && saved.queued && typeof updateOutboxUI === 'function') updateOutboxUI();
       closeModal();
       if (currentRoute() === 'schedule') renderListPage(ALL_CFG.schedule);
     } catch (e) { toast(e.message, 'err'); }
@@ -689,6 +693,15 @@ async function openFieldReport(scheduleId) {
     btn.disabled = true; btn.textContent = 'Zaključujem …';
     try {
       const saved = await saveReport(true);
+      if (saved && saved.queued) {
+        // v3.4: brez signala. Evidenca (s podpisom) je v telefonu; termin in
+        // morebitni račun sta delo pisarne, zato tu ne obljubljamo ničesar.
+        if (typeof updateOutboxUI === 'function') updateOutboxUI();
+        closeModal();
+        toast('Evidenca je shranjena v telefonu. Termin in račun uredi pisarna, ko prejme vnos.');
+        if (currentRoute() === 'schedule') renderListPage(ALL_CFG.schedule);
+        return;
+      }
       // termin → opravljeno
       await api(`/schedule/${schedule.id}`, { method: 'PUT', body: { ...schedule, status: 'opravljeno' } });
       S.data.schedule = null;

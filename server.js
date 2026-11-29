@@ -32,7 +32,7 @@ app.use(express.static(path.join(__dirname, 'public'), {
 app.get('/api/health', (req, res) => {
   let dbOk = false;
   try { dbOk = !!db.prepare('SELECT 1 AS x').get(); } catch (e) { dbOk = false; }
-  res.json({ ok: dbOk, app: 'roksal-pisarna', version: 'v3.3', uptime: Math.round(process.uptime()), db: dbOk });
+  res.json({ ok: dbOk, app: 'roksal-pisarna', version: 'v3.4', uptime: Math.round(process.uptime()), db: dbOk });
 });
 
 // ── pomočniki ────────────────────────────────────────────────────────────────

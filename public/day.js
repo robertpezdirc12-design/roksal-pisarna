@@ -123,6 +123,7 @@ function openFieldMessage(scheduleId, projectId, presetKind) {
     try {
       const row = await api('/field_messages', {
         method: 'POST',
+        offlineLabel: 'Sporočilo s terena — ' + ((DAY_KINDS[kind] || {}).label || 'sporočilo'),
         body: {
           schedule_id: scheduleId || null,
           project_id: projectId || term.project_id || null,
@@ -132,6 +133,13 @@ function openFieldMessage(scheduleId, projectId, presetKind) {
         },
       });
       closeModal();
+      if (row && row.queued) {
+        // v3.4: brez signala — sporočilo je v telefonu in gre samo naprej
+        toast('Sporočilo je shranjeno v telefonu — poslano bo, ko pride signal.');
+        if (typeof updateOutboxUI === 'function') updateOutboxUI();
+        if (currentRoute() === 'dan') renderDay();
+        return;
+      }
       toast('Sporočilo je v pisarni.');
       S.data.field_messages = [row, ...(S.data.field_messages || [])];
       if (currentRoute() === 'dan') renderDay();
@@ -218,6 +226,20 @@ async function renderDay() {
   const role = (S.user && S.user.role) || 'monter';
   const mine = messages.filter((m) => m.status !== 'reseno');
   const fresh = mine.filter((m) => m.status === 'novo');
+  if (typeof OQ !== 'undefined') {
+    OQ.count().then((n) => {
+      const box = document.querySelector('#day-outbox-note');
+      if (!box) return;
+      box.classList.toggle('hidden', !n);
+      box.innerHTML = n
+        ? icon('clock', 15) + ' <b>' + n + ' ' + slPlural(n, 'vnos', 'vnosa', 'vnosi', 'vnosov') + '</b> v telefonu ' +
+          slPlural(n, 'čaka', 'čakata', 'čakajo', 'čaka') + ' na signal. ' +
+          '<button class="btn btn-ghost btn-sm" id="day-outbox-open">Poglej</button>'
+        : '';
+      const b = document.getElementById('day-outbox-open');
+      if (b) b.addEventListener('click', () => openOutbox());
+    }).catch(() => {});
+  }
   const hoursToday = (S.data.time_entries || [])
     .filter((x) => todayTerms.some((t) => Number(t.id) === Number(x.schedule_id)))
     .reduce((s, x) => s + (Number(x.minutes) || 0), 0);
@@ -250,10 +272,13 @@ async function renderDay() {
         </div>
       </div>
 
+      <div id="day-outbox-note" class="day-outbox hidden"></div>
+
       ${mine.length ? `<div class="day-alert">
         <b>${icon('alert', 15)} ${fresh.length
-          ? (fresh.length === 1 ? 'Eno sporočilo' : fresh.length + ' sporočil') + ' pisarna še ni prevzela'
-          : mine.length + ' v prevzemu — čaka na rešitev'}</b>
+          ? (fresh.length === 1 ? 'Eno sporočilo' : fresh.length === 2 ? 'Dve sporočili'
+            : fresh.length + ' ' + slPlural(fresh.length, 'sporočilo', 'sporočili', 'sporočila', 'sporočil')) + ' pisarna še ni prevzela'
+          : mine.length + ' ' + slPlural(mine.length, 'v prevzemu', 'v prevzemu', 'v prevzemu', 'v prevzemu')}</b>
         <span>Pisarna jih vidi; ko jih reši, se stanje pokaže tudi tukaj.</span>
       </div>` : ''}
 

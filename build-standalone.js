@@ -25,6 +25,7 @@ const capturejs = read('capture.js');
 const sketchjs = read('sketch.js');
 const formsjs = read('forms.js');
 const dayjs = read('day.js');
+const offlineq = read('offline-queue.js');
 
 const html = `<!DOCTYPE html>
 <html lang="sl">
@@ -69,6 +70,7 @@ ${accountingjs}
 ${capturejs}
 ${sketchjs}
 ${formsjs}
+${offlineq}
 ${dayjs}
   </script>
 </body>

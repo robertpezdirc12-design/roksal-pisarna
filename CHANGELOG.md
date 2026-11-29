@@ -5,6 +5,40 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.4.0 — 29. 11. 2026
+
+**Tema:** brez signala se nič ne izgubi — vnos gre v telefon in se pošlje sam.
+
+### Nove zmogljivosti
+
+* **Čakalna vrsta (outbox)** — `public/offline-queue.js`: sporočilo s terena in evidenca montaže se ob
+  izgubi povezave shranita v **IndexedDB** in se samodejno pošljeta, ko se povezava vrne (tudi po zaprtju
+  aplikacije). Fotografija gre zraven.
+* **Pregled čakalne vrste** — modal »Čakalna vrsta« (ikona ure v zgornji vrstici s števcem): kaj čaka,
+  kdaj, kdo, gumb **Zavrzi** in **Pošlji zdaj**; zavrnjen vnos ostane z razlogom strežnika.
+* **Vidna napoved** — rdeča vrstica »Ni povezave s pisarno · N vnosov v telefonu čaka …« z gumbom
+  *Pošlji zdaj*; na »Moj dan« rumena vrstica z gumbom *Poglej*.
+* **Zagon brez povezave** — namesto vgrajenih demo podatkov zaslon »Ni povezave s pisarno« s številom
+  vnosov, ki čakajo, in gumbom *Poskusi znova* (prijava ostane).
+* Slovenska dvojina pri štetju (»2 vnosa«, »Dve sporočili«).
+
+### Spremembe
+
+* `api()`: ob omrežni napaki v pravi seji vrne `{ queued: true }` za vnose, ki ne potrebujejo odgovora
+  strežnika (`/field_messages` POST, `/field_reports` POST/PUT); ostali ohranijo pošteno opozorilo.
+* Evidenca: zaključek brez signala pove, da termin in račun uredi pisarna, ko prejme vnos.
+* Demo seja (»Vstopi brez strežnika«) je označena in ob osvežitvi ne pade v zaslon »brez povezave«.
+
+### Preverjeno
+
+* Brez signala: sporočilo + evidenca v vrsti → ponovni zagon → vrsta preživi → vrnitev signala →
+  vrsta prazna, oba vnosa v pisarni; pisarna sporočilo vidi na nadzorni plošči.
+* Zagon brez strežnika: zaslon »brez povezave« z »2 vnosa v tem telefonu čakata«, brez demo podatkov.
+* Samostojna `Roksal-demo.html` in demo seja prek »Vstopi brez strežnika« delujeta naprej (0 napak).
+* Vloge × strani: 16/16, 16/16, 10/10, 7/7 — brez napak konzole. `node e2e.js` 7/7, baza vrnjena.
+
+---
+
 ## v3.3.0 — 29. 11. 2026
 
 **Tema:** monterjev zaslon — kaj me čaka, s čim se peljem, kako sporočim, da nekaj manjka.

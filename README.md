@@ -45,6 +45,9 @@ na strežniku (403), UI pa gumbe le skrije — glej v2.8 spodaj.
 
 ## Kaj vsebuje
 
+**Brez signala brez izgube** — sporočilo s terena in evidenca se brez povezave shranita v telefon in se
+sama pošljeta ob vrnitvi signala (čakalna vrsta, vidna v vrstici in na »Moj dan«) — glej v3.4.
+
 **Moj dan** — monterjev domači zaslon: kaj ga danes čaka, navigacija in klic z eno potezo, štoparica,
 kaj peljem (A4 paket), evidenca in sporočilo v pisarno; veliki gumbi in pošteno opozorilo brez signala (glej v3.3).
 
@@ -109,6 +112,20 @@ V urejevalniku (v1.8) so še: **vleka obstoječih točk** (z lupo in pripenjanje
 meter ali laser da številko; takšna mera dobi prednost in na listu oznako ✓). Meritveni list ima
 merilo in trak meritev. Podrobnosti in kaj smo prevzeli od ImageMeter, Photo Measures in pravil
 dimenzioniranja: `RAZISKAVA-meritve-UI.md`.
+
+### v3.4 — Brez signala: vnos ostane, nič se ne izgubi
+
+* **Čakalna vrsta v telefonu** (IndexedDB): sporočilo s terena in evidenca montaže se brez povezave
+  shranita lokalno in se **sama pošljeta**, ko se signal vrne. Fotografija gre zraven.
+* **Vidno in pošteno**: rdeča vrstica z »N vnosov v telefonu čaka na pošiljanje« in gumbom *Pošlji zdaj*,
+  rumena vrstica na »Moj dan«, ikona ure s števcem v zgornji vrstici in zaslon **Čakalna vrsta**
+  (kaj je, kdaj, zavrzi/pošlji, razlog zavrnitve).
+* **Zagon brez povezave** ne pokaže več vgrajenih demo podatkov: prikaže »Ni povezave s pisarno« s
+  številom vnosov, ki čakajo, in gumbom *Poskusi znova* (prijava ostane).
+* Zajem, meritve in skica v vrsto **ne** gredo — ti vnosi potrebujejo odgovor strežnika, zato tam ostane
+  jasno opozorilo »počakaj na signal«.
+
+Podrobnosti: [`BREZ-SIGNALA-v3.4.md`](BREZ-SIGNALA-v3.4.md).
 
 ### v3.3 — Moj dan: zaslon, napisan s perspektive monterja
 
@@ -393,6 +410,7 @@ roksal/
 │   ├── sketch.js     skica s terena (ročno risanje z orodji) in prenos v risbo/ponudbo
 │   ├── forms.js      meritveni listi za tisk (fasada, ograja, terasa)
 │   ├── day.js        Moj dan — terenski zaslon monterja in sporočila v pisarno
+│   ├── offline-queue.js  čakalna vrsta za brez signala (IndexedDB outbox)
 │   ├── workshop.js   delavniška risba in razrezna lista
 │   ├── quote3d.js    predogled konstrukcije v 3D
 │   ├── measure.js    izmere iz fotografije

@@ -12,7 +12,7 @@ const store = {
 };
 
 // ── stanje ───────────────────────────────────────────────────────────────────
-const APP_VERSION = 'v3.3';
+const APP_VERSION = 'v3.4';
 
 const S = {
   token: store.get('roksal_token') || null,
@@ -94,6 +94,7 @@ const ICONS = {
   box: '<path d="M21 8 12 3 3 8v8l9 5 9-5V8z"/><path d="m3 8 9 5 9-5M12 13v8"/>',
   layers: '<path d="M12 3 3 8l9 5 9-5-9-5z"/><path d="m3 13 9 5 9-5"/><path d="m3 18 9 5 9-5"/>',
   qr: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 20h1M17 21h1M21 17h1"/>',
+  send: '<path d="M21 3L10.6 13.4"/><path d="M21 3l-6.6 18-3.8-7.6L3 9.6 21 3z"/>',
   hand: '<path d="M8 13V5a1.5 1.5 0 0 1 3 0v6"/><path d="M11 11V4.5a1.5 1.5 0 0 1 3 0V11"/><path d="M14 11V6a1.5 1.5 0 0 1 3 0v8a6 6 0 0 1-6 6h-1a5 5 0 0 1-4-2l-3-4a1.6 1.6 0 0 1 2.6-1.8L8 14"/>',
   printer: '<path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 17h10v4H7z"/>',
   link: '<path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>',
@@ -178,6 +179,131 @@ function useLocalBackend(reason) {
 }
 
 // Ali smo v pravi seji s strežnikom (ne v samostojni/demo različici)?
+// slovenska dvojina: 1 vnos, 2 vnosa, 3–4 vnosi, 5+ vnosov
+function slPlural(n, one, two, few, many) {
+  const k = Math.abs(Number(n) || 0);
+  if (k === 1) return one;
+  if (k === 2) return two;
+  if (k === 3 || k === 4) return few;
+  return many;
+}
+
+// ── v3.4: čakalna vrsta za brez signala ────────────────────────────────────
+// Samo vnosi, ki jih strežnik ne rabi potrditi z id-jem (sporočilo s terena,
+// evidenca montaže). Zajem/meritve id potrebujejo, zato tam ostane pošteno
+// opozorilo »ni shranjeno«.
+function offlineQueueable(path, method = 'POST') {
+  if (!path || method === 'GET' || method === 'DELETE') return false;
+  if (path.startsWith('/auth/')) return false;
+  if (method === 'POST' && path === '/field_messages') return true;
+  if (path === '/field_reports') return true;
+  if (method === 'PUT' && /^\/field_reports\/\d+$/.test(path)) return true;
+  return false;
+}
+
+async function updateOutboxUI() {
+  const bar = document.getElementById('offline-bar');
+  const n = typeof OQ !== 'undefined' ? await OQ.count() : 0;
+  if (bar) {
+    const q = bar.querySelector('#offline-q');
+    const btn = bar.querySelector('#offline-q-btn');
+    if (q) {
+      q.textContent = n
+        ? n + ' ' + slPlural(n, 'vnos', 'vnosa', 'vnosi', 'vnosov') + ' v telefonu ' +
+          slPlural(n, 'čaka', 'čakata', 'čakajo', 'čaka') + ' na pošiljanje.'
+        : '';
+      q.classList.toggle('hidden', !n);
+    }
+    if (btn) {
+      btn.classList.toggle('hidden', !n);
+      btn.innerHTML = icon('send', 14) + ' Pošlji zdaj';
+    }
+  }
+  const badge = document.getElementById('outbox-badge');
+  if (badge) {
+    badge.textContent = n ? String(n) : '';
+    badge.classList.toggle('hidden', !n);
+  }
+  return n;
+}
+
+// pošlji, kar čaka (ročno ali samodejno ob vrnitvi povezave)
+let outboxBusy = false;
+async function flushOutbox(manual = false) {
+  if (typeof OQ === 'undefined' || outboxBusy) return;
+  const n = await OQ.count();
+  if (!n) { updateOutboxUI(); return; }
+  outboxBusy = true;
+  try {
+    const r = await OQ.flush(() => S.token);
+    await updateOutboxUI();
+    if (r.sent) {
+      // osveži tisto, kar je monter pravkar videl
+      if (S.data) { S.data.field_messages = null; S.data.field_reports = null; }
+      S.dashboard = null;
+      toast(r.sent === 1 ? 'Vnos je poslan v pisarno.'
+        : r.sent + ' ' + slPlural(r.sent, 'vnos', 'vnosa', 'vnosi', 'vnosov') + ' ' +
+          slPlural(r.sent, 'je poslan', 'sta poslana', 'so poslani', 'je poslanih') + ' v pisarno.');
+      const key = currentRoute();
+      if (key === 'dan' && typeof renderDay === 'function') renderDay();
+      else if (key === 'dashboard' && typeof renderDashboard === 'function') renderDashboard();
+    } else if (r.left && manual) {
+      toast('Še ni povezave — vnosi ostanejo v telefonu.', 'err');
+    }
+    if (r.rejected) {
+      toast(r.rejected === 1 ? 'En vnos je pisarna zavrnila — poglej čakalno vrsto.'
+        : r.rejected + ' ' + slPlural(r.rejected, 'vnos', 'vnosa', 'vnosi', 'vnosov') + ' ' +
+          slPlural(r.rejected, 'je pisarna zavrnila', 'je pisarna zavrnila', 'je pisarna zavrnila', 'je pisarna zavrnila') + ' — poglej čakalno vrsto.', 'err');
+    }
+  } catch (e) {
+    if (manual) toast(e.message || 'Pošiljanje ni uspelo.', 'err');
+  }
+  outboxBusy = false;
+}
+
+async function openOutbox() {
+  const rows = await OQ.all();
+  const fmt = (t) => {
+    const d = new Date(t);
+    return d.toLocaleString('sl-SI', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
+  };
+  const body = rows.length
+    ? `<div class="outbox-list">${rows.map((r) => `
+        <div class="outbox-row">
+          <div class="outbox-main">
+            <b>${esc(r.label || r.path)}</b>
+            <span class="muted">${esc(fmt(r.ts))}${r.who ? ' · ' + esc(r.who) : ''}${r.tries ? ' · poskusi: ' + r.tries : ''}</span>
+            ${r.error ? `<span class="outbox-err">${icon('alert', 13)} ${esc(r.error)}</span>` : `<span class="outbox-wait">${icon('clock', 13)} čaka na signal</span>`}
+          </div>
+          <button class="btn btn-ghost" data-drop="${r.id}" data-path="${esc(r.path)}">Zavrzi</button>
+        </div>`).join('')}</div>
+        <p class="muted" style="margin-top:12px">Vnosi so shranjeni v tem telefonu — tudi če aplikacijo zapreš. Pošljejo se sami, ko se povezava vrne.</p>`
+    : `<div class="empty"><div class="ico-wrap">${icon('check', 24)}</div>
+        <h4>Nič ne čaka</h4><p>Vsi vnosi so v pisarni.</p></div>`;
+  const m = openModal({
+    title: 'Čakalna vrsta',
+    subtitle: rows.length ? rows.length + ' ' + slPlural(rows.length, 'vnos', 'vnosa', 'vnosi', 'vnosov') + ' v telefonu' : 'Vse je poslano',
+    body,
+    footer: `<button class="btn btn-ghost" data-close>Zapri</button>
+             ${rows.length ? `<button class="btn btn-primary" id="outbox-send">${icon('send', 15)} Pošlji zdaj</button>` : ''}`,
+    onMount(el) {
+      el.querySelectorAll('[data-drop]').forEach((b) => b.addEventListener('click', async () => {
+        await OQ.remove(isNaN(Number(b.dataset.drop)) ? b.dataset.drop : Number(b.dataset.drop));
+        await updateOutboxUI();
+        toast('Vnos zavržen.');
+        closeModal(); openOutbox();
+      }));
+      const send = el.querySelector('#outbox-send');
+      if (send) send.addEventListener('click', async () => {
+        send.disabled = true; send.textContent = 'Pošiljam …';
+        await flushOutbox(true);
+        closeModal(); openOutbox();
+      });
+    },
+  });
+  return m;
+}
+
 function setConnection(ok) {
   const wasLive = S.liveServer;
   if (ok) S.liveServer = true;
@@ -185,17 +311,30 @@ function setConnection(ok) {
   if (!bar) return;
   if (ok) {
     bar.classList.add('hidden');
-    if (wasLive === false && S.liveServer) toast('Povezava je spet vzpostavljena.');
+    if (wasLive === false && S.liveServer) {
+      toast('Povezava je spet vzpostavljena.');
+      flushOutbox();          // v3.4: kar je nastalo brez signala, gre zdaj samo naprej
+    }
+    updateOutboxUI();
     return;
   }
   if (bar.classList.contains('hidden')) {
     bar.classList.remove('hidden');
-    toast('Ni povezave — podatki se ne shranjujejo.', 'err');
+    toast('Ni povezave — kar vpišeš, gre v čakalno vrsto.', 'err');
+    updateOutboxUI();
   }
 }
 
-window.addEventListener('online', () => { if (S.liveServer) setConnection(true); });
+window.addEventListener('online', () => {
+  if (S.liveServer) setConnection(true);
+  flushOutbox();
+});
 window.addEventListener('offline', () => { if (S.liveServer) setConnection(false); });
+window.addEventListener('roksal-outbox', () => { updateOutboxUI(); });
+document.addEventListener('click', (e) => {
+  if (e.target.closest('#offline-q-btn')) { e.preventDefault(); flushOutbox(true); return; }
+  if (e.target.closest('#outbox-btn')) { e.preventDefault(); openOutbox(); }
+});
 
 function localCall(path, opts = {}) {
   const local = useLocalBackend();
@@ -223,9 +362,19 @@ async function api(path, opts = {}) {
     res = await fetch('/api' + withToken(path), init);
   } catch (e) {
     // Prava seja (enkrat smo že dobili odgovor strežnika): v nobenem primeru ne
-    // smemo tiho prikazati demo podatkov — monter mora vedeti, da vnos ni shranjen.
+    // smemo tiho prikazati demo podatkov — monter mora vedeti, kaj se je zgodilo.
     if (S.liveServer) {
       setConnection(false);
+      // v3.4: vnose, ki ne potrebujejo odgovora strežnika, shranimo v telefon in
+      // jih pošljemo, ko se povezava vrne (monterju ni treba ničesar prepisovati)
+      if (offlineQueueable(path, init.method)) {
+        const row = await OQ.add({
+          path, method: init.method, body: opts.body,
+          label: opts.offlineLabel || path, who: (S.user && S.user.name) || '',
+        });
+        updateOutboxUI();
+        return { queued: true, offline: true, queue_id: row && row.id, label: opts.offlineLabel || '' };
+      }
       throw new Error('Ni povezave s pisarno. Vnos ni bil shranjen — poskusi znova, ko boš imel signal.');
     }
     return localCall(path, opts); // samostojna/demo različica brez strežnika
@@ -319,6 +468,60 @@ function confirmDialog({ title, text, confirmLabel = 'Izbriši', busyLabel = 'Br
 }
 
 // ── prijava ──────────────────────────────────────────────────────────────────
+// v3.4: seja obstaja, strežnika pa ni (klet, garaža, hrib). Ne kažemo demo
+// podatkov in ne sprašujemo za geslo — povemo, kaj je, in ponudimo »poskusi znova«.
+function renderOfflineBoot() {
+  S.shellReady = false;
+  document.getElementById('root').innerHTML = `
+    <div class="auth-wrap">
+      <div class="auth-visual">
+        <div class="auth-brand">
+          <div class="logo-mark">${icon('railing', 23, 2)}</div>
+          <div><h1>Roksal</h1><p>Balkonske ograje WPC · Kranj</p></div>
+        </div>
+        <div>
+          <h2>Ni povezave s <span>pisarno</span>.</h2>
+          <p class="lead">Aplikacija se ni mogla povezati s strežnikom. Ko prideš na signal, pritisni »Poskusi znova« — prijava ostane, ničesar ne izgubiš.</p>
+          <div class="auth-points">
+            <div class="auth-point"><span class="dot">${icon('clock', 14)}</span><span>Vnosi, ki čakajo v telefonu, se pošljejo sami</span></div>
+            <div class="auth-point"><span class="dot">${icon('phone', 14)}</span><span>Če je nujno, pokliči v pisarno: 04 201 55 20</span></div>
+          </div>
+        </div>
+        <div class="auth-foot">Roksal d.o.o. · Ljubljanska cesta 24, 4000 Kranj · info@roksal.si<br/>
+          <span style="opacity:.75">Aplikacija ${APP_VERSION} · prodajna pisarna</span></div>
+      </div>
+      <div class="auth-form-side">
+        <div class="auth-card">
+          <h3>Brez povezave</h3>
+          <p class="sub">Strežnik v pisarni ni dosegljiv.</p>
+          <div id="offline-boot-q" class="outbox-chip" style="margin-bottom:12px"></div>
+          <button class="btn btn-primary btn-block" id="offline-retry" type="button">Poskusi znova</button>
+          <button class="btn btn-ghost btn-block" id="offline-logout" type="button" style="margin-top:9px">Odjava</button>
+          <div class="demo-box" style="margin-top:14px">
+            <p>Zakaj ne kažemo podatkov</p>
+            <div class="demo-row"><b>Pošteno stanje</b><span>Stari podatki s terena bi bili zavajajoči</span></div>
+            <div class="demo-row"><b>Vnosi v telefonu</b><span>ostanejo in se pošljejo ob signalu</span></div>
+          </div>
+        </div>
+      </div>
+    </div>`;
+  if (typeof OQ !== 'undefined') {
+    OQ.count().then((n) => {
+      const q = document.getElementById('offline-boot-q');
+      if (!q) return;
+      q.textContent = n
+        ? n + ' ' + slPlural(n, 'vnos', 'vnosa', 'vnosi', 'vnosov') + ' v tem telefonu ' +
+          slPlural(n, 'čaka', 'čakata', 'čakajo', 'čaka') + ' na pošiljanje.'
+        : 'V telefonu ne čaka noben vnos.';
+    }).catch(() => {});
+  }
+  document.getElementById('offline-retry').addEventListener('click', async (e) => {
+    e.target.disabled = true; e.target.textContent = 'Poskušam …';
+    await boot();
+  });
+  document.getElementById('offline-logout').addEventListener('click', () => logout(true));
+}
+
 function renderLogin() {
   S.shellReady = false;
   const root = document.getElementById('root');
@@ -397,6 +600,7 @@ function renderLogin() {
       S.token = data.token;
       S.user = data.user;
       store.set('roksal_token', data.token);
+      if (!S.localMode) store.del('roksal_demo');
       S.data = { clients: null, projects: null, quotes: null, materials: null, schedule: null, invoices: null };
       S.dashboard = null;
       S.shellReady = false;
@@ -418,6 +622,7 @@ function renderLogin() {
   document.getElementById('demo-login').addEventListener('click', () => {
     // prisilen vstop v vgrajene demo podatke (če strežnik ni dosegljiv)
     S.localMode = !!window.RoksalLocal;
+    store.set('roksal_demo', '1');
     document.getElementById('email').value = 'rok@roksal.si';
     document.getElementById('password').value = 'demo123';
     submitLogin();
@@ -432,6 +637,7 @@ function logout(silent = false) {
   S.data = { clients: null, projects: null, quotes: null, materials: null, schedule: null, invoices: null, measurements: null, drawings: null };
   S.dashboard = null;
   store.del('roksal_token');
+  store.del('roksal_demo');
   document.getElementById('modal-root').innerHTML = '';
   if (!silent) toast('Odjavljeni ste.');
   renderLogin();
@@ -538,7 +744,9 @@ function buildShell() {
     <div class="main">
       <div id="offline-bar" class="offline-bar hidden">
         ${icon('alert', 16)} <b>Ni povezave s pisarno.</b>
-        <span>Kar vpišeš, se ne shrani. Počakaj na signal ali pokliči v pisarno.</span>
+        <span>Novo sporočilo in evidenca gresta v čakalno vrsto; zajem in meritve počakata na signal.</span>
+        <span id="offline-q" class="outbox-chip hidden"></span>
+        <button id="offline-q-btn" class="btn btn-ghost btn-sm hidden" type="button">${icon('send', 14)} Pošlji zdaj</button>
       </div>
       <header class="topbar">
         <button class="btn btn-ghost btn-icon menu-btn" id="menu-btn" aria-label="Meni">${icon('menu', 18)}</button>
@@ -548,6 +756,9 @@ function buildShell() {
           <input id="global-search" type="search" placeholder="${(S.user && S.user.role) === 'monter' ? 'Iskanje terminov, strank …' : (S.user && S.user.role) === 'racunovodja' ? 'Iskanje računov, kupcev …' : 'Iskanje naročil, kupcev, ponudb …'}" autocomplete="off" />
           <div id="search-results" class="hidden"></div>
         </div>
+        <button class="btn btn-ghost btn-icon outbox-btn" id="outbox-btn" title="Čakalna vrsta — vnosi brez signala" aria-label="Čakalna vrsta">
+          ${icon('clock', 18)}<span id="outbox-badge" class="outbox-badge hidden"></span>
+        </button>
         <button class="btn btn-ghost btn-icon touch-btn" id="touch-btn" title="Veliki gumbi (rokavice, sonce)" aria-label="Veliki gumbi">${icon('hand', 18)}</button>
         <div class="user-wrap">
           <button class="user-btn" id="user-btn">
@@ -1117,7 +1328,18 @@ function missingModule(name) {
 
 async function boot() {
   if (!S.token) return renderLogin();
-  if (!S.user) S.user = await api('/auth/me');
+  if (!S.user) {
+    // v3.4: če je seja shranjena in tečeva prek http(s), najprej preverimo strežnik;
+    // brez njega NE preklopimo tiho na demo podatke (to je bila past na terenu).
+    // (vgrajena demo seja prek »Vstopi brez strežnika« je izjema — tam strežnika ni po definiciji)
+    const demoSession = store.get('roksal_demo') === '1';
+    if (!demoSession && /^https?:/.test(location.protocol)) {
+      const alive = await fetch('/api/health', { cache: 'no-store' }).then((r) => r.ok).catch(() => false);
+      if (!alive) { S.liveServer = true; renderOfflineBoot(); return; }
+      S.liveServer = true;
+    }
+    S.user = await api('/auth/me');
+  }
   buildShell();
   loadResource('clients').catch(() => {});
   loadResource('projects').catch(() => {});
@@ -1125,6 +1347,9 @@ async function boot() {
     location.hash = (S.user && S.user.role === 'monter') ? '#/dan' : '#/dashboard';
   }
   await route();
+  // v3.4: kar je od prejšnje seje ostalo v telefonu, gre takoj naprej
+  updateOutboxUI();
+  flushOutbox();
 }
 
 async function route() {

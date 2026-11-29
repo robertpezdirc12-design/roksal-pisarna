@@ -1210,3 +1210,32 @@ body.touch-big .nav a { padding: 14px 12px; font-size: 15px; }
 
 .day-slack { display: flex; align-items: center; gap: 8px; background: var(--card); border: 1px dashed var(--line);
   border-radius: var(--r); padding: 10px 13px; font-size: 12.5px; color: var(--muted); }
+
+/* ── v3.4: čakalna vrsta brez signala ─────────────────────────────────────── */
+.offline-bar #offline-q { font-weight: 600; }
+.offline-bar .btn-sm { margin-left: auto; background: rgba(255, 255, 255, 0.14); color: #fff; border-color: rgba(255, 255, 255, 0.35); }
+.offline-bar .btn-sm:hover { background: rgba(255, 255, 255, 0.24); }
+.offline-bar .outbox-chip { background: rgba(255, 255, 255, 0.14); border-radius: 999px; padding: 3px 9px; font-size: 12.5px; }
+.outbox-btn { position: relative; }
+.outbox-badge {
+  position: absolute; top: 2px; right: 2px; min-width: 17px; height: 17px; padding: 0 4px;
+  border-radius: 999px; background: var(--brand); color: #fff; font-size: 10.5px; font-weight: 700;
+  line-height: 17px; text-align: center; box-shadow: 0 0 0 2px #fff;
+}
+.outbox-list { display: flex; flex-direction: column; gap: 8px; }
+.outbox-row { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between;
+  border: 1px solid var(--line-soft); border-radius: 11px; padding: 11px 12px; background: #fffdfa; }
+.outbox-main { display: flex; flex-direction: column; gap: 3px; }
+.outbox-main b { font-size: 14px; }
+.outbox-main .muted { font-size: 12px; }
+.outbox-wait { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: #8a6a22; }
+.outbox-err { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--red, #b3261e); font-weight: 600; }
+body.touch-big .outbox-row { padding: 15px 14px; }
+body.touch-big .outbox-main b { font-size: 16px; }
+
+/* v3.4: opomba o čakajočih vnosih na »Moj dan« */
+.day-outbox { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 14px;
+  background: #fff8e6; border: 1px solid #f2dca4; color: #7a5a12; border-radius: 12px; padding: 10px 13px; font-size: 13.5px; }
+.day-outbox b { color: #5e4409; }
+.day-outbox .btn-sm { margin-left: auto; }
+body.touch-big .day-outbox { font-size: 15px; padding: 14px 16px; }

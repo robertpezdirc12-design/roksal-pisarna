@@ -257,7 +257,9 @@ Predlogi za naslednji krog (po istem vzorcu — najprej raziskava, nato implemen
 zajema/skice«~~ **✔ v3.1 (skica) in v3.2 (zajem)**, (13) e-račun in pošiljanje računa po
 e-pošti s prilogo PDF, (14) admin zaslon za urejanje pravic po vlogi brez posega v kodo,
 (15) QR koda na natisnjenem meritvenem listu, ki na telefonu odpre isti zajem s prednastavljenim sistemom,
-(16) **offline čakalna vrsta** za zajeme in sporočila (shrani v telefon, pošlji ob signalu).
+(16) ~~**offline čakalna vrsta** za sporočila in evidence~~ — **izvedeno v v3.4** (sporočilo s terena in
+evidenca se shranita v telefon in se pošljeta ob signalu; glej [`BREZ-SIGNALA-v3.4.md`](BREZ-SIGNALA-v3.4.md));
+ostaja še offline zajem/meritve in ure.
 
 ---
 

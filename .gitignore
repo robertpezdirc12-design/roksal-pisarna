@@ -16,3 +16,4 @@ shots/
 *.log
 .t-*.js
 .DS_Store
+.vercel

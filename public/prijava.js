@@ -36,7 +36,10 @@ function render(c) {
           <h2>Garancijska prijava ${esc(c.number || '')}</h2>
           <div class="num">${esc(fmtDate(c.date))}${c.gl_number ? ` · garancijski list ${esc(c.gl_number)}` : ''}</div>
         </div>
-        <span class="badge ${st.cls}">${esc(st.label)}</span>
+        <div style="text-align:right">
+          <span class="badge ${st.cls}">${esc(st.label)}</span>
+          ${c.notified_at ? `<div class="muted" style="font-size:12px;margin-top:6px">Povezavo smo vam poslali ${esc(fmtDate(c.notified_at))}</div>` : ''}
+        </div>
       </div>
       <div class="grid">
         <div><div class="lbl">Stranka</div><div class="val">${esc(c.client_name || '—')}</div></div>

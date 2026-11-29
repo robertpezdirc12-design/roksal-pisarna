@@ -5,6 +5,13 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.16.1 — 29. 11. 2026
+
+**Popravek:** kartica v delavnici je kazala `nerabno 0 %`, tudi ko je bil nerabni odpad
+visok — manjkal je agregat `scrapPct` v `wsCompute`, zato je opozorilo padlo nazaj na
+skupni odpadek. Zdaj kartica, izračun v živo in lista razreza kažejo isto število.
+Brez sprememb v izračunu razreza (število palic in kode kosov ostajajo enaki).
+
 ## v3.16.0 — 29. 11. 2026
 
 **Tema:** razrez po pravilih žage — 1. faza izboljšav za monterja in delavnico

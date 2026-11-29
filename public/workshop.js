@@ -455,6 +455,7 @@ function wsCompute(d) {
   m.remnantCount = keys.reduce((s, k) => s + ((m.bars[k].remnants || []).length), 0);
   m.wasteEur = keys.reduce((s, k) => s + (m.bars[k].wasteEur || 0), 0);
   m.scrapMm = keys.reduce((s, k) => s + (m.bars[k].scrapMm || 0), 0);
+  m.scrapPct = barMm ? (m.scrapMm / barMm) * 100 : 0;
   m.remnantEur = keys.reduce((s, k) => s + (m.bars[k].remnantEur || 0), 0);
   m.sanity = [];
 

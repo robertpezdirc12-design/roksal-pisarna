@@ -1028,10 +1028,23 @@ function seedClaims() {
         'Profil je bil zamenjan in zatesnjen. Dobava nadomestnega profila je vzela 10 dni.',
         day(30), 'Rok Sal', '-46 days');
     }
+    // 4) rešena, ocena še ni oddana — na javni povezavi se pokažejo zvezdice
+    ins.run(p3 ? p3.id : null, p3 ? p3.client_id : null, `GP-${year}-004`, `GL-${year}-002`, day(6), 'montaza',
+      'Zaključni rob obloge se je na enem mestu dvignil — prosimo za ogled.',
+      '[]', 'resena',
+      'Rob je bil ponovno pritrjen in zatesnjen. Stranka je prejela potrdilo o odpravi napake.',
+      day(1), 'Rok Sal', '-6 days');
+
     // v3.12: ocene strank (oddane na javni povezavi prijave)
     const rate = db.prepare('UPDATE warranty_claims SET rating=?, rating_text=?, rated_at=? WHERE number=?');
     rate.run(5, 'Ekipa je prišla v dveh dneh, ograja je kot nova. Hvala!', day(8), `GP-${year}-002`);
     rate.run(3, 'Rešitev je dobra, le na nadomestni profil smo čakali predolgo.', day(29), `GP-${year}-003`);
+    // javna povezava za prijavo, ki čaka na oceno (za preizkus zvezdic v demu)
+    const waiting = db.prepare("SELECT id, notify_token FROM warranty_claims WHERE number=? ").get(`GP-${year}-004`);
+    if (waiting && !waiting.notify_token) {
+      const tok = Array.from({ length: 24 }, () => '0123456789abcdef'[Math.floor(Math.random() * 16)]).join('');
+      db.prepare('UPDATE warranty_claims SET notify_token=? WHERE id=?').run(tok, waiting.id);
+    }
     if (db.prepare('SELECT COUNT(*) c FROM warranty_claims').get().c > 0) console.log('✓ Demo garancijske prijave');
   } catch (e) { console.warn('demo garancijske prijave:', e.message); }
 }

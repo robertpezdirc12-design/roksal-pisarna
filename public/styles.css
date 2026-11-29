@@ -1511,3 +1511,10 @@ body.touch-big .day-outbox { font-size: 15px; padding: 14px 16px; }
 .tp-sum.is-warn b, .tp-sum.is-warn span { color: #92400e; }
 .tp-sum.is-todo { background: #f7f4ef; border-color: var(--line); }
 .tp-sum.is-todo b, .tp-sum.is-todo span { color: var(--soft); }
+
+/* ── v3.16: razrez po pravilih žage — opozorila, odpadek, lista razreza ───── */
+.ws-warn.is-bad { background: #fef2f2; border-color: #fecaca; color: #b91c1c; }
+.ws-warn.is-bad svg { color: #b91c1c; }
+.ws-row .ws-waste-ok { color: #15803d; }
+.ws-row .ws-waste-warn { color: #b45309; }
+.ws-row .ws-waste-bad { color: #b91c1c; }

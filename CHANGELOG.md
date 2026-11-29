@@ -5,6 +5,49 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.16.0 — 29. 11. 2026
+
+**Tema:** razrez po pravilih žage — 1. faza izboljšav za monterja in delavnico
+(meritve · razrezi · vijaki). Razrezna lista prej ni poznala **debeline lista** in je
+dopuščala kos, ki se prilega palici »točno do konca« — v delavnici je bil tak kos 3 mm
+prekratek. Zdaj se kerf odšteje, palice se polnijo z **best-fit** logiko, vsak kos dobi
+**kodo (K-xx)** in **nalepko**, odpadek pa je ločen na **nerabnega** in **odrezke**.
+
+### Nove zmogljivosti
+
+* **Debelina lista (kerf) 3,2 mm** se odšteje pri vsakem rezu. Prvi kos v palici se meri od
+  konca palice (brez reza), vsak naslednji terja rez — zato 3 × 1000 mm **ne gre več** v
+  palico 3000 mm (prej je »šlo«).
+* **Best-fit decreasing** namesto »prvi ustreza«: kos gre v palico z najmanjšim preostankom,
+  ki še ustreza. Število palic se pri demo načrtih ne poveča, izraba je enakomerna.
+* **Odpadek v % in €** — v kartici delavnice in v izračunu v živo: `odpad 33 % · nerabno 0 %`.
+  Ločeno se vodita **nerabni odpad** (ostanek < 400 mm, izguba) in **odrezki** (ostanek ≥ 400 mm,
+  uporabna zaloga) — pri fasadi Hotela Ribno je to 214 m odrezkov v vrednosti 2.717 €.
+* **Lista razreza + nalepke (A4)** — nov gumb v risbi: ena vrstica = ena palica, rezi po vrsti
+  z kodami, izraba v %, ostanek (odrezek označen), opozorila razreza; **druga stran = nalepke**
+  (3 × 9 na stran), vsaka z **kodo, dolžino, profilom, načrtom in revizijo**.
+* **Sanity opozorila razreza** (`wsSanity`): nerabni odpad nad 12 %, palica brez rezerve
+  (< 20 mm), kosi razdeljeni zaradi dolžine, palice porabljene do konca (kos = zaloga),
+  **sponke izven 20–22 kos/m²** in reža med deskami izven 5–6 mm. Opozorila so tudi na listi
+  razreza in v CSV-ju.
+* **CSV razreza** ima nove stolpce: kode kosov, kerf, odrezki, odpad v €.
+
+### Popravki
+
+* Kos, daljši od palice, se deli na `ceil(kos / zaloga)` delov — prej je lahko nastal kos
+  enak dolžini palice z **negativnim odpadkom** (−0,1 %), kar je bilo fizično nemogoče.
+* Odpadek se ne more več prikazati kot negativno število.
+
+### Znano / naslednje faze
+
+* Faza 2 (v3.17): vijaki po detajlih (4 SKU + svedri), popravljene količine sponk
+  (demo terasa kaže 39 kos/m² proti predpisanim 20–22), kartica »vijak → kam« v terenskem paketu.
+* Faza 3 (v3.18): terenski checklist s številkami in mejami po profilu.
+* Faza 4 (v3.19): tolerance meritev, register odrezkov, primerjava dolžin zaloge
+  (zaloga 3000 mm pri fasadi 4000 mm je vzrok za 33 % odpadka).
+
+---
+
 ## v3.15.0 — 29. 11. 2026
 
 **Tema:** tehnični paket objekta, 5. sklop — **potek objekta v osmih korakih**.

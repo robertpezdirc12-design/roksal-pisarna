@@ -1090,11 +1090,12 @@ body.pl-dragging .pl-card { cursor: grabbing; }
 .day-hero h2 { margin: 6px 0 6px; font-size: 22px; line-height: 1.25; color: #fff; }
 .day-sub { margin: 0; font-size: 13px; color: #c9c2bc; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .day-hero-actions .btn { background: rgba(255,255,255,.10); color: #f5f5f4; border-color: rgba(255,255,255,.18); }
-.day-quick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 16px; }
+.day-tools { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 14px; }
+.day-quick { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-top: 10px; }
 .day-quick-btn { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 6px;
-  border-radius: 12px; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.10);
-  color: #f5f5f4; font-size: 11.5px; font-weight: 600; text-decoration: none; cursor: pointer; }
-.day-quick-btn:hover { background: rgba(255,255,255,.14); }
+  min-height: 56px; border-radius: 12px; background: var(--bg-soft, #faf9f8); border: 1px solid var(--line);
+  color: var(--ink); font-size: 12px; font-weight: 600; text-decoration: none; cursor: pointer; }
+.day-quick-btn:hover { border-color: var(--brand); color: var(--brand); }
 .day-quick-btn span { text-align: center; line-height: 1.2; }
 
 .day-alert { display: flex; flex-direction: column; gap: 2px; background: #fef3c7; border: 1px solid #fcd34d;

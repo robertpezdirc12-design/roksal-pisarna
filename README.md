@@ -61,7 +61,7 @@ na strežniku (403), UI pa gumbe le skrije — glej v2.8 spodaj.
 
 **Delo brez signala** — sporočilo s terena in evidenca se lahko shranita v brskalnik in ob vrnitvi povezave pošljeta iz računa avtorja. Vrsta je vidna na »Moj dan«; zavrnjeni vnosi ostanejo za pregled. Lokalna hramba ni varnostna kopija, pri izgubljenem odgovoru pa se vnos lahko podvoji.
 
-**Moj dan** — monterjev domači zaslon: kaj ga danes čaka, navigacija in klic z eno potezo, štoparica,
+**Moj dan** — naslednji prihajajoči termin je pred terenskimi orodji, tudi če je več kot teden dni oddaljen. Ob neuspešni osvežitvi urnika ali sporočil opozori na morebitne zastarele podatke in ponudi ponovni poskus. Monterjev domači zaslon: kaj ga danes čaka, navigacija in klic z eno potezo, štoparica,
 kaj peljem (A4 paket), evidenca in sporočilo v pisarno; veliki gumbi in pošteno opozorilo brez signala (glej v3.3).
 
 **Zajem s terena** — monter s telefona vnese fotografijo in mere za plan, material in montažo. Začetne vrednosti so primer, ročni vnos ni dokaz izmere: pred naročilom in izdelavo morata mere preveriti monter in pisarna. Aplikacija še ne beleži njune ločene odobritve in ne blokira nepreverjenih mer. Zajem zahteva povezavo (glej v2.9).

@@ -64,6 +64,7 @@ jobs:
           node tests/purchase-receipt.test.js
           node tests/purchase-concurrency.test.js
           node tests/purchase-receipt-ui.test.js
+          node tests/day-priority-ui.test.js
           node tests/capture-ux.test.js
           node tests/request-errors.test.js
           node tests/auth-login.test.js

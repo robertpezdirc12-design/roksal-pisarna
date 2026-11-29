@@ -1097,11 +1097,12 @@ body.pl-dragging .pl-card { cursor: grabbing; }
 .day-hero h2 { margin: 6px 0 6px; font-size: 22px; line-height: 1.25; color: #fff; }
 .day-sub { margin: 0; font-size: 13px; color: #c9c2bc; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .day-hero-actions .btn { background: rgba(255,255,255,.10); color: #f5f5f4; border-color: rgba(255,255,255,.18); }
-.day-quick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 16px; }
+.day-tools { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 14px; }
+.day-quick { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-top: 10px; }
 .day-quick-btn { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 6px;
-  border-radius: 12px; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.10);
-  color: #f5f5f4; font-size: 11.5px; font-weight: 600; text-decoration: none; cursor: pointer; }
-.day-quick-btn:hover { background: rgba(255,255,255,.14); }
+  min-height: 56px; border-radius: 12px; background: var(--bg-soft, #faf9f8); border: 1px solid var(--line);
+  color: var(--ink); font-size: 12px; font-weight: 600; text-decoration: none; cursor: pointer; }
+.day-quick-btn:hover { border-color: var(--brand); color: var(--brand); }
 .day-quick-btn span { text-align: center; line-height: 1.2; }
 
 .day-alert { display: flex; flex-direction: column; gap: 2px; background: #fef3c7; border: 1px solid #fcd34d;
@@ -19835,7 +19836,7 @@ function openFieldMessage(scheduleId, projectId, presetKind) {
         <input type="file" id="fmsg-photo" accept="image/*" capture="environment" hidden />
         <div id="fmsg-photo-prev" class="fmsg-prev hidden"></div>
       </div>
-      <p class="hint">Sporočilo gre v pisarno takoj; tam ga vidijo kot opozorilo, ko ga rešijo, se to vidi tudi pri tebi.</p>`,
+      <p class="hint">Ob povezavi se sporočilo pošlje v pisarno. Brez povezave se shrani v telefon in čaka na pošiljanje, če lokalna shramba deluje.</p>`,
     footer: `<button class="btn btn-ghost" data-close>Prekliči</button>
              <button class="btn btn-primary" id="fmsg-send">${icon('mail', 15)} Pošlji v pisarno</button>`,
   });
@@ -19943,20 +19944,19 @@ async function renderDay() {
   const view = document.getElementById('view');
   view.innerHTML = `<div class="day-wrap"><div class="day-loading">Nalagam današnje delo …</div></div>`;
 
-  let terms = [];
-  let messages = [];
-  try {
-    [terms, messages] = await Promise.all([
-      api('/schedule').catch(() => []),
-      api('/field_messages').catch(() => []),
-    ]);
-    await loadResource('time_entries', true).catch(() => {});
-  } catch (e) { /* offline — uporabi, kar je v spominu */ }
-
-  S.data.schedule = terms.length ? terms : S.data.schedule || [];
-  S.data.field_messages = messages;
+  // Prazen odgovor pomeni, da terminov ni; napaka ni enaka praznemu seznamu.
+  let scheduleOk = true, messagesOk = true;
+  const [termsResult, messagesResult] = await Promise.all([
+    api('/schedule').catch(() => { scheduleOk = false; return null; }),
+    api('/field_messages').catch(() => { messagesOk = false; return null; }),
+  ]);
+  await loadResource('time_entries', true).catch(() => {});
+  if (scheduleOk) S.data.schedule = termsResult;
+  if (messagesOk) S.data.field_messages = messagesResult;
+  let terms = Array.isArray(S.data.schedule) ? S.data.schedule : [];
+  const messages = Array.isArray(S.data.field_messages) ? S.data.field_messages : [];
   // strežnik vrne po id (najnovejše prvo) — za teren mora biti po datumu in uri
-  terms = (S.data.schedule || []).slice().sort((a, b) =>
+  terms = terms.slice().sort((a, b) =>
     String(a.date + (a.time || '')).localeCompare(String(b.date + (b.time || ''))));
 
   const today = dayISO();
@@ -19967,25 +19967,15 @@ async function renderDay() {
   const tomorrowTerms = open.filter((t) => t.date === tomorrow);
   const laterTerms = open.filter((t) => t.date > tomorrow && t.date <= weekEnd);
   const doneToday = terms.filter((t) => t.date === today && t.status === 'opravljeno');
-  const nextId = (todayTerms[0] || open[0] || {}).id;
+  const nextTerm = todayTerms[0] || open[0] || null;
+  const nextId = nextTerm?.id;
+  const remainingToday = todayTerms.filter((t) => Number(t.id) !== Number(nextId));
+  const remainingTomorrow = tomorrowTerms.filter((t) => Number(t.id) !== Number(nextId));
+  const remainingLater = laterTerms.filter((t) => Number(t.id) !== Number(nextId));
 
   const role = (S.user && S.user.role) || 'monter';
   const mine = messages.filter((m) => m.status !== 'reseno');
   const fresh = mine.filter((m) => m.status === 'novo');
-  if (typeof OQ !== 'undefined') {
-    OQ.count().then((n) => {
-      const box = document.querySelector('#day-outbox-note');
-      if (!box) return;
-      box.classList.toggle('hidden', !n);
-      box.innerHTML = n
-        ? icon('clock', 15) + ' <b>' + n + ' ' + slPlural(n, 'vnos', 'vnosa', 'vnosi', 'vnosov') + '</b> v telefonu ' +
-          slPlural(n, 'čaka', 'čakata', 'čakajo', 'čaka') + ' na signal. ' +
-          '<button class="btn btn-ghost btn-sm" id="day-outbox-open">Poglej</button>'
-        : '';
-      const b = document.getElementById('day-outbox-open');
-      if (b) b.addEventListener('click', () => openOutbox());
-    }).catch(() => {});
-  }
   const hoursToday = (S.data.time_entries || [])
     .filter((x) => todayTerms.some((t) => Number(t.id) === Number(x.schedule_id)))
     .reduce((s, x) => s + (Number(x.minutes) || 0), 0);
@@ -20003,8 +19993,8 @@ async function renderDay() {
         <div class="day-hero-top">
           <div>
             <div class="day-date">${esc(dateLabel.charAt(0).toUpperCase() + dateLabel.slice(1))}</div>
-            <h2>${esc(firstName)}, ${todayTerms.length ? (todayTerms.length === 1 ? 'danes imaš 1 termin' : `danes imaš ${todayTerms.length} termine`) : 'danes ni planiranega dela'}</h2>
-            <p class="day-sub">${todayTerms.length
+            <h2>${esc(firstName)}, ${!scheduleOk ? 'urnika ni bilo mogoče osvežiti' : todayTerms.length ? (todayTerms.length === 1 ? 'danes imaš 1 termin' : `danes imaš ${todayTerms.length} termine`) : 'danes ni planiranega dela'}</h2>
+            <p class="day-sub">${!scheduleOk ? 'Prikazani so lahko prejšnji podatki. Preveri povezavo ali pokliči v pisarno.' : todayTerms.length
               ? `Začetek ob ${esc(todayTerms[0].time || '—')} · ${esc(todayTerms[0].project_address || todayTerms[0].project_title || '')}`
               : open.length
                 ? `Naslednji termin: ${esc(fmtDate(open[0].date))} ob ${esc(open[0].time || '—')} · ${esc(open[0].project_address || open[0].project_title || '')}`
@@ -20014,6 +20004,20 @@ async function renderDay() {
             <a class="btn btn-ghost btn-sm" href="#/planer">${icon('calendar', 15)} Planer</a>
           </div>
         </div>
+      </div>
+
+      <div id="day-outbox-note" class="day-outbox hidden"></div>
+
+      ${!scheduleOk ? `<div class="day-alert" role="status"><b>${icon('alert', 15)} Urnik ni osvežen</b><span>Podatki spodaj so lahko zastareli. Preveri v pisarni.</span><button type="button" class="btn btn-ghost btn-sm" id="day-retry">Poskusi znova</button></div>` : ''}
+      ${!messagesOk ? `<div class="day-alert" role="status"><b>${icon('alert', 15)} Sporočil ni bilo mogoče osvežiti</b><span>Prikazana sporočila so lahko zastarela.</span>${scheduleOk ? '<button type="button" class="btn btn-ghost btn-sm" id="day-retry">Poskusi znova</button>' : ''}</div>` : ''}
+
+      ${nextTerm ? `<section class="day-section" aria-label="Naslednji termin">
+        <div class="day-section-head"><h3>Naslednje delo</h3><span class="day-count">${nextTerm.date === today ? 'Danes' : nextTerm.date === tomorrow ? 'Jutri' : esc(fmtDate(nextTerm.date))}</span></div>
+        ${dayCard(nextTerm, { next: true })}
+      </section>` : scheduleOk ? `<div class="day-empty">${icon('sun', 22)}<h4>Ni prihajajočih terminov</h4><p>Če pričakuješ delo, preveri planer ali pokliči v pisarno.</p></div>` : ''}
+
+      <section class="day-tools" aria-label="Terenska orodja">
+        <div class="day-section-head"><h3>Terenska orodja</h3></div>
         <div class="day-quick">
           <a class="day-quick-btn" href="#/capture">${icon('camera', 18)}<span>Nov zajem</span></a>
           <a class="day-quick-btn" href="#/sketch">${icon('pen', 18)}<span>Skica</span></a>
@@ -20021,9 +20025,7 @@ async function renderDay() {
           <a class="day-quick-btn" href="#/montaza">${icon('wrench', 18)}<span>Pogoji in izračun</span></a>
           <button type="button" class="day-quick-btn" id="day-msg-quick">${icon('mail', 18)}<span>Sporoči</span></button>
         </div>
-      </div>
-
-      <div id="day-outbox-note" class="day-outbox hidden"></div>
+      </section>
 
       ${mine.length ? `<div class="day-alert">
         <b>${icon('alert', 15)} ${fresh.length
@@ -20033,30 +20035,24 @@ async function renderDay() {
         <span>Pisarna jih vidi; ko jih reši, se stanje pokaže tudi tukaj.</span>
       </div>` : ''}
 
-      <div class="day-section">
-        <div class="day-section-head"><h3>Danes</h3><span class="day-count">${todayTerms.length}</span></div>
-        ${todayTerms.length ? todayTerms.map((t) => dayCard(t, { next: Number(t.id) === Number(nextId) })).join('')
-          : open.length
-            ? `<div class="day-slack">${icon('sun', 15)} Današnji dan je prost — naslednje delo je ${esc(fmtDate(open[0].date))} ob ${esc(open[0].time || '—')}.</div>`
-            : `<div class="day-empty">${icon('sun', 22)}<h4>Danes nič planiranega</h4>
-             <p>Če te pisarna pošlje na objekt, se termin prikaže tukaj sam. Lahko pa že zdaj narediš zajem ali skico.</p>
-             <div class="day-empty-actions"><a class="btn btn-primary btn-sm" href="#/capture">${icon('camera', 15)} Začni zajem</a>
-             <a class="btn btn-ghost btn-sm" href="#/planer">${icon('calendar', 15)} Planer</a></div></div>`}
-      </div>
+      ${remainingToday.length ? `<div class="day-section">
+        <div class="day-section-head"><h3>Drugi termini danes</h3><span class="day-count">${remainingToday.length}</span></div>
+        ${remainingToday.map((t) => dayCard(t)).join('')}
+      </div>` : ''}
 
       ${doneToday.length ? `<div class="day-section">
         <div class="day-section-head"><h3>Opravljeno danes</h3><span class="day-count">${doneToday.length}</span></div>
         ${doneToday.map((t) => `<div class="day-done-row">${icon('check', 15)} <b>${esc(t.title)}</b><span>${esc(t.time || '')}</span></div>`).join('')}
       </div>` : ''}
 
-      ${tomorrowTerms.length ? `<div class="day-section">
-        <div class="day-section-head"><h3>Jutri</h3><span class="day-count">${tomorrowTerms.length}</span></div>
-        ${tomorrowTerms.map((t) => dayCard(t, { next: Number(t.id) === Number(nextId) })).join('')}
+      ${remainingTomorrow.length ? `<div class="day-section">
+        <div class="day-section-head"><h3>Jutri</h3><span class="day-count">${remainingTomorrow.length}</span></div>
+        ${remainingTomorrow.map((t) => dayCard(t)).join('')}
       </div>` : ''}
 
-      ${laterTerms.length ? `<div class="day-section">
-        <div class="day-section-head"><h3>Ta teden</h3><span class="day-count">${laterTerms.length}</span></div>
-        ${laterTerms.map((t) => `<div class="day-week-row" data-term="${t.id}">
+      ${remainingLater.length ? `<div class="day-section">
+        <div class="day-section-head"><h3>Ta teden</h3><span class="day-count">${remainingLater.length}</span></div>
+        ${remainingLater.map((t) => `<div class="day-week-row" data-term="${t.id}">
           <div><b>${fmtDate(t.date)}</b> <span class="muted">${esc(t.time || '')}</span></div>
           <div class="day-week-title">${esc(t.title)}</div>
           <div class="muted">${esc(t.project_address || '')}</div>
@@ -20081,7 +20077,22 @@ async function renderDay() {
       ${role !== 'monter' ? `<p class="day-foot">Pogled s terena. Za urejanje terminov obrni na <a href="#/schedule">Dobave in montaže</a> ali <a href="#/planer">Planer</a>.</p>` : ''}
     </div>`;
 
+  if (typeof OQ !== 'undefined') {
+    OQ.count().then((n) => {
+      const box = document.querySelector('#day-outbox-note');
+      if (!box) return;
+      box.classList.toggle('hidden', !n);
+      box.innerHTML = n
+        ? icon('clock', 15) + ' <b>' + n + ' ' + slPlural(n, 'vnos', 'vnosa', 'vnosi', 'vnosov') + '</b> v telefonu ' +
+          slPlural(n, 'čaka', 'čakata', 'čakajo', 'čaka') + ' na signal. ' +
+          '<button class="btn btn-ghost btn-sm" id="day-outbox-open">Poglej</button>'
+        : '';
+      const b = document.getElementById('day-outbox-open');
+      if (b) b.addEventListener('click', () => openOutbox());
+    }).catch(() => {});
+  }
   // ── vezave ────────────────────────────────────────────────────────────────
+  document.getElementById('day-retry')?.addEventListener('click', () => renderDay());
   view.querySelectorAll('[data-day-time]').forEach((b) => b.addEventListener('click', () => {
     const row = (S.data.schedule || []).find((x) => Number(x.id) === Number(b.dataset.dayTime));
     if (row && typeof marginToggleTime === 'function') marginToggleTime(row, () => renderDay());

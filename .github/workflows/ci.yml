@@ -64,6 +64,8 @@ jobs:
           node tests/purchase-receipt.test.js
           node tests/purchase-concurrency.test.js
           node tests/purchase-receipt-ui.test.js
+          node tests/auth-config.test.js
+          node tests/auth-transport-ui.test.js
           node tests/access-scope.test.js
           node tests/field-write-scope.test.js
           node tests/field-write-demo.test.js

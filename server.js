@@ -27,7 +27,13 @@ for (const method of ['get', 'post', 'put', 'delete']) {
   )));
 }
 const PORT = process.env.PORT || 3000;
-const SECRET = process.env.JWT_SECRET || 'roksal-dev-secret-2026';
+const DEV_SECRET = 'roksal-dev-secret-2026';
+const configuredSecret = process.env.JWT_SECRET;
+if ((process.env.VERCEL || process.env.NODE_ENV === 'production') &&
+    (!configuredSecret || !configuredSecret.trim() || configuredSecret === DEV_SECRET)) {
+  throw new Error('JWT_SECRET mora biti nastavljen in ne sme biti privzeta razvojna vrednost.');
+}
+const SECRET = configuredSecret || DEV_SECRET;
 
 // CORS – da aplikacija deluje tudi vdelana v predogled (opaque origin)
 app.use((req, res, next) => {
@@ -61,12 +67,8 @@ async function logActivity(user, text) {
 
 function auth(req, res, next) {
   const h = req.headers.authorization || '';
-  // Žeton sprejmemo iz glave (običajno) ali iz poizvedbe/teleša — nekateri
-  // posredniki predogleda odstranijo glavo Authorization.
-  const token =
-    (h.startsWith('Bearer ') ? h.slice(7) : null) ||
-    (typeof req.query.token === 'string' ? req.query.token : null) ||
-    (req.body && typeof req.body.token === 'string' ? req.body.token : null);
+  // Prijavni žetoni ne sodijo v URL-je ali telo zahtevkov.
+  const token = h.startsWith('Bearer ') ? h.slice(7) : null;
   if (!token) return res.status(401).json({ error: 'Ni prijave.' });
   try {
     req.user = jwt.verify(token, SECRET);

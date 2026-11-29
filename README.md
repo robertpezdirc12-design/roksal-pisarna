@@ -430,9 +430,7 @@ dostop pa omogoča 96-bitni naključni token. Podrobnosti o pravicah:
 - **Prazna stanja** — jasna sporočila in gumb za prvi vnos, ločeno od »ni zadetkov« pri iskanju.
 - **Obvestila** — toast sporočila o uspehu in napakah, potrditvena okna pred brisanjem.
 - **Odziven dizajn** — namizje, tablica in telefon (drsni meni, prilagojene tabele in obrazci).
-- **Delovanje v vdelanem predogledu** — seja se ob blokiranem `localStorage` (sandbox iframe)
-  samodejno hrani v pomnilniku, strežnik pošilja glave CORS, žeton pa sprejme tudi prek poizvedbe
-  (`?token=`), če posrednik odstrani glavo `Authorization`. Prijava tako deluje tudi v predogledu.
+- **Vdelani predogled** — seja se ob blokiranem `localStorage` lahko hrani v pomnilniku. Odjemalec pošilja prijavni žeton v glavi `Authorization`, ne v URL-ju. Predogled ali posrednik mora to glavo ohraniti. Strežnik prijavnih žetonov v poizvedbi ali telesu ne sprejme. Na Vercelu in pri `NODE_ENV=production` mora biti `JWT_SECRET` nastavljen in drugačen od razvojne privzete vrednosti; nastavite dolgo naključno skrivnost.
 
 ## Struktura
 

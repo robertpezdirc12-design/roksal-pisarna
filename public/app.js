@@ -159,11 +159,6 @@ function plural(n, one, two, few, many) {
 const optList = (obj) => Object.entries(obj).map(([k, v]) => ({ value: k, label: v.label }));
 
 // ── API ──────────────────────────────────────────────────────────────────────
-function withToken(path) {
-  if (!S.token) return path;
-  return path + (path.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(S.token);
-}
-
 // Če strežnik ni dosegljiv (predogled brez omrežja, datoteka file://),
 // aplikacija samodejno uporabi vgrajeno demo zaledje (public/local-api.js).
 function useLocalBackend(reason) {
@@ -373,7 +368,7 @@ async function api(path, opts = {}) {
 
   let res;
   try {
-    res = await fetch('/api' + withToken(path), init);
+    res = await fetch('/api' + path, init);
   } catch (e) {
     // Prava seja (enkrat smo že dobili odgovor strežnika): v nobenem primeru ne
     // smemo tiho prikazati demo podatkov — monter mora vedeti, kaj se je zgodilo.

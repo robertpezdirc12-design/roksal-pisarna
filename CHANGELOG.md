@@ -1,0 +1,94 @@
+# Zgodovina različic — Roksal · prodajna pisarna
+
+Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokumentih
+(`MERITVENI-LISTI-v3.2.md`, `IZ-ZAJEMA-V-PONUDBO-v3.2.md`, `IZ-SKICE-V-DELAVNICO-v3.1.md`, `SKICA-v3.0.md`, …).
+
+---
+
+## v3.2.0 — 29. 11. 2026
+
+**Tema:** pot od terena do ponudbe je sklenjena — tudi ko monter na terenu **nima telefona**.
+
+### Nove zmogljivosti
+
+* **Iz zajema s terena v risbo in ponudbo** (`#/capture`) — kartica **»Iz zajema naprej«** pod planom:
+  povzetek materiala in montaže iz istega motorja kot Delavnica (`wsCompute`), gumba
+  **Ustvari delavniško risbo** in **Ustvari ponudbo iz razreza**, povezavi »Risba #N / Odpri risbo« in
+  »Ponudba #N / Pojdi na ponudbe«. Ponoven klik ustvari novo revizijo risbe oz. novo ponudbo.
+  Zajem ostane povezan (`measurements.drawing_id`, `measurements.quote_id`).
+* **Pošiljanje ponudbe po e-pošti** — gumb ✉ v seznamu ponudb: prejemnik, zadeva, sporočilo in povezava
+  za potrditev. `POST /api/quotes/:id/send` ustvari `accept_token`, zapiše obvestilo (`notifications`,
+  e-pošta/ponudba), ponudbo označi kot **poslano** (`sent_at`, `sent_to`) in vrne povezavo.
+* **Ponudba A4 — tisk / PDF** — glava Roksal, kupec in objekt (z navedbo delavniške risbe), postavke s
+  količino in ceno, `Skupaj brez DDV`, `DDV 22 %`, `Za plačilo`, opombe, noga z veljavnostjo in TRR.
+* **Meritveni listi za tisk** (`#/forms`, nov menijski vnos, viden tudi monterju) — natisljivi listi A4 za
+  **ograjo, teraso in fasado**; predogled, tiskanje posamično ali vse tri skupaj (vsak na svoji strani).
+  List vsebuje glavo s podatki naročila in stranke, polja, **enaka poljem v aplikaciji**, tabelo
+  odsekov/odprtin, **mrežo za skico 5 × 5 mm**, opombe, kontrolni seznam, polje »za pisarno — vneseno v
+  aplikacijo« in podpisa. Izpolnjen list se vnese v zajem ali skico.
+
+### Dostava in vzdrževanje
+
+* `GET /api/health` — javno preverjanje delovanja (aplikacija + baza) za deploy skripte, Caddy in CI.
+* `DATA_DIR` iz okolja — baza v produkciji v `/var/lib/roksal/roksal.db`.
+* `deploy/` — `README-DEPLOY.md` (VPS + GitHub po korakih), `roksal.service` (systemd), `Caddyfile`
+  (HTTPS), `deploy.sh` (pull → namestitev → restart → čakanje na health), `backup.sh` (konsistentna
+  kopija SQLite, 14 dni), `ecosystem.config.js` (pm2).
+* `vercel.json` — statični demo (samostojna različica kot `index.html`).
+* `.github/workflows/ci.yml` — ob pushu: sintaksa vseh JS, zagon strežnika, `/api/health`, `e2e.js`,
+  gradnja samostojne različice.
+
+### Spremembe v bazi
+
+* `quotes.sent_at`, `quotes.sent_to` (pošiljanje ponudbe),
+* `measurements.drawing_id`, `measurements.quote_id` (povezava zajema z risbo in ponudbo).
+
+Migracija se izvede samodejno ob zagonu; obstoječe baze ostanejo nespremenjene.
+
+### Preverjeno
+
+* Vloge × strani: administrator 15/15, prodaja 15/15, računovodstvo 10/10, monter 7/7 — brez napak
+  konzole in brez napak 4xx.
+* Zajem 425 × 100 cm, razmik 120 cm → risba **#16** + ponudba **PON-2026-047** (728,04 € brez DDV,
+  888,20 € z DDV); povezava shranjena v `measurements #10`.
+* Pošiljanje ponudbe: `201`, dostava `demo`, žeton, `status = poslano`, obvestilo zapisano; potrditvena
+  stran izpiše ponudbo s kupcem.
+* Ponudba A4: 1 stran; meritveni listi: 3 strani A4.
+* Samostojna različica (`standalone/Roksal-demo.html`): meritveni listi in prenos v risbo/ponudbo
+  delujejo brez strežnika.
+
+### Znane omejitve
+
+* Brez `MAIL_WEBHOOK_URL` se e-pošta **ne pošlje** — obvestilo se zapiše kot `demo` (namenoma, za varen
+  preizkus). Za pravo pošiljanje je treba nastaviti poštni webhook v `/etc/roksal.env`.
+* Monter nima pravic za risbe in ponudbe (403) — v zajemu dobi opombo, da risbo in ponudbo pripravi pisarna.
+* SQLite ni primeren za Vercel (serverless brez trajnega diska) — tam teče le statični demo.
+
+---
+
+## v3.1.0 — 29. 11. 2026
+
+* **Iz skice v delavnico in ponudbo** (`#/sketch`): kartica »Iz skice naprej« — izpeljane mere z virom,
+  material po risbi, opozorila o razmiku stebrov, gumba **Ustvari delavniško risbo** in
+  **Ustvari ponudbo iz razreza**; skica ostane povezana (risba #, ponudba #).
+* Monter vidi mere in popis **brez cen**, namesto risbe ima **»Oddaj skico v pisarno«**.
+* Dokument: `IZ-SKICE-V-DELAVNICO-v3.1.md`.
+
+## v3.0.0 — 29. 11. 2026
+
+* **Skica s terena** (`#/sketch`): risanje s prstom po praznem mrežastem listu, orodja, ki **vstavljajo**
+  elemente (steber, deska, dimenzija, simbol, opomba), »Vstavi po merah«, kalibracija z znano mero,
+  povzetek z opozorili, shranjevanje, tisk A4 in izvoz SVG.
+* Dokument: `SKICA-v3.0.md`.
+
+## v2.9.0 — 29. 11. 2026
+
+* **Zajem s terena** (`#/capture`): fotografija + dve meri z metra → plan, razrezna lista, vijačni načrt,
+  koraki montaže, preverjanje zaloge in kontrole točnosti.
+* Dokument: `ZAJEM-TERENA-v2.9.md`.
+
+## v2.0 – v2.8 — 29. 11. 2026
+
+Delavniška risba in razrezna lista (v2.0), spletna potrditev ponudbe s podpisom (v2.1), revizije A/B/C
+(v2.2), 3D povezava za stranko (v2.3), planer montaž (v2.4), obveščanje stranke (v2.5), čas in marža (v2.6),
+naročilnice (v2.7), pravice po vlogah in izvoz v računovodstvo (v2.8). Dokumenti z enakimi imeni v korenu repozitorija.

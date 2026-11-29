@@ -12,6 +12,7 @@ dobijo svojo, zoženo vlogo (svoji termini, material brez cen, svoje ure) — gl
   (`deploy/` vsebuje `roksal.service`, `Caddyfile`, `deploy.sh`, `backup.sh`, `ecosystem.config.js` za pm2).
 * **Demo za predstavitev** — statična samostojna različica na Vercelu (brez strežnika in baze),
   `vercel.json` je pripravljen; podrobnosti v 9. poglavju navodil za dostavo.
+* **Zgodovina različic** — [`CHANGELOG.md`](CHANGELOG.md) (v3.2.0, v3.1.0, v3.0.0, v2.9.0 …).
 * **CI** — `.github/workflows/ci.yml`: sintaksa, zagon strežnika, preverjanje `/api/health`, `e2e.js`
   in gradnja samostojne različice ob vsakem pushu v `main`.
 

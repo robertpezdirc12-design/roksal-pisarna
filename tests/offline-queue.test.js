@@ -50,7 +50,9 @@ const BASE = process.env.BASE || 'http://127.0.0.1:3000';
 
   // 3) vztraja tudi po ponovnem odprtju aplikacije (še vedno brez signala)
   await p.reload();
-  await p.waitForTimeout(2600);
+  // v oblaku se stran s CDN nalaga nekaj sto ms dlje — počakamo na zaslon, ne na uro
+  await p.waitForFunction(() => /Ni povezave s/.test(document.body.innerText || ''), null, { timeout: 15000 }).catch(() => {});
+  await p.waitForTimeout(600);
   assert((await p.evaluate(() => OQ.count())) === 2, 'vrsta preživi ponovni zagon (IndexedDB)');
   const bootTxt = ((await p.textContent('body')) || '').replace(/\s+/g, ' ');
   assert(/Ni povezave s/.test(bootTxt) && /2 vnosa v tem telefonu/.test(bootTxt),

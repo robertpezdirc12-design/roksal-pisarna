@@ -31,6 +31,12 @@ https://roksal-pisarna-robertpezdirc12-designs-projects.vercel.app
 
 (Produkcijska domena projekta; vsaka objava dobi še svoj `…-<hash>.vercel.app` naslov.)
 
+> **Pomembno:** pri novem projektu je Vercel privzeto vklopil *Deployment Protection* (Vercel
+> Authentication). Takrat vsak obisk vrne prijavo v Vercel in monter s telefona ne pride noter.
+> Za ta projekt je zaščita **izklopljena** (`ssoProtection: null`), dostop pa varuje prijava same
+> aplikacije (e-pošta + geslo, piškotek JWT). Če se kdaj znova vklopi, jo izklopiš v
+> *Project → Settings → Deployment Protection → Vercel Authentication → Disabled*.
+
 ---
 
 ## Postavitev od začetka (če bi bilo treba ponoviti)

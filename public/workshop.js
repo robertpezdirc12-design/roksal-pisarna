@@ -700,6 +700,7 @@ function buildWorkshopSvg(d, model, opt = {}) {
   el.push(t(W - 34, 62, 'Ljubljanska cesta 24, Kranj · 04 201 55 20 · info@roksal.si', 10, '400', 'end', MUT));
   el.push(`<rect x="${W - 34 - 54}" y="70" width="54" height="0" fill="none"/>`);
   el.push(t(W - 34, 78, `R${rev}`, 13, '700', 'end', INK));
+  el.push(t(34, 82, 'Pred razrezom preveri mere in zadnjo izdano revizijo.', 9, '700', 'start', '#b91c1c'));
   el.push(`<line x1="16" y1="88" x2="${W - 16}" y2="88" stroke="${LINE}" stroke-width="1"/>`);
 
   // ── razporeditev
@@ -781,7 +782,7 @@ function buildWorkshopSvg(d, model, opt = {}) {
     const qs = 54, qx = notes.x + notes.w - qs - 12, qy = notes.y + 6;
     const q = qrSvg(opt.link, qs, 1);
     el.push(`<g transform="translate(${qx},${qy})">${q.el}</g>`);
-    el.push(t(qx + qs / 2, qy + qs + 8, 'trenutna revizija', 6.4, '600', 'middle', MUT));
+    el.push(t(qx + qs / 2, qy + qs + 8, 'preveri revizijo', 6.4, '600', 'middle', MUT));
   }
 
   // ── razrezna lista
@@ -866,9 +867,9 @@ function buildWorkshopSvg(d, model, opt = {}) {
   // v3.14: žig veljavnosti — na papirju mora pisati, katera revizija velja
   const validNow = !!d.issued_at && ['izdan', 'izdelava', 'zakljucen'].includes(String(d.status));
   if (validNow) {
-    el.push(t(tbBox.x + 8, tbBox.y + 98, `VELJAVNO · R${rev}`, 8.6, '700', 'start', '#166534'));
-  } else if (rev > 1) {
-    el.push(t(tbBox.x + 8, tbBox.y + 98, `OSNUTEK R${rev} — ne velja za izdelavo`, 8.6, '700', 'start', ACC));
+    el.push(t(tbBox.x + 8, tbBox.y + 98, `${(WS_STATUS[d.status] || {}).label || 'Izdano'} · R${rev}`, 8.6, '700', 'start', '#166534'));
+  } else {
+    el.push(t(tbBox.x + 8, tbBox.y + 98, `NI IZDANO · R${rev} — preveri v pisarni`, 8.6, '700', 'start', ACC));
   }
   el.push(t(tbBox.x + 8, tbBox.y + 122, `Izdelal: ${(S.user && S.user.name) || 'Roksal'}`, 8.4, '400', 'start', MUT));
   el.push(t(tbBox.x + tbBox.w - 8, tbBox.y + 122, `List 1/1 · ${APP_VERSION}`, 8.4, '400', 'end', MUT));
@@ -1065,11 +1066,11 @@ function wsMiniSvg(m) {
 // ─── v3.13: ali je meritev, iz katere je načrt, preverjena (kontrolna mera)
 function wsAccuracyBadge(d) {
   const mm = (S.data.measurements || []).find((x) => Number(x.id) === Number(d.measurement_id));
-  if (!mm) return '<span class="acc-badge acc-none">brez izmere</span>';
+  if (!mm) return `<span class="acc-badge acc-none">${d.measurement_id ? 'podatki izmere niso na voljo' : 'brez povezane izmere'}</span>`;
   const pct = Number(mm.accuracy_pct) || 0;
   if (!pct || !mm.checked_at) return '<span class="acc-badge acc-none">meritev ni preverjena</span>';
   const cls = pct <= 1.5 ? 'acc-ok' : pct <= 3 ? 'acc-warn' : 'acc-bad';
-  return `<span class="acc-badge ${cls}">meritev preverjena ±${String(pct).replace('.', ',')} %</span>`;
+  return `<span class="acc-badge ${cls}">kontrolna mera ±${String(pct).replace('.', ',')} %</span>`;
 }
 function wsNeedsAccuracyCheck(d) {
   const mm = (S.data.measurements || []).find((x) => Number(x.id) === Number(d.measurement_id));
@@ -1137,8 +1138,10 @@ async function renderWorkshop() {
   const view = document.getElementById('view');
   view.innerHTML = skeletonPage();
   await loadResource('drawings');
-  if (!S.data.projects) loadResource('projects').catch(() => {});
-  if (!S.data.measurements) loadResource('measurements').catch(() => {});
+  await Promise.all([
+    !S.data.projects ? loadResource('projects').catch(() => {}) : Promise.resolve(),
+    !S.data.measurements ? loadResource('measurements').catch(() => {}) : Promise.resolve(),
+  ]);
   if (!S.data.offcuts) loadResource('offcuts').catch(() => {}); // v3.19: register odrezkov
 
   view.innerHTML = `
@@ -1176,7 +1179,11 @@ async function renderWorkshop() {
       list.querySelector('[data-empty-add]')?.addEventListener('click', () => openWorkshopEditor());
       return;
     }
-    list.innerHTML = `<div class="grid-cards">${rows.map((d) => {
+    const groups = [
+      { title: 'Izdano in v izdelavi', rows: rows.filter((d) => ['izdan', 'izdelava'].includes(d.status)) },
+      { title: 'Osnutki in ostali načrti', rows: rows.filter((d) => !['izdan', 'izdelava'].includes(d.status)) },
+    ];
+    list.innerHTML = `<p class="muted">Status izdaje ni potrditev mer. Pred izdelavo preverite mere in zadnjo izdano revizijo pri monterju in pisarni.</p>${groups.filter((g) => g.rows.length).map((g) => `<section class="ws-list-group"><h3>${g.title} <span class="muted">(${g.rows.length})</span></h3><div class="grid-cards">${g.rows.map((d) => {
       const m = wsCompute(d);
       const sys = wsSys(d.system);
       const st = WS_STATUS[d.status] || WS_STATUS.osnutek;
@@ -1192,7 +1199,7 @@ async function renderWorkshop() {
         <div class="mc-body">
           <h4>${esc(d.title)}</h4>
           <div class="muted" style="font-size:12.5px">${esc(d.project_title || 'Brez naročila')} · ${dims}${m.segs && m.segs.length > 1 ? ` · odseki ${m.segs.map((x) => x.label).join('+')}` : ''}</div>
-          <div style="margin-top:4px">${wsAccuracyBadge(d)}</div>
+          <div style="margin-top:4px">${wsAccuracyBadge(d)} · ${d.issued_at ? `Zabeležena izdaja ${esc(fmtDate(d.issued_at))}` : 'Datum izdaje ni zabeležen'}</div>
           <div class="mc-meta">
             <span>${icon('layers', 13)} ${m.barsCount} palic · ${m.piecesCount} kosov</span>
             <span>${icon('box', 13)} ${Math.round(m.kg)} kg</span>
@@ -1211,7 +1218,7 @@ async function renderWorkshop() {
           </div>
         </div>
       </div>`;
-    }).join('')}</div>`;
+    }).join('')}</div></section>`).join('')}`;
 
     list.querySelectorAll('[data-sheet]').forEach((b) => b.addEventListener('click', () => {
       const d = (S.data.drawings || []).find((x) => x.id === Number(b.dataset.sheet));
@@ -1615,7 +1622,7 @@ async function openWorkshopSheet(row) {
   const log = (Array.isArray(row.rev_log) ? row.rev_log.slice() : []).reverse();
   const hist = log.length ? log : [{ rev: 1, at: row.created_at || '', note: 'prva izdaja' }];
   const histHtml = `<div class="ws-hist">
-    <div class="ws-hist-title">Revizije načrta — velja le najnovejša</div>
+    <div class="ws-hist-title">Revizije načrta — pred izdelavo preverite zadnjo izdano</div>
     ${hist.map((r) => {
       const cur = Number(r.rev) === rev;
       const ch = Array.isArray(r.changes) && r.changes.length ? r.changes.join(' · ') : (r.note || '');
@@ -1623,13 +1630,13 @@ async function openWorkshopSheet(row) {
         <span class="ws-hist-r">R${Number(r.rev) || 1}</span>
         <span class="ws-hist-date">${esc(r.at || '')}</span>
         <span class="ws-hist-note">${esc(ch)}</span>
-        <span class="badge ${cur ? 'b-green' : 'b-gray'}">${cur ? 'veljavno' : 'ne velja'}</span></div>`;
+        <span class="badge ${cur ? 'b-green' : 'b-gray'}">${cur ? 'trenutna' : 'prejšnja'}</span></div>`;
     }).join('')}
   </div>`;
   const m = openModal({
     title: `Delavniška risba · ${row.title}`,
     subtitle: `${wsSys(row.system).label} · R${rev} · ${model.piecesCount} kosov · ${Math.round(model.kg)} kg${wsLocked(row) ? ' · zaklenjeno' : ''}`,
-    body: `<div class="ws-sheet">${svg}</div>${histHtml}`,
+    body: `<div class="notice"><div><b>Pred razrezom preverite mere in zadnjo izdano revizijo.</b> Status ali kontrolna mera ne pomeni ločene potrditve monterja in pisarne. ${wsAccuracyBadge(row)}</div></div><div class="ws-sheet">${svg}</div>${histHtml}`,
     size: 'wide',
     footer: `<button class="btn btn-ghost" data-close>Zapri</button>
              <button class="btn btn-ghost" id="ws-off">${icon('box', 15)} Odrezki</button>
@@ -1746,14 +1753,15 @@ function wsCutSheetHtml(row, model) {
 </style></head><body>
 <h1>Lista razreza · ${esc2(row.title)}</h1>
 <div class="sub">${esc2(sys.label)} · R${rev} · ${esc2(row.project_title || 'brez naročila')} · ${date} · debelina lista ${f1(WS_KERF)} mm</div>
+<div class="sub"><b>Status: ${esc2((WS_STATUS[row.status] || {}).label || 'neznan')} · ${row.issued_at ? 'izdano ' + esc2(fmtDate(row.issued_at)) : 'datum izdaje ni zabeležen'}. Pred razrezom preveri mere in zadnjo izdano revizijo pri monterju in pisarni.</b></div>
 <div class="sub">${(() => {
   const ms = (typeof S !== 'undefined' && S.data && S.data.measurements) ? S.data.measurements : [];
   const mm = ms.find((x) => Number(x.id) === Number(row.measurement_id));
-  if (!mm) return 'meritev: načrt ni vezan na izmero — mere preveri pred razrezom';
+  if (!mm) return row.measurement_id ? 'meritev: podatki povezane izmere niso na voljo — preveri pred razrezom' : 'meritev: načrt ni vezan na izmero — mere preveri pred razrezom';
   const pct = Number(mm.accuracy_pct) || 0;
   return pct > 0 && mm.checked_at
     ? `meritev: kontrolna mera ±${f1(pct)} % · preverjeno ${esc2(mm.checked_at)}`
-    : 'meritev: brez kontrolne mere (odstopanje ni znano) — pred razrezom preveri glavne mere z laserjem (±2 mm)';
+    : 'meritev: brez kontrolne mere (odstopanje ni znano) — pred razrezom preveri glavne mere';
 })()}</div>
 <div class="sum">
   <div class="kpi"><span>Palic</span><b>${num(model.barsCount)}</b></div>

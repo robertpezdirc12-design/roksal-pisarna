@@ -5,6 +5,34 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.5.0 — 29. 11. 2026
+
+**Tema:** aplikacija se preseli v oblak — ista koda, ista gesla, iste strani.
+
+### Nove zmogljivosti
+
+* **PostgreSQL (Neon)** — `store.js` izbere bazo glede na `DATABASE_URL`: v oblaku PostgreSQL,
+  na računalniku v pisarni SQLite. `db-pg.js` prevaja poizvedbe (`?` → `$1`, `LIKE` → `ILIKE`,
+  `date('now')`/`strftime` → ISO datumi, `MAX(0,…)` → `GREATEST`, `INSERT … RETURNING id`),
+  `db-sqlite-async.js` pa ohrani staro pot.
+* **Vercel** — `api/index.js` + `vercel.json`: statične datoteke iz `public/`, `/api/*` v funkcijo,
+  regija fra1. Celotno zdravje: `/api/health` odgovori `{ ok: true, db: true }`.
+* **Prenos podatkov** — `pg-schema.sql` (20 tabel) in `scripts/pg-import.js` (192 vrstic iz
+  pisarniške baze v oblak).
+* **Preizkus celotne poti v oblaku** — `scripts/pg-smoke.js`: 36 preizkusov (prijave in pravice,
+  18 seznamov, iskanje, stranke, sporočilo s terena, štoparica, zaloga, plačilo računa,
+  javna ponudba brez prijave, monter brez pravic).
+
+### Spremembe
+
+* `server.js`: dostopi do baze so asinhroni, skupni lovilec napak (napaka v eni poti ne podre
+  strežnika), poizvedbe nadzorne plošče tečejo vzporedno.
+* `package.json`: `pg`, `better-sqlite3` med neobvezne odvisnosti (v oblaku se ne namešča),
+  `engines.node = 22.x`.
+* Dokumentacija: [`NEON-VERCEL.md`](NEON-VERCEL.md).
+
+---
+
 ## v3.4.0 — 29. 11. 2026
 
 **Tema:** brez signala se nič ne izgubi — vnos gre v telefon in se pošlje sam.

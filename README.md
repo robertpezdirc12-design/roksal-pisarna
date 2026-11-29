@@ -13,8 +13,12 @@ dobijo svojo, zoženo vlogo (svoji termini, material brez cen, svoje ure) — gl
 * **Namizna različica za Windows (.exe)** — `desktop/`: Electron lupina okoli istega strežnika in baze;
   prenosljiva mapa z `Roksal.exe`, podatki v `%APPDATA%\Roksal`. Navodila za uporabo in ponovno gradnjo:
   [`desktop/README.md`](desktop/README.md).
-* **Demo za predstavitev** — statična samostojna različica na Vercelu (brez strežnika in baze),
-  `vercel.json` je pripravljen; podrobnosti v 9. poglavju navodil za dostavo.
+* **Oblak (priporočena pot za pisarno in teren)** — Vercel (regija fra1) + PostgreSQL pri Neonu;
+  podatki so v bazi, do njih se pride s telefonom od kjerkoli. Postavitev, prenos podatkov in
+  preizkusi: [`NEON-VERCEL.md`](NEON-VERCEL.md). Koda je ista — `store.js` izbere bazo glede na
+  `DATABASE_URL` (v oblaku PostgreSQL, lokalno SQLite).
+* **Samostojna predstavitev brez interneta** — `standalone/Roksal-demo.html` (ena datoteka,
+  odpira se z dvoklikom; demo podatki v brskalniku).
 * **Zgodovina različic** — [`CHANGELOG.md`](CHANGELOG.md) (v3.2.0, v3.1.0, v3.0.0, v2.9.0 …).
 * **CI** — `.github/workflows/ci.yml`: sintaksa, zagon strežnika, preverjanje `/api/health`, `e2e.js`
   in gradnja samostojne različice ob vsakem pushu v `main`.
@@ -28,6 +32,8 @@ npm start          # http://localhost:3000
 ```
 
 Ob prvem zagonu se baza samodejno ustvari v `data/roksal.db` in napolni z demo podatki.
+Za delo v oblaku ali na strežniku z PostgreSQL nastavite `DATABASE_URL` (glej [`NEON-VERCEL.md`](NEON-VERCEL.md)) —
+takrat SQLite ni potreben.
 Za ponastavitev na začetno stanje preprosto izbrišite mapo `data/` in znova zaženite strežnik.
 
 ### Demo prijava

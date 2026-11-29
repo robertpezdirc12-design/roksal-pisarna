@@ -5,6 +5,51 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.19.0 — 29. 11. 2026
+
+**Tema:** meritve z toleranco, register odrezkov in primerjava dolžin zaloge — 4. in zadnja
+faza izboljšav za monterja in delavnico (meritve · razrezi · vijaki).
+
+### Primerjava dolžin zaloge (največji učinek)
+
+* Za glavni profil se ob vsakem razrezu preizkusijo **2200 / 3000 / 4000 / 5800 mm** in
+  pokažejo palice, odpadek, vrednost odpadka in **nabava palic v €**. Primer (terasa 6 × 4 m):
+  | Zaloga | Palic | Odpadek |
+  |---|---|---|
+  | 2200 mm | 97 | 17,6 % |
+  | **3000 mm** | **70** | **12,4 %** |
+  | 4000 mm | 70 | 27,6 % |
+  | 5800 mm | 70 | 44,8 % |
+* Tabela je na **listi razreza**, povzetek v **izračunu v živo** (»Zaloga: 3000 mm — najboljša
+  izbira«). Odločitev o nabavi dolžine tako temelji na številu, ne na občutku.
+* Ker so kosi pri fasadi 4000 mm iz zaloge 3000 mm, razrez pokaže **33 % odpadka** in
+  **214 m odrezkov** — to je zdaj vidno in merljivo, ne skrito.
+
+### Register odrezkov (novo)
+
+* Nova tabela **`offcuts`** (SQLite + Postgres, migracija `scripts/pg-migrate.js`).
+* V risbi je gumb **Odrezki**: seznam po profilih (koda, dolžina, kos, lokacija, načrt) in
+  **»Shrani odrezke tega razreza«** — vsak ostanek ≥ 400 mm se registrira z eno potezo
+  (pri demo terasi 16 odrezkov = 32 m = 198 €).
+* Pravilo: ostanek **< 400 mm gre v odpad**, ≥ 400 mm je zaloga in se porabi pred novo palico.
+* Izračun v živo pokaže, koliko odrezkov je v registru (»16 × · 32.000 mm · 198 €«), z oznako,
+  če so drugega profila.
+
+### Meritve in tolerance
+
+* Glava liste razreza izpiše **vir meritve**: `kontrolna mera ±0,4 % · preverjeno 12. 11. 2026`
+  ali `brez kontrolne mere — pred razrezom preveri glavne mere z laserjem (±2 mm)`.
+  (Raziskava: laser ±1–2 mm, telefon/AR ±2–5 cm — zato je razlika med meritvama pomembna.)
+* Če načrt ni vezan na izmero, to na listi piše izrecno.
+
+### Zaključek serije
+
+S tem so zaključene vse štiri faze iz `PREDLOGI-MONTER-v3.16.md`:
+**v3.16** kerf in best-fit, **v3.17** vijaki in sponke, **v3.18** checklist z mejami,
+**v3.19** zaloga in odrezki. Skupni učinki na demo podatkih: sponke 39,4 → 20,2 kos/m²
+(≈ −220 € na objoku), kos, ki se ni dal odrezati, ni več mogoč, 214 m odrezkov je
+evidentiranih namesto v smeteh, in vrednost izven meje blokira prevzem.
+
 ## v3.18.0 — 29. 11. 2026
 
 **Tema:** terenski checklist s številkami — 3. faza izboljšav za monterja in delavnico.

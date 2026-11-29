@@ -171,6 +171,19 @@ CREATE TABLE IF NOT EXISTS sketches (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+CREATE TABLE IF NOT EXISTS offcuts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  profile TEXT NOT NULL DEFAULT 'deska140',
+  code TEXT NOT NULL DEFAULT '',
+  len_mm REAL NOT NULL DEFAULT 0,
+  qty INTEGER NOT NULL DEFAULT 1,
+  location TEXT DEFAULT '',
+  drawing_id INTEGER REFERENCES drawings(id) ON DELETE SET NULL,
+  note TEXT DEFAULT '',
+  created_by TEXT DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE TABLE IF NOT EXISTS drawings (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,

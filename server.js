@@ -482,6 +482,13 @@ const RESOURCES = {
     label: 'skico',
     join: `SELECT s.*, p.title AS project_title FROM sketches s LEFT JOIN projects p ON p.id=s.project_id`,
   },
+  offcuts: {
+    table: 'offcuts',
+    fields: ['profile', 'code', 'len_mm', 'qty', 'location', 'drawing_id', 'note', 'created_by'],
+    required: ['profile', 'len_mm'],
+    label: 'odrezek',
+    writeRoles: ['admin', 'prodaja'],
+  },
   drawings: {
     table: 'drawings',
     // public_token nastavlja strežnik sam (javna povezava za QR) — ni med polji urejanja,
@@ -604,6 +611,7 @@ const POLICY = {
   measurements:   { read: ['admin', 'prodaja', 'monter'], write: ['admin', 'prodaja', 'monter'] },
   sketches:       { read: ['admin', 'prodaja', 'monter'], write: ['admin', 'prodaja', 'monter'] },
   drawings:       { read: ['admin', 'prodaja'], write: ['admin', 'prodaja'] },
+  offcuts:        { read: ['admin', 'prodaja'], write: ['admin', 'prodaja'] },
   field_reports:  { read: ['admin', 'prodaja', 'monter'], write: ['admin', 'prodaja', 'monter'] },
   field_messages: { read: ['admin', 'prodaja', 'monter'], write: ['admin', 'prodaja', 'monter'] },
   notifications:  { read: ['admin', 'prodaja'], write: ['admin', 'prodaja'] },

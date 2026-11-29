@@ -12,12 +12,12 @@ const store = {
 };
 
 // ── stanje ───────────────────────────────────────────────────────────────────
-const APP_VERSION = 'v3.18.0';
+const APP_VERSION = 'v3.19.0';
 
 const S = {
   token: store.get('roksal_token') || null,
   user: null,
-  data: { clients: null, projects: null, quotes: null, materials: null, schedule: null, invoices: null, measurements: null, drawings: null, material_returns: null, warranty_claims: null, purchase_orders: null, notifications: null },
+  data: { clients: null, projects: null, quotes: null, materials: null, schedule: null, invoices: null, measurements: null, drawings: null, offcuts: null, material_returns: null, warranty_claims: null, purchase_orders: null, notifications: null },
   dashboard: null,
   ui: {},
   shellReady: false,
@@ -657,6 +657,7 @@ const POLICY = {
   measurements: { read: ['admin', 'prodaja', 'monter'], write: ['admin', 'prodaja', 'monter'] },
   sketches: { read: ['admin', 'prodaja', 'monter'], write: ['admin', 'prodaja', 'monter'] },
   drawings: { read: ['admin', 'prodaja'], write: ['admin', 'prodaja'] },
+  offcuts: { read: ['admin', 'prodaja'], write: ['admin', 'prodaja'] },
   field_reports: { read: ['admin', 'prodaja', 'monter'], write: ['admin', 'prodaja', 'monter'] },
   field_messages: { read: ['admin', 'prodaja', 'monter'], write: ['admin', 'prodaja', 'monter'] },
   notifications: { read: ['admin', 'prodaja'], write: ['admin', 'prodaja'] },

@@ -207,6 +207,143 @@ function wsBars(pieces, opt) {
   return out;
 }
 
+// ── v3.19: primerjava dolžin zaloge (kaj bi naredila druga palica) ──────────
+// Za glavni profil preizkusimo 2200 / 3000 / 4000 / 5800 mm in pokažemo
+// palice, odpadek in ceno — odločitev o nabavi naj temelji na številu, ne občutku.
+const WS_STOCK_OPTIONS = [2200, 3000, 4000, 5800];
+function wsDominantProfile(model) {
+  let best = null;
+  Object.keys(model.bars || {}).forEach((k) => {
+    const b = model.bars[k];
+    if (b.minor || !b.usedMm) return;
+    if (!best || b.usedMm > best.usedMm) best = { key: k, ...b };
+  });
+  return best;
+}
+// cena palic = koliko denarja gre za nabavo (palice × dolžina × cena/m)
+function wsBarCost(model) {
+  return Object.keys(model.bars || {}).reduce((s, k) => {
+    const b = model.bars[k];
+    if (b.minor || !b.barsCount) return s;
+    return s + (b.barsCount * (b.stock / 1000)) * (b.profile.eurM || 0);
+  }, 0);
+}
+function wsStockCompare(d, model) {
+  const dom = wsDominantProfile(model);
+  if (!dom) return [];
+  const prof = WS_P[dom.key];
+  const oldStock = prof.stock;
+  const out = [];
+  try {
+    WS_STOCK_OPTIONS.forEach((st) => {
+      if (st === oldStock) {
+        out.push({ stock: st, current: true, bars: model.barsCount, wastePct: model.wastePct, wasteEur: model.wasteEur, barCost: wsBarCost(model), material: model.material });
+        return;
+      }
+      prof.stock = st;
+      let m2 = null;
+      try { m2 = wsCompute(d); } catch (e) { m2 = null; }
+      if (m2) out.push({ stock: st, current: false, bars: m2.barsCount, wastePct: m2.wastePct, wasteEur: m2.wasteEur, barCost: wsBarCost(m2), material: m2.material });
+    });
+  } finally { prof.stock = oldStock; }
+  // najboljša varianta: najmanj palic, nato najcenejša nabava
+  const best = out.slice().sort((a, b) => a.bars - b.bars || a.barCost - b.barCost)[0];
+  out.forEach((o) => { o.best = best && o.stock === best.stock; });
+  return out;
+}
+// opozorilo, če je zaloga krajša od kosa ali če obstaja bistveno boljša dolžina
+function wsStockAdvice(d, model) {
+  const cmp = wsStockCompare(d, model);
+  if (cmp.length < 2) return null;
+  const cur = cmp.find((c) => c.current);
+  const best = cmp.filter((c) => c.best)[0];
+  if (!cur || !best || best.stock === cur.stock) return null;
+  const saveBars = cur.bars - best.bars;
+  if (saveBars < 2 && Math.abs(cur.wasteEur - best.wasteEur) < 20) return null;
+  return {
+    level: 'warn',
+    text: `Zaloga ${cur.stock} mm: ${cur.bars} palic, ${Math.round(cur.wastePct)} % odpadka. Pri zalogi ${best.stock} mm bi bilo ${best.bars} palic (${saveBars > 0 ? '−' + saveBars : '+' + Math.abs(saveBars)}) in ${Math.round(best.wastePct)} % odpadka.`,
+    hint: `Razlika v materialu ${Math.round(cur.wasteEur - best.wasteEur)} € — preveri, katero dolžino ima dobavitelj na zalogi.`,
+  };
+}
+
+// ── v3.19: register odrezkov (ostanki ≥ 400 mm se porabijo naprej) ──────────
+function wsOffcutsAvailable(profileKey) {
+  const list = (typeof S !== 'undefined' && S.data && S.data.offcuts) ? S.data.offcuts : [];
+  return list.filter((o) => String(o.profile) === String(profileKey));
+}
+function wsOffcutSuggestion(model) {
+  const dom = wsDominantProfile(model);
+  const all = (typeof S !== 'undefined' && S.data && S.data.offcuts) ? S.data.offcuts : [];
+  if (!all.length) return null;
+  // najprej odrezki istega profila, sicer vsi (z oznako, da niso nujno uporabni)
+  const same = dom ? all.filter((o) => String(o.profile) === String(dom.key)) : [];
+  const use = same.length ? same : all;
+  const mm = use.reduce((s, o) => s + (Number(o.len_mm) || 0) * (Number(o.qty) || 1), 0);
+  const eur = use.reduce((s, o) => s + ((Number(o.len_mm) || 0) / 1000) * ((WS_P[o.profile] || {}).eurM || 0) * (Number(o.qty) || 1), 0);
+  return {
+    profile: same.length ? dom.key : null,
+    sameProfile: !!same.length,
+    count: use.reduce((s, o) => s + (Number(o.qty) || 1), 0),
+    mm,
+    eur,
+  };
+}
+async function wsOpenOffcuts(model, row) {
+  let list = [];
+  try { list = await loadResource('offcuts', true); } catch (e) { list = (S.data.offcuts || []); }
+  const dom = wsDominantProfile(model);
+  const key = dom ? dom.key : 'deska140';
+  const prof = WS_P[key];
+  const rows = (list || []).slice().sort((a, b) => String(a.profile).localeCompare(String(b.profile)) || Number(b.len_mm) - Number(a.len_mm));
+  const totalMm = rows.reduce((s, o) => s + (Number(o.len_mm) || 0) * (Number(o.qty) || 1), 0);
+  const m = openModal({
+    title: 'Register odrezkov',
+    subtitle: `${rows.length} vnosov · ${Math.round(totalMm)} mm uporabnega materiala · ${money(rows.reduce((s2, o) => s2 + ((Number(o.len_mm) || 0) / 1000) * ((WS_P[o.profile] || {}).eurM || 0) * (Number(o.qty) || 1), 0))}`,
+    size: 'wide',
+    body: `<p class="hint" style="margin:0 0 10px">Odrezki ≥ ${WS_REMNANT} mm se shranijo in porabijo pred novo palico. Ob zaključku razreza jih dodajte s spodnjim gumbom.</p>
+      <div class="table-wrap"><table class="tbl"><thead><tr><th>Koda</th><th>Dolžina</th><th>Kos</th><th>Lokacija</th><th>Načrt</th><th></th></tr></thead>
+      <tbody>${rows.length ? rows.map((o) => `<tr>
+        <td class="strong">${esc(o.code || '—')}<div class="sub" style="font-size:11px">${esc((WS_P[o.profile] || {}).name || o.profile)}</div></td>
+        <td>${num(o.len_mm)} mm</td>
+        <td>${num(o.qty || 1)}</td>
+        <td>${esc(o.location || '—')}</td>
+        <td>${esc(o.drawing_title || (o.drawing_id ? 'R#' + o.drawing_id : '—'))}</td>
+        <td><button class="btn btn-ghost btn-icon" data-off-del="${o.id}" style="color:#b91c1c">${icon('trash', 14)}</button></td>
+      </tr>`).join('') : '<tr><td colspan="6" class="muted">Registriranih odrezkov ni. Shranite jih iz razreza.</td></tr>'}</tbody></table></div>`,
+    footer: `<button class="btn btn-ghost" data-close>Zapri</button>
+             <button class="btn btn-primary" id="off-save-remnants">Shrani odrezke tega razreza</button>`,
+  });
+  m.querySelector('#off-save-remnants').addEventListener('click', async () => {
+    const all = Object.keys(model.bars || {})
+      .filter((k) => !model.bars[k].minor)
+      .flatMap((k) => (model.bars[k].remnants || []).map((r) => ({ key: k, ...r })));
+    if (!all.length) return toast('Ta razrez nima odrezkov ≥ ' + WS_REMNANT + ' mm.', 'err');
+    const btn = m.querySelector('#off-save-remnants');
+    btn.disabled = true;
+    let ok = 0;
+    for (const r of all) {
+      const p2 = WS_P[r.key] || prof;
+      try {
+        await api('/offcuts', { method: 'POST', body: {
+          profile: r.key, code: p2.code, len_mm: Math.round(r.len_mm != null ? r.len_mm : r.len), qty: 1,
+          location: 'delavnica', drawing_id: row && row.id ? row.id : null,
+          note: `palica ${r.bar}${row ? ' · ' + row.title : ''}`,
+        } });
+        ok += 1;
+      } catch (e) { /* ena napaka ne ustavi ostalih */ }
+    }
+    try { await loadResource('offcuts', true); } catch (e) { /* brez povezave */ }
+    toast(`${ok} odrezkov shranjenih v register.`);
+    closeModal();
+  });
+  m.querySelectorAll('[data-off-del]').forEach((btn) => btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    try { await api(`/offcuts/${btn.dataset.offDel}`, { method: 'DELETE' }); await loadResource('offcuts', true); closeModal(); toast('Odrezek je odstranjen.'); }
+    catch (e) { toast(e.message, 'err'); btn.disabled = false; }
+  }));
+}
+
 // ── v3.16: sanity opozorila razreza (kar bi monterja ali žago ustavilo) ──────
 // Vrne [{ level: 'bad' | 'warn', text, hint }]
 function wsSanity(model) {
@@ -1002,6 +1139,7 @@ async function renderWorkshop() {
   await loadResource('drawings');
   if (!S.data.projects) loadResource('projects').catch(() => {});
   if (!S.data.measurements) loadResource('measurements').catch(() => {});
+  if (!S.data.offcuts) loadResource('offcuts').catch(() => {}); // v3.19: register odrezkov
 
   view.innerHTML = `
     <div class="page-head">
@@ -1339,6 +1477,21 @@ function openWorkshopEditor(row = null, preset = null) {
       ['Od tega nerabno', `${(((model.wasteMm || 0) && model.scrapMm != null ? model.scrapMm : 0) ? Math.round(model.scrapMm) : 0)} mm · ${money((model.wasteEur || 0) - (model.remnantEur || 0))}`],
       ['Rezi (kerf)', `${num(model.kerfMm)} mm · ${String(WS_KERF).replace('.', ',')} mm/rez`],
       ['Odrezki (uporabno)', model.remnantCount ? `${model.remnantCount} × · ${num(model.remnantMm)} mm · ${money(model.remnantEur)}` : '—'],
+      ['Zaloga', (() => {
+        try {
+          if (model.barsCount > 80) return '—  (prevelik načrt za primerjavo v živo)';
+          const cmp = wsStockCompare(v, model);
+          const best = cmp.filter((c) => c.best)[0];
+          if (!best) return '—';
+          return best.current ? `${best.stock} mm (najboljša izbira)` : `${best.stock} mm → ${best.bars} palic (zdaj ${model.barsCount})`;
+        } catch (e) { return '—'; }
+      })()],
+      ['Odrezki v registru', (() => {
+        try {
+          const s2 = wsOffcutSuggestion(model);
+          return s2 ? `${s2.count} × · ${Math.round(s2.mm)} mm · ${money(s2.eur)}${s2.sameProfile ? '' : ' (drug profil)'}` : '—';
+        } catch (e) { return '—'; }
+      })()],
       ['Pritrdila', (() => {
         const fx = ['spona', 'vijak39', 'vijak50', 'vijak42', 'vijak60'].filter((k) => model.bars[k] && model.bars[k].totalPieces);
         if (!fx.length) return '—';
@@ -1479,6 +1632,7 @@ async function openWorkshopSheet(row) {
     body: `<div class="ws-sheet">${svg}</div>${histHtml}`,
     size: 'wide',
     footer: `<button class="btn btn-ghost" data-close>Zapri</button>
+             <button class="btn btn-ghost" id="ws-off">${icon('box', 15)} Odrezki</button>
              <button class="btn btn-ghost" id="ws-cut">${icon('file', 15)} Lista razreza + nalepke</button>
              <button class="btn btn-ghost" id="ws-csv">${icon('file', 15)} Razrez (CSV)</button>
              <button class="btn btn-ghost" id="ws-dl">${icon('file', 15)} Prenesi SVG</button>
@@ -1502,6 +1656,7 @@ async function openWorkshopSheet(row) {
     }
   });
   m.querySelector('#ws-cut').addEventListener('click', () => wsPrintHtml(wsCutSheetHtml(row, model), `Lista razreza ${row.title}`));
+  m.querySelector('#ws-off').addEventListener('click', () => wsOpenOffcuts(wsCompute(row), row));
   m.querySelector('#ws-csv').addEventListener('click', () => wsDownloadCsv(row, model));
   m.querySelector('#ws-quote').addEventListener('click', () => wsToQuote(row, model));
 }
@@ -1580,6 +1735,8 @@ function wsCutSheetHtml(row, model) {
   table.fix { margin-top: 10px }
   table.fix td { font-size: 9px }
   table.fix tr.drill td { color: #57534e; font-style: italic }
+  table.stock tr.cur td { background: #f5f5f4 }
+  table.stock tr.best td { background: #f0fdf4; font-weight: 600 }
   .lbl-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4mm; page-break-before: always }
   .lbl { border: 1px dashed #a8a29a; border-radius: 3px; padding: 3mm; height: 24mm; overflow: hidden }
   .lbl-code { font-size: 18px; font-weight: 700; letter-spacing: .02em }
@@ -1589,6 +1746,15 @@ function wsCutSheetHtml(row, model) {
 </style></head><body>
 <h1>Lista razreza · ${esc2(row.title)}</h1>
 <div class="sub">${esc2(sys.label)} · R${rev} · ${esc2(row.project_title || 'brez naročila')} · ${date} · debelina lista ${f1(WS_KERF)} mm</div>
+<div class="sub">${(() => {
+  const ms = (typeof S !== 'undefined' && S.data && S.data.measurements) ? S.data.measurements : [];
+  const mm = ms.find((x) => Number(x.id) === Number(row.measurement_id));
+  if (!mm) return 'meritev: načrt ni vezan na izmero — mere preveri pred razrezom';
+  const pct = Number(mm.accuracy_pct) || 0;
+  return pct > 0 && mm.checked_at
+    ? `meritev: kontrolna mera ±${f1(pct)} % · preverjeno ${esc2(mm.checked_at)}`
+    : 'meritev: brez kontrolne mere (odstopanje ni znano) — pred razrezom preveri glavne mere z laserjem (±2 mm)';
+})()}</div>
 <div class="sum">
   <div class="kpi"><span>Palic</span><b>${num(model.barsCount)}</b></div>
   <div class="kpi"><span>Kosov</span><b>${num(model.piecesCount)}</b></div>
@@ -1611,6 +1777,17 @@ ${minor.map((k) => {
 ${(model.drills || []).map((d) => `<tr class="drill"><td>${esc2(d.name)}</td><td class="c">${esc2(WS_P[d.key].code)}</td><td class="r">${num(d.qty)} kos</td><td>do ${WS_FIX.holesPerDrill} vrtin na sveder (${num(d.holes)} vrtin)</td><td>—</td></tr>`).join('')}
 </tbody></table>` : ''}
 ${san ? `<ul class="san">${san}</ul>` : ''}
+${(() => {
+  let cmp = [];
+  try { cmp = wsStockCompare({ ...row }, model); } catch (e) { cmp = []; }
+  if (cmp.length < 2) return '';
+  return `<table class="fix stock"><thead><tr><th>Zaloga</th><th class="r">Palic</th><th class="r">Odpadek</th><th class="r">Vrednost odpadka</th><th class="r">Nabava palic</th><th></th></tr></thead><tbody>
+  ${cmp.map((c) => `<tr class="${c.current ? 'cur' : ''} ${c.best ? 'best' : ''}">
+    <td>${c.stock} mm</td><td class="r">${num(c.bars)}</td><td class="r">${f1(c.wastePct)} %</td>
+    <td class="r">${money(c.wasteEur)}</td><td class="r">${money(c.barCost || 0)}</td>
+    <td>${c.best ? '<b>najbolje</b>' : c.current ? 'zdaj' : ''}</td></tr>`).join('')}
+  </tbody></table><div class="hint" style="margin-top:2px">Primerjava dolžin zaloge za glavni profil — palice štejejo tudi reze (kerf ${String(WS_KERF).replace('.', ',')} mm).</div>`;
+})()}
 <div class="hint">Rezi se izvajajo po vrsti od leve proti desni; ostanek pod ${WS_REMNANT} mm gre v odpad, večji se shrani kot odrezek in se porabi naprej. Vsaka koda (K-xx) ima svojo nalepko na naslednji strani — nalepko prilepite na kos takoj po rezu.</div>
 <div class="lbl-grid">${labelHtml || ''}</div>
 </body></html>`;

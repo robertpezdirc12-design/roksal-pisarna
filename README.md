@@ -64,7 +64,7 @@ na strežniku (403), UI pa gumbe le skrije — glej v2.8 spodaj.
 **Moj dan** — monterjev domači zaslon: kaj ga danes čaka, navigacija in klic z eno potezo, štoparica,
 kaj peljem (A4 paket), evidenca in sporočilo v pisarno; veliki gumbi in pošteno opozorilo brez signala (glej v3.3).
 
-**Zajem s terena** — monter s telefona: fotografija + dve meri → plan, material, vijaki, montaža (glej v2.9).
+**Zajem s terena** — monter s telefona vnese fotografijo in mere za plan, material in montažo. Začetne vrednosti so primer, ročni vnos ni dokaz izmere: pred naročilom in izdelavo morata mere preveriti monter in pisarna. Aplikacija še ne beleži njune ločene odobritve in ne blokira nepreverjenih mer. Zajem zahteva povezavo (glej v2.9).
 
 **Skica s terena** — monter riše s prstom po praznem listu, orodja pa vstavljajo stebre, deske, dimenzije
 in simbole; shrani, natisne A4 ali kopira povzetek (glej v3.0).

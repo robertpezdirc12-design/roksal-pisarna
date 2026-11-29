@@ -21,7 +21,7 @@ async function renderForms() {
       <div>
         <h2>Meritveni listi</h2>
         <p>Natisni doma, izmeri na objektu z metrom in vpiši v list — polja so enaka kot v aplikaciji,
-           zato podatke pozneje vneseš brez prepisovanja. Vsak list ima tudi mrežo za ročno skico,
+           zato jih pozneje lažje ročno prepišeš v aplikacijo. Vsak list ima tudi mrežo za ročno skico,
            kontrolni seznam in podpis.</p>
       </div>
       <div class="page-actions">

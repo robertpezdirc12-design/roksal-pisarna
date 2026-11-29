@@ -15235,7 +15235,7 @@ function capConfidence() {
   const need = CAP_SYS[CAP.system] && CAP_SYS[CAP.system].kind === 'fence' ? ['length_cm', 'height_cm'] : ['length_cm', 'height_cm'];
   need.forEach((k) => {
     if (src[k] === 'foto') { score -= 4; reasons.push(`${k === 'length_cm' ? 'Dolžina' : 'Višina'} je odčitana s fotografije — preveri z metrom.`); }
-    else if (src[k] === 'privzeto') { score -= 8; reasons.push(`${k === 'length_cm' ? 'Dolžina' : 'Višina'} je privzeta vrednost.`); }
+    else if (src[k] !== 'rocno') { score -= 15; reasons.push(`${k === 'length_cm' ? 'Dolžina' : 'Višina'}: vir ni potrjen — preveri z metrom.`); }
   });
   if (!CAP.quad || CAP.quad.length !== 4) { score -= 6; reasons.push('Površina ni označena na fotografiji — plan je shematski.'); }
   if (Number(CAP.post_spacing) > 150 && CAP.system === 'ograja') { score -= 10; reasons.push('Razmik stebrov je večji od 150 cm — preveri statiko.'); }
@@ -15421,7 +15421,7 @@ function capPaint() {
   view.innerHTML = `
     <div class="page-head">
       <div><h2>Zajem s terena</h2>
-      <p>Fotografija + dve meri → plan, material, vijaki in koraki montaže. Nič več ročnih skic in preračunavanja.</p></div>
+      <p>Vnesi dejanske mere in preveri izračun. Privzete vrednosti so samo primer, ne potrjena izmera.</p></div>
       <div class="actions">
         ${CAP.id ? `<button class="btn btn-ghost" id="cap-new">${icon('plus', 15)} Nov zajem</button>` : ''}
         <button class="btn btn-primary" id="cap-save">${icon('check', 15)} Shrani zajem</button>
@@ -15505,10 +15505,11 @@ function capStepDims(dims, model, conf) {
   const sys = CAP_SYS[CAP.system] || CAP_SYS.ograja;
   const srcChip = (k) => {
     const s = CAP.sources[k];
-    return s ? `<span class="cap-src ${s}">${s === 'foto' ? 's fotografije' : s === 'rocno' ? 'izmerjeno' : 'privzeto'}</span>` : '';
+    const label = s === 'foto' ? 's fotografije' : s === 'rocno' ? 'ročni vnos' : CAP.id ? 'vir ni potrjen' : 'primer — preveri';
+    return `<span class="cap-src ${s === 'rocno' ? 'rocno' : 'privzeto'}">${label}</span>`;
   };
   return `<div class="card">
-    <div class="card-head"><h3>2 · Mere</h3><span class="cap-conf ${conf.level}">Zaupanje: ${conf.level} (${conf.score} %)</span></div>
+    <div class="card-head"><h3>2 · Mere</h3><span class="cap-conf srednje">Preveri mere</span></div>
     <div class="form-grid">
       <div class="field"><label>Dolžina (cm) ${srcChip('length_cm')}</label>
         <input class="input" id="cap-length" type="number" step="1" min="20" value="${CAP.length_cm}" /></div>
@@ -15574,7 +15575,7 @@ function capStepMaterial(dims, model, fixings) {
   const cons = capConsumables(dims, model, fixings);
   const total = pieces.reduce((s, p) => s + (p.eur || 0), 0);
   return `<div class="card">
-    <div class="card-head"><h3>4 · Material in vijaki</h3><span class="cap-conf ${conf.level}">${conf.level}</span></div>
+    <div class="card-head"><h3>4 · Material in vijaki</h3><span class="cap-conf srednje">Preveri mere</span></div>
 
     <h4 class="cap-h">Material (iz razrezne liste)</h4>
     <div class="table-wrap"><table class="tbl">
@@ -15627,7 +15628,7 @@ function capStepMount(dims, model, fixings) {
   const cons = capConsumables(dims, model, fixings);
   const conf = capConfidence();
   return `<div class="card">
-    <div class="card-head"><h3>5 · Montaža</h3><span class="cap-conf ${conf.level}">${conf.level}</span></div>
+    <div class="card-head"><h3>5 · Montaža</h3><span class="cap-conf srednje">Preveri mere</span></div>
     <ol class="cap-steps-list">
       ${steps.map((s, i) => `<li><div class="t"><b>${i + 1}. ${esc(s.title)}</b><p>${esc(s.text)}</p>
         ${s.check ? `<div class="chk">${icon('check', 13)} ${esc(s.check)}</div>` : ''}</div></li>`).join('')}
@@ -15676,7 +15677,8 @@ function capSummary(dims, model, fixings, conf) {
     <div class="cap-sum-row"><span>Polja / razponi</span><b>${model.n || model.cols || model.rows || '—'}</b></div>
     <div class="cap-sum-row"><span>Stebri / nosilci</span><b>${model.posts || model.joistCount || model.postsN || '—'}</b></div>
     <div class="cap-sum-row"><span>Vijakov in sider</span><b>${num(fTotal)} kos</b></div>
-    <div class="cap-sum-row"><span>Zaupanje</span><b class="cap-conf ${conf.level}">${conf.level}</b></div>
+    <div class="cap-sum-row"><span>Stanje mer</span><b class="cap-conf srednje">Potreben pregled</b></div>
+    <div class="cap-warn soft" role="note">Vrednosti so osnova za izračun, ne dokaz izmere. Mere pred naročilom in izdelavo preverita monter in pisarna.</div>
     <div class="cap-card-f">
       <button class="btn btn-primary btn-block" id="cap-save3">${icon('check', 15)} Shrani zajem</button>
       <button class="btn btn-ghost btn-block" id="cap-print2" style="margin-top:7px">${icon('printer', 15)} Natisni A4</button>
@@ -15782,7 +15784,7 @@ function capBindQuad() {
 // pobiraj vrednosti iz obrazcev v stanje
 function capCollect() {
   const v = (id) => { const el = document.getElementById(id); return el ? el.value : null; };
-  const sys = v('cap-system'); if (sys) { if (sys !== CAP.system) { CAP.system = sys; CAP.height_cm = CAP_SYS[sys].def.height; CAP.post_spacing = CAP_SYS[sys].def.post; CAP.board_dir = (sys === 'fasada' || sys === 'preGradna' || sys === 'pregradna') ? 'pokoncno' : 'vzdolz'; } }
+  const sys = v('cap-system'); if (sys) { if (sys !== CAP.system) { CAP.system = sys; CAP.height_cm = CAP_SYS[sys].def.height; delete CAP.sources.height_cm; CAP.post_spacing = CAP_SYS[sys].def.post; CAP.board_dir = (sys === 'fasada' || sys === 'preGradna' || sys === 'pregradna') ? 'pokoncno' : 'vzdolz'; } }
   const sub = v('cap-substrate'); if (sub) CAP.substrate = sub;
   const pr = v('cap-project'); if (pr != null) CAP.project_id = pr;
   const ti = v('cap-title'); if (ti != null) CAP.title = ti;
@@ -15802,7 +15804,7 @@ function capLive() {
   const fixings = capFixings(dims, model);
   const conf = capConfidence();
   const side = document.querySelector('.cap-side');
-  if (side) side.innerHTML = capSummary(dims, model, fixings, conf);
+  if (side) { side.innerHTML = capSummary(dims, model, fixings, conf); capNextBind(); }
   const view = document.getElementById('view');
   const facts = view.querySelector('.cap-facts');
   if (facts && model) {
@@ -15911,7 +15913,7 @@ function capCopyText() {
   const lines = [
     `ZAJEM S TERENA — ${CAP.title.trim() || sys.label}`,
     `${sys.label}, ${(CAP_SUBSTRATE[CAP.substrate] || {}).label || ''}`,
-    `Mere: ${num(dims.length_cm)} × ${num(dims.height_cm)} cm (${num(model.areaM2)} m²)`,
+    `Mere: ${num(dims.length_cm)} × ${num(dims.height_cm)} cm (${num(model.areaM2)} m²). Pred izdelavo preverita monter in pisarna.`,
     `Elementi: ${model.posts || model.joistCount || model.postsN || '—'} stebrov/nosilcev, ${model.vertical ? model.cols + ' desk' : (model.rows || 0) + ' vrst'}`,
     '',
     'MATERIAL:',
@@ -15968,7 +15970,7 @@ function capPrint() {
   <\/style></head><body>
   <div class="row"><div><h1>${esc(title)}</h1>
     <div class="sub">${esc(sys.label)} · ${esc((CAP_SUBSTRATE[CAP.substrate] || {}).label || '')} · ${num(dims.length_cm)} × ${num(dims.height_cm)} cm · ${num(model.areaM2)} m²<br/>
-    ${esc((S.user && S.user.name) || '')} · ${new Date().toLocaleDateString('sl-SI')} · zaupanje: ${esc(conf.level)}</div></div>
+    ${esc((S.user && S.user.name) || '')} · ${new Date().toLocaleDateString('sl-SI')} · mere pred izdelavo preverita monter in pisarna</div></div>
     <div class="sub" style="text-align:right">ROKSAL d.o.o.<br/>WPC WoodCore · Kranj<br/>Zajem s terena</div></div>
   ${CAP.photo ? `<img class="photo" src="${CAP.photo}" />` : ''}
   <div class="grid"><div>
@@ -15984,7 +15986,7 @@ function capPrint() {
   <h2>Montaža</h2>
   <ol>${steps.map((s) => `<li><b>${esc(s.title)}</b> — ${esc(s.text)}</li>`).join('')}</ol>
   <h2>Preveri na terenu</h2>
-  ${conf.reasons.length ? `<ul>${conf.reasons.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>` : '<div class="sub">Vse mere so izmerjene, brez opozoril.</div>'}
+  ${conf.reasons.length ? `<ul>${conf.reasons.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>` : '<div class="sub">Pred izdelavo preverita mere monter in pisarna.</div>'}
   ${CAP.notes ? `<h2>Opomba</h2><div>${esc(CAP.notes)}</div>` : ''}
   <div class="foot">Natisnjeno iz aplikacije Roksal ${typeof APP_VERSION !== 'undefined' ? APP_VERSION : ''} · ${new Date().toLocaleString('sl-SI')}</div>
   <script>window.onload=function(){setTimeout(function(){window.print();},250);}<\/script>
@@ -15998,8 +16000,8 @@ window.capReset = capReset;
 /* ─── v3.2 · Iz zajema v delavnico in ponudbo ───────────────────────────────
    Isti vzorec kot pri skici (v3.1): zajem s terena ni več slepa ulica — iz
    izmerjenih mer nastane delavniška risba z razrezno listo in iz nje ponudba.
-   Mere so že izmerjene z metrom, zato ni izpeljevanja: uporabijo se tiste,
-   ki so v zajemu, vir vsake pa je zapisan v koraku »Mere«.                      */
+   Uporabijo se vrednosti v zajemu. Vir ni dokaz izmere ali odobritve;
+   pred izdelavo morata mere preveriti monter in pisarna.                      */
 
 function capNextCard(dims, model) {
   if (!model) return '';
@@ -16009,7 +16011,7 @@ function capNextCard(dims, model) {
   const bom = (model.bom || []).slice(0, 5);
   return `<div class="cap-card" style="margin-top:12px" id="cap-next">
     <div class="cap-card-h">Iz zajema naprej</div>
-    <div class="sk-src" style="margin:6px 0 8px">mere so izmerjene z metrom: <b>${num(dims.length_cm)} × ${num(dims.height_cm)} cm</b>,
+    <div class="sk-src" style="margin:6px 0 8px">vnesene ali privzete mere: <b>${num(dims.length_cm)} × ${num(dims.height_cm)} cm</b> — preverita monter in pisarna,
       razmik ${num(dims.post_spacing)} cm${seePrices ? ` · material ${num(model.material)} €` : ''}</div>
     ${bom.length ? `<div class="sk-bom">
       ${bom.map((r) => `<div class="sk-bom-row"><span>${esc(r.desc)}</span><b>${num(r.qty)} ${esc(r.unit)}</b></div>`).join('')}
@@ -16062,7 +16064,7 @@ async function capToDrawing() {
     rev: CAP.drawing_id ? 2 : 1,
     rev_note: `iz zajema${CAP.id ? ' #' + CAP.id : ''}`,
     rev_log: [{ rev: CAP.drawing_id ? 2 : 1, at: new Date().toISOString().slice(0, 10), note: 'iz zajema s terena' }],
-    notes: CAP.notes || '',
+    notes: [CAP.notes, 'Mere iz zajema pred izdelavo preverita monter in pisarna.'].filter(Boolean).join('\n'),
   };
   try {
     const row = CAP.drawing_id
@@ -17218,7 +17220,7 @@ async function renderForms() {
       <div>
         <h2>Meritveni listi</h2>
         <p>Natisni doma, izmeri na objektu z metrom in vpiši v list — polja so enaka kot v aplikaciji,
-           zato podatke pozneje vneseš brez prepisovanja. Vsak list ima tudi mrežo za ročno skico,
+           zato jih pozneje lažje ročno prepišeš v aplikacijo. Vsak list ima tudi mrežo za ročno skico,
            kontrolni seznam in podpis.</p>
       </div>
       <div class="page-actions">

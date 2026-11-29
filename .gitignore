@@ -1,0 +1,16 @@
+# odvisnosti in gradnja
+node_modules/
+
+# baza in priloge (ostanejo na strežniku, ne v gitu)
+data/
+shots/
+
+# skrivnosti
+.env
+*.pem
+*.key
+
+# začasno
+*.log
+.t-*.js
+.DS_Store

@@ -1,0 +1,21 @@
+{
+  "name": "roksal-balkonske-ograj",
+  "version": "1.0.0",
+  "description": "Roksal – montaža balkonskih ograj WPC | Kranj",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "better-sqlite3": "^11.10.0",
+    "express": "^4.19.2",
+    "jsonwebtoken": "^9.0.2",
+    "qrcode-generator": "^2.0.4"
+  },
+  "devDependencies": {
+    "jsdom": "^29.1.1",
+    "playwright": "^1.65.1"
+  }
+}

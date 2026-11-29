@@ -1,0 +1,416 @@
+/* margins.js — čas montaže in marža po poslu (v2.6)
+   • merjenje časa na terminu (začetek / konec) iz planerja in seznama,
+   • stran »Čas in marža«: prihodek − material − delo − drugi stroški,
+   • razčlenitev po poslu, urejanje urnih postavk, vnos drugih stroškov.
+   Uporablja pomožne funkcije iz app.js; brez zunanjih knjižnic.              */
+(function () {
+  'use strict';
+
+  var WORK_KINDS = { prevoz: 'Prevoz', najem: 'Najem / oder', drugo: 'Drugo' };
+
+  function num(v) { return Number(v) || 0; }
+  function hr(min) { return (num(min) / 60).toFixed(1).replace('.', ','); }
+  function pct(v) { return (Math.round(num(v) * 10) / 10).toFixed(1).replace('.', ',') + ' %'; }
+
+  function ratesMap() {
+    var map = {};
+    (S.data.crew_rates || []).forEach(function (r) { map[String(r.name).trim()] = num(r.rate); });
+    return map;
+  }
+
+  // urna postavka ekipe = vsota postavk vseh članov (dva monterja = dve uri na uro)
+  function crewRate(crew, map) {
+    var names = String(crew || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean);
+    if (!names.length) return num(map[''] || 22);
+    var sum = 0; var known = 0;
+    names.forEach(function (n) {
+      if (map[n] !== undefined) { sum += map[n]; known++; } else sum += 22;
+    });
+    return known || names.length ? sum : 22;
+  }
+
+  // ── izbira ponudbe, iz katere beremo prihodek ─────────────────────────────
+  function quoteFor(projectId) {
+    var qs = (S.data.quotes || []).filter(function (q) { return Number(q.project_id) === Number(projectId); });
+    if (!qs.length) return null;
+    var accepted = qs.filter(function (q) { return q.status === 'sprejeto'; });
+    if (accepted.length) return accepted[accepted.length - 1];
+    var sent = qs.filter(function (q) { return q.status === 'poslano'; });
+    if (sent.length) return sent[sent.length - 1];
+    return qs[qs.length - 1];
+  }
+
+  function timeOf(projectId) {
+    return (S.data.time_entries || []).filter(function (t) { return Number(t.project_id) === Number(projectId); });
+  }
+
+  // ── izračun marže za eno naročilo ────────────────────────────────────────
+  function marginFor(p) {
+    var q = quoteFor(p.id);
+    var revenue = q && q.items && q.items.length ? (q.total || q.items.reduce(function (s, i) { return s + num(i.qty) * num(i.price); }, 0)) : num(p.budget);
+    var source = q && q.items && q.items.length ? (q.group_no || q.number) : 'predračun naročila';
+    var material = 0; var workValue = 0;
+    if (q && Array.isArray(q.items)) {
+      q.items.forEach(function (i) {
+        var line = num(i.qty) * num(i.price);
+        if (num(i.cost) > 0) material += num(i.qty) * num(i.cost);
+        else workValue += line;
+      });
+    }
+    var map = ratesMap();
+    var entries = timeOf(p.id);
+    var minutes = entries.reduce(function (s, t) { return s + num(t.minutes); }, 0);
+    var running = entries.some(function (t) { return !t.ended_at; });
+    var labor = entries.reduce(function (s, t) { return s + (num(t.minutes) / 60) * crewRate(t.crew, map); }, 0);
+    var other = (S.data.project_costs || []).filter(function (c) { return Number(c.project_id) === Number(p.id); })
+      .reduce(function (s, c) { return s + num(c.amount); }, 0);
+    var margin = revenue - material - labor - other;
+    return {
+      project: p, quote: q, source: source, revenue: revenue, material: material, materialOnQuote: !!q,
+      labor: labor, minutes: minutes, hours: num(minutes) / 60, running: running, other: other,
+      margin: margin, marginPct: revenue > 0 ? (margin / revenue) * 100 : 0,
+      entries: entries,
+      costs: (S.data.project_costs || []).filter(function (c) { return Number(c.project_id) === Number(p.id); }),
+    };
+  }
+
+  function allRows() {
+    return (S.data.projects || [])
+      .filter(function (p) {
+        return ['narocilo', 'dobava', 'zakljuceno', 'ponudba'].indexOf(p.status) >= 0;
+      })
+      .map(marginFor)
+      .filter(function (r) { return r.revenue > 0 || r.minutes > 0 || r.other > 0; })
+      .sort(function (a, b) { return b.margin - a.margin; });
+  }
+
+  function marginCls(p) { return p >= 30 ? 'mg-good' : p >= 15 ? 'mg-mid' : 'mg-low'; }
+
+  // ── stran ────────────────────────────────────────────────────────────────
+  async function renderMargins() {
+    var view = document.getElementById('view');
+    view.innerHTML = '<div class="card" style="padding:22px"><p class="sub">Računam marže …</p></div>';
+    await loadResource('projects', true);
+    await loadResource('clients');
+    await loadResource('quotes', true);
+    await loadResource('time_entries', true);
+    await loadResource('project_costs', true);
+    try { await loadResource('crew_rates', true); } catch (e) { S.data.crew_rates = []; }
+    if (!S.ui.margins) S.ui.margins = { filter: 'vse' };
+
+    var rows = allRows();
+    var f = S.ui.margins.filter;
+    var shown = rows.filter(function (r) {
+      if (f === 'teku') return r.running || ['narocilo', 'dobava'].indexOf(r.project.status) >= 0;
+      if (f === 'koncano') return r.project.status === 'zakljuceno';
+      return true;
+    });
+
+    var sum = function (arr, key) { return arr.reduce(function (s, r) { return s + num(r[key]); }, 0); };
+    var rev = sum(shown, 'revenue'), mat = sum(shown, 'material'), lab = sum(shown, 'labor'), oth = sum(shown, 'other'), mar = sum(shown, 'margin');
+    var marPct = rev > 0 ? (mar / rev) * 100 : 0;
+    var hours = sum(shown, 'hours');
+
+    var kpi = function (label, value, sub, tone) {
+      return '<div class="stat mg-kpi ' + (tone || '') + '"><div class="label">' + esc(label) + '</div>' +
+        '<div class="value">' + value + '</div><div class="meta">' + (sub || '') + '</div></div>';
+    };
+
+    var body = shown.map(function (r) {
+      var p = r.project;
+      var cname = (typeof clientName === 'function' ? clientName(p.client_id) : '—');
+      return '<tr data-mg="' + p.id + '" style="cursor:pointer">' +
+        '<td><div class="strong">' + esc(p.title) + '</div><div class="sub">' + esc(cname) +
+          ' · ' + esc(r.source) + (r.running ? ' · <span class="mg-run">● v teku</span>' : '') +
+          (!r.materialOnQuote ? ' · <span class="muted" title="Naročilo še nima ponudbe z nabavnimi cenami — material ni zajet v izračunu">brez nabavnih cen</span>' : '') +
+          '</div></td>' +
+        '<td class="num">' + money2(r.revenue) + '</td>' +
+        '<td class="num">' + (r.materialOnQuote ? money2(r.material) : '<span class="muted">—</span>') + '</td>' +
+        '<td class="num">' + ((r.minutes || r.running) ? money2(r.labor) + '<div class="sub">' + hr(r.minutes) + ' h' + (r.running ? ' · teče' : '') + '</div>' : '<span class="muted">—</span>') + '</td>' +
+        '<td class="num">' + (r.other ? money2(r.other) : '<span class="muted">—</span>') + '</td>' +
+        '<td class="num"><b class="' + marginCls(r.marginPct) + '">' + money2(r.margin) + '</b></td>' +
+        '<td class="num"><span class="mg-pill ' + marginCls(r.marginPct) + '">' + (r.revenue ? (r.materialOnQuote ? '' : '≈ ') + pct(r.marginPct) : '—') + '</span></td>' +
+        '</tr>';
+    }).join('');
+
+    view.innerHTML =
+      '<div class="page-head"><div><h2>Čas in marža</h2>' +
+        '<p>Koliko ur ekipa res porabi in kaj od posla ostane — iz ponudbe, nabavnih cen, ur in drugih stroškov.</p></div>' +
+        '<div class="actions"><button class="btn btn-ghost" id="mg-rates-btn">' + icon('users', 16) + ' Urne postavke</button>' +
+        '<button class="btn btn-primary" id="mg-cost-btn">' + icon('plus', 16) + ' Drugi strošek</button></div></div>' +
+
+      '<div class="stat-grid">' +
+        kpi('Prihodek', money2(rev), shown.length + ' naročil v izboru') +
+        kpi('Material (nabavno)', money2(mat), 'iz nabavnih cen postavk') +
+        kpi('Delo (' + hr(hours * 60) + ' h)', money2(lab), 'po urnih postavkah ekip') +
+        kpi('Marža', '<span class="' + marginCls(marPct) + '">' + money2(mar) + '</span>', pct(marPct) + ' od prihodka', 'mg-kpi-margin') +
+      '</div>' +
+
+      '<div class="card"><div class="card-head" style="padding:16px 18px 0">' +
+        '<div><h3>Marža po naročilu</h3><p class="sub">Kliknite vrstico za razčlenitev — postavke, ure in stroške.</p></div>' +
+        '<div class="mg-filters">' +
+          [['vse', 'Vsa'], ['teku', 'V teku'], ['koncano', 'Zaključena']].map(function (o) {
+            return '<button class="chip-btn' + (f === o[0] ? ' on' : '') + '" data-mgf="' + o[0] + '">' + o[1] + '</button>';
+          }).join('') +
+        '</div></div>' +
+        '<div class="table-wrap"><table class="tbl mg-table">' +
+          '<thead><tr><th>Naročilo</th><th class="num">Prihodek</th><th class="num">Material</th>' +
+          '<th class="num">Delo</th><th class="num">Drugi</th><th class="num">Marža</th><th class="num">Marža %</th></tr></thead>' +
+          '<tbody>' + (body || '<tr><td colspan="7"><div class="empty" style="padding:26px"><p class="sub">Ni naročil s podatki za izračun.</p></div></td></tr>') + '</tbody>' +
+        '</table></div>' +
+      '</div>' +
+
+      '<div class="card mg-note"><div class="mg-note-in">' + icon('alert', 16) +
+        '<div><b>Kako se računa:</b> prihodek = zadnja sprejeta (ali poslana) ponudba naročila, sicer predračun naročila. ' +
+        'Material = količina × <b>nabavna cena</b> postavke. Delo = zabeležene ure × vsota urnih postavk članov ekipe. ' +
+        'Drugi stroški = prevoz, najem, drobni material. Marža = prihodek − material − delo − drugi.</div></div></div>';
+
+    view.querySelectorAll('[data-mgf]').forEach(function (b) {
+      b.addEventListener('click', function () { S.ui.margins.filter = b.dataset.mgf; renderMargins(); });
+    });
+    view.querySelectorAll('[data-mg]').forEach(function (tr) {
+      tr.addEventListener('click', function () { openMarginDetail(Number(tr.dataset.mg)); });
+    });
+    var rb = view.querySelector('#mg-rates-btn');
+    if (rb) rb.addEventListener('click', openRates);
+    var cb = view.querySelector('#mg-cost-btn');
+    if (cb) cb.addEventListener('click', function () { openCostForm(null); });
+  }
+
+  // ── razčlenitev posla ────────────────────────────────────────────────────
+  function openMarginDetail(projectId) {
+    var p = (S.data.projects || []).find(function (x) { return Number(x.id) === Number(projectId); });
+    if (!p) return;
+    var r = marginFor(p);
+    var map = ratesMap();
+
+    var items = (r.quote && Array.isArray(r.quote.items) ? r.quote.items : []);
+    var itemsHtml = items.length ? items.map(function (i) {
+      var line = num(i.qty) * num(i.price);
+      var cost = num(i.qty) * num(i.cost);
+      return '<tr><td>' + esc(i.desc) + '</td><td class="num">' + num(i.qty) + ' ' + esc(i.unit || '') + '</td>' +
+        '<td class="num">' + money2(i.price) + '</td><td class="num">' + money2(line) + '</td>' +
+        '<td class="num">' + (num(i.cost) > 0 ? money2(cost) : '<span class="muted">delo</span>') + '</td></tr>';
+    }).join('') : '<tr><td colspan="5"><span class="muted">Ponudba še ni vnesena — prihodek je predračun naročila.</span></td></tr>';
+
+    var entries = r.entries.slice().sort(function (a, b) { return String(a.started_at).localeCompare(String(b.started_at)); });
+    var timeHtml = entries.length ? entries.map(function (t) {
+      var rate = crewRate(t.crew, map);
+      return '<tr><td>' + esc(String(t.started_at).slice(0, 16)) + (t.ended_at ? ' – ' + esc(String(t.ended_at).slice(11, 16)) : ' <span class="mg-run">● v teku</span>') + '</td>' +
+        '<td>' + esc(t.crew || '—') + '</td><td class="num">' + (t.ended_at ? hr(t.minutes) + ' h' : '—') + '</td>' +
+        '<td class="num">' + money2(rate) + '/h</td>' +
+        '<td class="num">' + (t.ended_at ? money2((num(t.minutes) / 60) * rate) : '—') + '</td>' +
+        '<td class="num"><button class="ico-btn" data-mg-del-time="' + t.id + '" title="Izbriši vnos">' + icon('trash', 14) + '</button></td></tr>';
+    }).join('') : '<tr><td colspan="6"><span class="muted">Čas še ni zabeležen — v Planerju ali v seznamu terminov kliknite ⏱.</span></td></tr>';
+
+    var costs = r.costs;
+    var costsHtml = costs.length ? costs.map(function (c) {
+      return '<tr><td>' + esc(WORK_KINDS[c.kind] || 'Drugo') + '</td><td>' + esc(c.label || '') + '</td>' +
+        '<td class="num">' + fmtDate(c.date) + '</td><td class="num">' + money2(c.amount) + '</td>' +
+        '<td class="num"><button class="ico-btn" data-mg-del-cost="' + c.id + '" title="Izbriši strošek">' + icon('trash', 14) + '</button></td></tr>';
+    }).join('') : '<tr><td colspan="5"><span class="muted">Drugih stroškov ni.</span></td></tr>';
+
+    var m = openModal({
+      title: 'Marža · ' + p.title,
+      subtitle: (typeof clientName === 'function' ? clientName(p.client_id) : '') + ' · ' + r.source,
+      size: 'wide',
+      body:
+        '<div class="mg-sum">' +
+          '<div><span>Prihodek</span><b>' + money2(r.revenue) + '</b></div>' +
+          '<div><span>− Material</span><b>' + money2(r.material) + '</b></div>' +
+          '<div><span>− Delo (' + hr(r.minutes) + ' h)</span><b>' + money2(r.labor) + '</b></div>' +
+          '<div><span>− Drugi stroški</span><b>' + money2(r.other) + '</b></div>' +
+          '<div class="mg-sum-total"><span>Marža</span><b class="' + marginCls(r.marginPct) + '">' + money2(r.margin) +
+            ' <small>' + (r.revenue ? pct(r.marginPct) : '') + '</small></b></div>' +
+        '</div>' +
+        '<h4 class="mg-h">Postavke ponudbe in nabavna cena</h4>' +
+        '<div class="table-wrap"><table class="tbl mg-mini"><thead><tr><th>Postavka</th><th class="num">Kol.</th>' +
+          '<th class="num">Cena</th><th class="num">Skupaj</th><th class="num">Nabavno</th></tr></thead><tbody>' + itemsHtml + '</tbody></table></div>' +
+        '<h4 class="mg-h">Zabeležen čas</h4>' +
+        '<div class="table-wrap"><table class="tbl mg-mini"><thead><tr><th>Kdaj</th><th>Ekipa</th><th class="num">Trajanje</th>' +
+          '<th class="num">Postavka</th><th class="num">Strošek dela</th><th></th></tr></thead><tbody>' + timeHtml + '</tbody></table></div>' +
+        '<h4 class="mg-h">Drugi stroški</h4>' +
+        '<div class="table-wrap"><table class="tbl mg-mini"><thead><tr><th>Vrsta</th><th>Opis</th><th class="num">Datum</th>' +
+          '<th class="num">Znesek</th><th></th></tr></thead><tbody>' + costsHtml + '</tbody></table></div>',
+      footer: '<button class="btn btn-ghost" data-close>Zapri</button>' +
+        '<button class="btn btn-ghost" id="mg-add-cost">' + icon('plus', 15) + ' Dodaj strošek</button>' +
+        '<button class="btn btn-primary" id="mg-add-time">' + icon('clock', 15) + ' Vnesi ure ročno</button>',
+    });
+
+    m.querySelector('#mg-add-cost').addEventListener('click', function () { openCostForm(p.id); });
+    m.querySelector('#mg-add-time').addEventListener('click', function () { openManualTime(p.id); });
+    m.querySelectorAll('[data-mg-del-time]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        confirmDialog({
+          title: 'Izbriši vnos časa?', text: 'Ure ne bodo več štele v maržo tega posla.', confirmLabel: 'Izbriši',
+          onConfirm: async function () {
+            await api('/time_entries/' + b.dataset.mgDelTime, { method: 'DELETE' });
+            S.data.time_entries = (S.data.time_entries || []).filter(function (t) { return Number(t.id) !== Number(b.dataset.mgDelTime); });
+            toast('Vnos časa je izbrisan.');
+            closeModal(); renderMargins();
+          },
+        });
+      });
+    });
+    m.querySelectorAll('[data-mg-del-cost]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        confirmDialog({
+          title: 'Izbriši strošek?', text: 'Strošek bo odstranjen iz marže.', confirmLabel: 'Izbriši',
+          onConfirm: async function () {
+            await api('/project_costs/' + b.dataset.mgDelCost, { method: 'DELETE' });
+            S.data.project_costs = (S.data.project_costs || []).filter(function (c) { return Number(c.id) !== Number(b.dataset.mgDelCost); });
+            toast('Strošek je izbrisan.');
+            closeModal(); renderMargins();
+          },
+        });
+      });
+    });
+  }
+
+  // ── drugi strošek ────────────────────────────────────────────────────────
+  function openCostForm(projectId) {
+    var eligible = allRows().map(function (r) { return r.project; });
+    var projects = (eligible.length ? eligible : (S.data.projects || [])).slice().sort(function (a, b) { return a.title.localeCompare(b.title); });
+    var opts = projects.map(function (p) {
+      return '<option value="' + p.id + '"' + (Number(projectId) === Number(p.id) ? ' selected' : '') + '>' + esc(p.title) + '</option>';
+    }).join('');
+    var m = openModal({
+      title: 'Drugi strošek naročila',
+      subtitle: 'Prevoz, najem odra, drobni material — vse, kar ni v ponudbi in ni ure ekipe.',
+      body: '<div class="form-grid">' +
+        '<div class="field span-full"><label>Naročilo</label><select class="input" id="mc-proj">' + opts + '</select></div>' +
+        '<div class="field"><label>Vrsta</label><select class="input" id="mc-kind">' +
+          Object.keys(WORK_KINDS).map(function (k) { return '<option value="' + k + '">' + WORK_KINDS[k] + '</option>'; }).join('') +
+        '</select></div>' +
+        '<div class="field"><label>Znesek (€)</label><input class="input" id="mc-amount" type="number" step="0.01" value="0" /></div>' +
+        '<div class="field span-full"><label>Opis</label><input class="input" id="mc-label" placeholder="npr. Prevoz materiala Kamnik – 2 vožnji" /></div>' +
+        '<div class="field span-full"><label>Datum</label><input class="input" id="mc-date" type="date" value="' + new Date().toISOString().slice(0, 10) + '" /></div>' +
+        '</div>',
+      footer: '<button class="btn btn-ghost" data-close>Prekliči</button><button class="btn btn-primary" id="mc-save">Shrani strošek</button>',
+    });
+    m.querySelector('#mc-save').addEventListener('click', async function () {
+      var body = {
+        project_id: Number(m.querySelector('#mc-proj').value),
+        kind: m.querySelector('#mc-kind').value,
+        label: m.querySelector('#mc-label').value.trim() || WORK_KINDS[m.querySelector('#mc-kind').value],
+        amount: num(m.querySelector('#mc-amount').value),
+        date: m.querySelector('#mc-date').value,
+      };
+      if (!body.amount) return toast('Vnesite znesek.', 'err');
+      try {
+        var row = await api('/project_costs', { method: 'POST', body: body });
+        S.data.project_costs = [row].concat(S.data.project_costs || []);
+        closeModal(); toast('Strošek je dodan v maržo.'); renderMargins();
+      } catch (e) { toast(e.message, 'err'); }
+    });
+  }
+
+  // ── ročni vnos ur ────────────────────────────────────────────────────────
+  function openManualTime(projectId) {
+    var p = (S.data.projects || []).find(function (x) { return Number(x.id) === Number(projectId); }) || {};
+    var m = openModal({
+      title: 'Vnesi ure ročno',
+      subtitle: p.title || '',
+      body: '<div class="form-grid">' +
+        '<div class="field"><label>Datum</label><input class="input" id="mt-date" type="date" value="' + new Date().toISOString().slice(0, 10) + '" /></div>' +
+        '<div class="field"><label>Ekipa</label><input class="input" id="mt-crew" value="' + esc(p.crew || 'Igor Lozar') + '" placeholder="Ime, Ime" /></div>' +
+        '<div class="field"><label>Od</label><input class="input" id="mt-from" type="time" value="07:00" /></div>' +
+        '<div class="field"><label>Do</label><input class="input" id="mt-to" type="time" value="15:00" /></div>' +
+        '<div class="field span-full"><label>Opomba</label><input class="input" id="mt-note" placeholder="npr. montaža desk, drugi dan" /></div>' +
+        '</div><p class="hint">Ure veljajo za ekipo kot celoto — dva monterja pomenita dve urni postavki na uro.</p>',
+      footer: '<button class="btn btn-ghost" data-close>Prekliči</button><button class="btn btn-primary" id="mt-save">Shrani ure</button>',
+    });
+    m.querySelector('#mt-save').addEventListener('click', async function () {
+      var date = m.querySelector('#mt-date').value;
+      var from = m.querySelector('#mt-from').value || '07:00';
+      var to = m.querySelector('#mt-to').value || '15:00';
+      var minutes = Math.round((new Date('2000-01-01T' + to) - new Date('2000-01-01T' + from)) / 60000);
+      if (!(minutes > 0)) return toast('Konec mora biti za začetkom.', 'err');
+      try {
+        var row = await api('/time_entries', {
+          method: 'POST',
+          body: {
+            project_id: Number(projectId), schedule_id: null, crew: m.querySelector('#mt-crew').value.trim(),
+            started_at: date + ' ' + from, ended_at: date + ' ' + to, minutes: minutes,
+            note: m.querySelector('#mt-note').value.trim(),
+          },
+        });
+        S.data.time_entries = [row].concat(S.data.time_entries || []);
+        closeModal(); toast('Ure so dodane (' + hr(minutes) + ' h).'); renderMargins();
+      } catch (e) { toast(e.message, 'err'); }
+    });
+  }
+
+  // ── urne postavke ────────────────────────────────────────────────────────
+  function openRates() {
+    var rows = (S.data.crew_rates || []).slice().sort(function (a, b) { return a.name.localeCompare(b.name); });
+    var m = openModal({
+      title: 'Urne postavke ekip',
+      subtitle: 'Lastna cena dela po osebi — iz nje se računa strošek zabeleženih ur.',
+      body: rows.length ? '<div class="table-wrap"><table class="tbl mg-mini"><thead><tr><th>Član ekipe</th>' +
+        '<th class="num">Urna postavka (€/h)</th></tr></thead><tbody>' + rows.map(function (r) {
+          return '<tr><td>' + esc(r.name) + '</td><td class="num" style="width:170px">' +
+            '<input class="input mg-rate" data-rate-id="' + r.id + '" type="number" step="0.5" value="' + num(r.rate) + '" style="text-align:right" /></td></tr>';
+        }).join('') + '</tbody></table></div>' : '<p class="sub">Ekipe še niso vnesene — dodajte jih v terminu.</p>',
+      footer: '<button class="btn btn-ghost" data-close>Prekliči</button><button class="btn btn-primary" id="mr-save">Shrani postavke</button>',
+    });
+    m.querySelector('#mr-save').addEventListener('click', async function () {
+      var inputs = Array.from(m.querySelectorAll('[data-rate-id]'));
+      try {
+        for (var i = 0; i < inputs.length; i++) {
+          var id = inputs[i].dataset.rateId;
+          var val = num(inputs[i].value);
+          var cur = (S.data.crew_rates || []).find(function (x) { return Number(x.id) === Number(id); });
+          if (cur && num(cur.rate) !== val) {
+            var row = await api('/crew_rates/' + id, { method: 'PUT', body: { rate: val } });
+            Object.assign(cur, row);
+          }
+        }
+        closeModal(); toast('Urne postavke so shranjene.'); renderMargins();
+      } catch (e) { toast(e.message, 'err'); }
+    });
+  }
+
+  // ── merjenje časa (uporablja planer in seznam terminov) ──────────────────
+  function openEntry(scheduleId) {
+    return (S.data.time_entries || []).find(function (t) {
+      return Number(t.schedule_id) === Number(scheduleId) && !t.ended_at;
+    });
+  }
+
+  function timeInfo(ev) {
+    var entries = (S.data.time_entries || []).filter(function (t) { return Number(t.schedule_id) === Number(ev.id); });
+    var minutes = entries.reduce(function (s, t) { return s + num(t.minutes); }, 0);
+    var running = entries.some(function (t) { return !t.ended_at; });
+    return { minutes: minutes, running: running, open: entries.find(function (t) { return !t.ended_at; }) };
+  }
+
+  async function toggleTime(ev, onDone) {
+    var st = timeInfo(ev);
+    try {
+      if (st.running) {
+        var res = await api('/schedule/' + ev.id + '/stop', { method: 'POST' });
+        var row = (S.data.time_entries || []).find(function (t) { return Number(t.id) === Number(res.id); });
+        if (row) Object.assign(row, res);
+        else S.data.time_entries = [res].concat(S.data.time_entries || []);
+        ev.status = 'planirano';
+        toast('Čas ustavljen · ' + hr(res.minutes) + ' h v tem kosu.');
+      } else {
+        var res2 = await api('/schedule/' + ev.id + '/start', { method: 'POST' });
+        var found = (S.data.time_entries || []).find(function (t) { return Number(t.id) === Number(res2.id); });
+        if (found) Object.assign(found, res2);
+        else S.data.time_entries = [res2].concat(S.data.time_entries || []);
+        if (ev.status === 'planirano') ev.status = 'v_teku';
+        toast('Štoparica teče — ekipa ' + (ev.crew || 'Roksal') + '.');
+      }
+      if (typeof onDone === 'function') onDone();
+    } catch (e) { toast(e.message, 'err'); }
+  }
+
+  // ══ javni vmesnik ════════════════════════════════════════════════════════
+  window.renderMargins = renderMargins;
+  window.openMarginDetail = openMarginDetail;
+  window.marginTimeInfo = timeInfo;
+  window.marginToggleTime = toggleTime;
+  window.marginFor = marginFor;
+})();

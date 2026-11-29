@@ -1,0 +1,424 @@
+# Roksal · prodajna pisarna (WPC WoodCore, Kranj)
+
+Poslovna aplikacija za **prodajno pisarno in vodstvo Roksala** — od povpraševanja prek
+ponudbe in naročila do dobave, montaže in plačanega računa. Namenjena je izključno
+zaposlenim v prodaji, računovodstvu in na terenu; **kupci** v aplikacijo ne vstopajo, **monterji** pa
+dobijo svojo, zoženo vlogo (svoji termini, material brez cen, svoje ure) — glej v2.8.
+
+## Dostava
+
+* **Produkcija (prava uporaba)** — VPS z Ubuntu, Node 20, systemd + Caddy (HTTPS), SQLite v
+  `/var/lib/roksal`, nočne kopije. Koraki po vrstnem redu: [`deploy/README-DEPLOY.md`](deploy/README-DEPLOY.md)
+  (`deploy/` vsebuje `roksal.service`, `Caddyfile`, `deploy.sh`, `backup.sh`, `ecosystem.config.js` za pm2).
+* **Demo za predstavitev** — statična samostojna različica na Vercelu (brez strežnika in baze),
+  `vercel.json` je pripravljen; podrobnosti v 9. poglavju navodil za dostavo.
+* **CI** — `.github/workflows/ci.yml`: sintaksa, zagon strežnika, preverjanje `/api/health`, `e2e.js`
+  in gradnja samostojne različice ob vsakem pushu v `main`.
+
+## Zagon
+
+```bash
+cd roksal
+npm install        # če še ni nameščeno
+npm start          # http://localhost:3000
+```
+
+Ob prvem zagonu se baza samodejno ustvari v `data/roksal.db` in napolni z demo podatki.
+Za ponastavitev na začetno stanje preprosto izbrišite mapo `data/` in znova zaženite strežnik.
+
+### Demo prijava
+
+| Vloga | E-pošta | Geslo |
+| --- | --- | --- |
+| Vodja prodaje (admin) | `rok@roksal.si` | `demo123` |
+| Prodaja | `nina@roksal.si` | `demo123` |
+| Računovodstvo | `petra@roksal.si` | `demo123` |
+| Monter | `igor@roksal.si` | `demo123` |
+
+Vsaka vloga vidi svoj del aplikacije — monter na terenu dobi svoje termine in material **brez cen in marž**,
+računovodstvo račune (izda, popravi, izvozi), prodaja vse prodajno, a računov ne piše. Pravila se preverjajo
+na strežniku (403), UI pa gumbe le skrije — glej v2.8 spodaj.
+
+## Kaj vsebuje
+
+**Zajem s terena** — monter s telefona: fotografija + dve meri → plan, material, vijaki, montaža (glej v2.9).
+
+**Skica s terena** — monter riše s prstom po praznem listu, orodja pa vstavljajo stebre, deske, dimenzije
+in simbole; shrani, natisne A4 ali kopira povzetek (glej v3.0).
+
+**Meritveni listi** — natisljivi A4 listi za **fasado, ograjo in teraso** za monterja brez telefona:
+mere, skica v mreži 5 mm, kontrolni seznam in podpis; izpolnjen list se vnese v zajem ali skico (glej v3.2).
+
+**Ponudbe** — pošiljanje stranki po e-pošti s povezavo za potrditev, tisk/PDF ponudbe A4 (glej v3.2).
+
+**Planer** — tedenski pregled montaž po ekipah s povleci-in-spusti (glej v2.4).
+
+**Nadzorna plošča** — aktivna naročila, odprte ponudbe z vrednostjo, mesečni prihodki, zapadli računi,
+prihajajoče dobave in montaže, prodajni lijak po statusih, opozorila o nizki zalogi in kronologija aktivnosti.
+
+**Naročila** — celoten prodajni tok (povpraševanje → ponudba poslana → naročeno → dobava/montaža →
+zaključeno), kupec, vrsta izdelka (terasa, ograja, fasada, pregradna stena, napušč), naslov, termin in vrednost.
+
+**Kupci** — kartice fizičnih oseb in podjetij (B2B) z davčno številko, kontakti, naslovi,
+številom naročil in skupno vrednostjo posla.
+
+**Ponudbe** — samodejno številčenje (`PON-2026-0xx`), urejevalnik postavk (opis, količina, enota, cena)
+z živim izračunom skupnega zneska, veljavnost in status (osnutek / poslano / sprejeto / zavrnjeno).
+
+**Dobave in montaže** — planirane dobave materiala, montaže in ogledi z datumom, uro, ekipo
+in statusom; prihajajoči termini so vedno na vrhu.
+
+**Skladišče** — zaloga WoodCore desk, profilov, podkonstrukcije in pribora z enotami (m², m, kos),
+ceno, minimalno zalogo in hitrim prilagajanjem zaloge (±) neposredno v tabeli.
+
+**Računi** — izdani računi, roki plačila, označevanje kot plačano in samodejno opozarjanje na zapadlosti.
+
+**Izmere iz fotografije → meritveni list** — prodajnik naloži fotografijo balkona, terase ali fasade,
+označi eno znano mero (npr. višina ograje 100 cm), nato pa z **Orisom** klikne po vogalih (ali z
+**Pravokotnikom** v dveh klikih). Klik se sam pripne na najbližji rob na fotografiji. Iz obrisa se
+samodejno sestavi **meritveni list A4** v merilu z:
+- **tlorisom** — obris z merami po stranicah, smerjo desk, nosilci in stebri, površino v m²,
+- **pogledom** — dolžina, višina, število stebrov in polj z razmiki,
+- **prerezom konstrukcije** — deska 140×25, nosilec 50×30, razmik in višina od tal,
+- **fotografijo z meritvami**, količinami za ponudbo in oceno vrednosti.
+
+List se izvozi v SVG, natisne ali shrani kot PDF, količine pa se z enim klikom pretvorijo v **ponudbo**
+(postavke v m² / m / kos). Monterju tako ni treba več ročno skicirati tehnične risbe — dobi jo iz fotografije.
+Vrste izdelkov: ograja, terasa, fasada, pregradna stena, napušč.
+
+**Izmere iz fotografije (v1.7)** — ena referenca znane mere kalibrira fotografijo, oris
+(vogali ali pravokotnik v dveh klikih) pa se spremeni v meritveni list A4. Oznake so narisane kot
+prave kóte s puščicami in podaljški, razbremenjene prekrivanja (prioriteta: referenca → širina →
+višina → ostalo), z **lupo 2,6×** za natančno postavljanje točk in povzetkom Širina / Višina /
+Površina / Obseg. **Perspektiva (v1.9)** — poševna fotografija ni več ovira: s klikom na **štiri vogale znanega
+pravokotnika** in vpisom njegove širine ter višine se izračuna homografija ravnine. Vse nadaljnje
+mere (in celoten tloris na listu) se računajo v pravi ravnini, ne v pikslih — tako kot pri
+ImageMeter Pro ali »calibrate« v Bluebeam. Nastavitev se shrani skupaj z izmero (`persp`),
+kalibracija je izpisana tudi v naslovnem bloku meritvenega lista.
+
+V urejevalniku (v1.8) so še: **vleka obstoječih točk** (z lupo in pripenjanjem), **razveljavi/ponovi**
+(Ctrl+Z / Ctrl+Shift+Z), **veriga meritev** (klikajte po stebrih — vsak razmik se izmeri sam),
+**Shift** za vodoravno/navpično zaklepanje in **vnos točne mere s terena** (fotografija da postavitev,
+meter ali laser da številko; takšna mera dobi prednost in na listu oznako ✓). Meritveni list ima
+merilo in trak meritev. Podrobnosti in kaj smo prevzeli od ImageMeter, Photo Measures in pravil
+dimenzioniranja: `RAZISKAVA-meritve-UI.md`.
+
+### v3.2 — Iz zajema v risbo in ponudbo, pošiljanje ponudbe, meritveni listi za tisk
+
+Trije koraki, ki jih je manjkalo med terenom in pisarno:
+
+* **Iz zajema naprej** — v zajemu s terena je pod planom kartica s povzetkom materiala in montaže
+  (isti motor `wsCompute` kot Delavnica) ter gumbi **Ustvari delavniško risbo** in **Ustvari ponudbo**
+  (`PON-2026-xxx`). Zajem ostane povezan — kartica izpiše »Risba #N« in »Ponudba #N«, v seznamu izmer pa
+  sta povezavi shranjeni (`measurements.drawing_id / quote_id`). Ponoven klik = nova revizija risbe.
+* **Pošlji ponudbo** — gumb ✉ v seznamu ponudb: prejemnik, zadeva, sporočilo in povezava za potrditev;
+  strežnik ustvari `accept_token`, zapiše obvestilo (`notifications`, e-pošta/ponudba), označi ponudbo kot
+  **poslano** (`sent_at`, `sent_to`) in vrne povezavo. V istem oknu **Natisni / PDF** — ponudba A4 z glavo,
+  kupecem, objektom, postavkami, DDV 22 %, opombami in nogo (veljavnost, TRR, sklic).
+* **Meritveni listi** (`#/forms`) — za monterja, ki **nima telefona ali tablice**: doma natisne prazen list
+  A4 za **fasado, ograjo ali teraso**, na objektu meri z metrom in piše vanj. List ima **glavo s podatki
+  naročila in stranke**, polja, **enaka poljem v aplikaciji** (dolžina, višina, razmik stebrov/nosilcev,
+  širina deske in reža, podlaga, sidra), tabelo odsekov/odprtin, **mrežo za skico 5 × 5 mm**, opombe,
+  **kontrolni seznam**, polje »za pisarno — vneseno v aplikacijo« in podpisa. Trije listi se natisnejo
+  skupaj (vsak na svoji strani) ali posamezno, s predogledom. Izpolnjen list se vnese v **Zajem s terena**
+  ali **Skico** — mere so iste, zato ni prevajanja in izgube.
+
+Podrobnosti: [`IZ-ZAJEMA-V-PONUDBO-v3.2.md`](IZ-ZAJEMA-V-PONUDBO-v3.2.md),
+[`MERITVENI-LISTI-v3.2.md`](MERITVENI-LISTI-v3.2.md).
+
+### v3.1 — Iz skice v delavnico in ponudbo
+
+Skica ni več slepa ulica: v stranskem stolpcu je kartica **»Iz skice naprej«**.
+
+* **Izpeljane mere** — dolžina, višina in razmik stebrov se preberejo iz risbe (dimenzije imajo prednost,
+  sicer širina risbe in razpored stebrov); pri vsaki piše **vir**, vse tri je mogoče popraviti.
+* **Material po risbi** — vrstice iz razrezne liste z kosi, palicami, maso in zneskom (monter vidi brez cen).
+* **Opozorila** — razmik nad dovoljeno mejo (ograja 150 cm, nosilci terase 40 cm) opozori pred prenosom.
+* **Ustvari delavniško risbo** (R1; ponoven klik = nova revizija) in **Ustvari ponudbo iz razreza**
+  (`PON-2026-xxx` kot osnutek). Skica ostane povezana — v seznamu sta znački **„risba #“** in **„ponudba #“**,
+  risbo pa odpreš kar iz skice.
+* **Monter** vidi mere in popis **brez cen**; namesto risbe ima **»Oddaj skico v pisarno«**.
+
+Ker prenos uporabi isti model kot Delavnica (`wsCompute`), so količine v skici, risbi, razrezu in ponudbi
+identične. Podrobnosti: [`IZ-SKICE-V-DELAVNICO-v3.1.md`](IZ-SKICE-V-DELAVNICO-v3.1.md).
+
+### v3.0 — Skica s terena: ročno risanje na praznem listu, z orodji, ki vstavljajo
+
+Monter ne potrebuje več bloka in svinčnika (`#/sketch`): na telefonu riše **s prstom po mrežastem listu**,
+a z orodji, ki **vstavljajo prave elemente** — stebre, deske, dimenzije, simbole in opombe.
+
+* **Risanje**: pero, črta, pravokotnik, deska (debela črta v debelini deske), steber, simbol, opomba, brisanje,
+  razveljavi/ponovi; mreža 25/50/100 cm, pripenjanje, merilo 30–140 px/m in merilna palica.
+* **Vstavi po merah**: vpišeš dolžino in kot → deska, dimenzija ali **cela vrsta stebrov z izbranim razmikom**.
+* **Kalibracija**: dvakrat klikni na dimenzijo in vpiši pravo mero z metra — po njej se premeri vsa risba.
+* **Povzetek**: stebri, deske (+ skupna dolžina), dimenzije (+ najdaljša), simboli, opombe in opozorila
+  (npr. »dimenzija ni preverjena z metrom«).
+* **Izhod**: *Moje skice* (monter vidi svoje), **tisk A4** s popisom, **kopija povzetka** za SMS/Viber, izvoz SVG.
+
+Podrobnosti in vzorec po ArcSite/MagicPlan: [`SKICA-v3.0.md`](SKICA-v3.0.md); prenos naprej v risbo in ponudbo: [`IZ-SKICE-V-DELAVNICO-v3.1.md`](IZ-SKICE-V-DELAVNICO-v3.1.md).
+
+### v2.9 — Zajem s terena: iz fotografije do materiala, vijakov in montaže
+
+Monterjev del aplikacije (`#/capture`): **slika + dve meri z metra → plan, material, vijaki in koraki
+montaže**. V petih korakih (fotografija, mere, plan, material in vijaki, montaža) monter dobi:
+
+* **plan narisan na fotografiji** v pravi perspektivi (stebri, deske) — namesto ročne skice,
+* **razrezno listo** z istim motorjem kot delavnica (kosi, palice, odpadek, masa, vrednost),
+* **vijačni načrt**: kateri vijak ali sidro, kam, na koliko cm, koliko kosov — s formulo pri vsaki vrstici,
+  sidra glede na podlago (beton, opeka, les, ploščice, kovina, zemlja),
+* **korake montaže** s številkami in kontrolnim seznamom ter seznam orodja,
+* **preverjanje zaloge** v pravi enoti (palice, paketi) in opozorilo, kaj manjka,
+* **zaupanje v izračun** (vir vsake mere, kontrola pri meri +2 %), **tisk A4** in **kopijo povzetka** za SMS/Viber.
+
+Zajem se shrani v meritve, monter vidi svoje, pisarna vse; postopek in pravila:
+[`ZAJEM-TERENA-v2.9.md`](ZAJEM-TERENA-v2.9.md).
+
+### v2.8 — Pravice po vlogah in izvoz v računovodstvo
+
+**Štiri vloge** (administrator, prodaja, računovodstvo, monter) z matriko pravic, ki se preverja na
+strežniku — vsaka zahteva brez pravice vrne **403**, UI pa strani in gumbe zrcali (zaklenjena stran
+pokaže ključavnico z razlago). Monter vidi **samo svoje termine** in material **brez cen**, štoparico
+lahko zažene le na svojem terminu; računovodstvo račune izda in popravi (briše jih le administrator);
+prodaja računov ne piše. Na strani **Računi** je gumb **Izvoz za računovodstvo**: obdobje in status,
+predogled, seštevki ter CSV z osnovo, **DDV 22 %** in skupaj — podpičje, decimalna vejica in UTF-8 BOM,
+da se v slovenskem Excelu odpre brez preoblikovanja. Podrobnosti, matrika in preizkusi:
+[`VLOGE-IN-IZVOZ-v2.8.md`](VLOGE-IN-IZVOZ-v2.8.md).
+
+### v2.7 — Naročilnice dobaviteljem iz razrezne liste
+
+**Naročilnice** (`#/orders`) naredijo iz razrezne liste nakupovalni seznam: potreba po posameznem
+profilu, zmanjšana za **zalogo** in **odprta naročila**, združena **po dobavitelju**. Naročilnica gre
+skozi stanja *osnutek → poslano → delno prejeto → prejeto → zaključeno / preklicano*, ob prevzemu pa
+se količina zapiše na postavko in **poveča zalogo** v skladišču. Vsaka naročilnica se natisne kot A4
+dokument. Podrobnosti (in kaj smo prevzeli od ERP praks): [`NAROCILNICE-v2.7.md`](NAROCILNICE-v2.7.md).
+
+### v2.6 — Čas montaže in marža po poslu
+
+Na terminu zaženete **štoparico** (kartica v Planerju ali ikona ⏱ v vrstici *Dobav in montaž*), ure pa
+lahko vpišete tudi **ročno** za nazaj. Nova stran **Čas in marža** (`#/margins`) pokaže po naročilih:
+prihodek (zadnja sprejeta ponudba), material po **nabavni ceni postavk**, strošek dela (ure × urne
+postavke ekip), druge stroške (prevoz, oder …) in **maržo** v evrih in odstotkih. Klik na vrstico
+odpre razčlenitev s postavkami, vsemi vnosi časa in stroški. Podrobnosti in formule:
+[`CAS-MARZA-v2.6.md`](CAS-MARZA-v2.6.md).
+
+### v2.5 — Obveščanje stranke iz termina (SMS / e-pošta)
+
+Iz vsakega termina (v seznamu **Dobave in montaže** ali na kartici v **Planerju**) odprete dialog
+**Obvesti stranko**: SMS ali e-pošta, prejemnik iz kartoteke (in urejljiv), slovenske predloge
+(opomnik, potrditev, prestavitev, zaključek, prosto sporočilo) s polji `{ime}`, `{datum}`, `{ura}`,
+`{naslov}`, `{ekipa}`, predogled sporočila in števec dolžine SMS. Gumb **Obvesti** v planerju
+pripravi opomnik za vse še neobveščene termine izbranega tedna. Vsako obvestilo se zabeleži
+(status `Zabeleženo`, ker v demo namestitvi ni ponudnika) in termin dobi **zvonec**; kartica
+*Zadnja obvestila* hrani zgodovino. Resnično pošiljanje se vklopi z `SMS_WEBHOOK_URL` /
+`MAIL_WEBHOOK_URL`. Podrobnosti: [`NOTIFIKACIJE-v2.5.md`](NOTIFIKACIJE-v2.5.md).
+
+### v2.4 — Planer montaž (teden, ekipe, vlečenje)
+
+Nova stran **Planer** (`#/planer`): mreža *ekipe × dnevi* za izbrani teden, kartice terminov z uro,
+vrsto (dobava / montaža / ogled) in člani ekipe. Kartice **povlečete** v drug dan ali k drugi ekipi —
+sprememba se takoj shrani (ob napaki se vrne). Naročila brez termina so v pasu **Neplanirano**;
+povlecite jih v teden in termin se ustvari. Klik na kartico odpre obrazec, prazna celica pa ponudi
+**+** z prednastavljenim datumom in ekipo. Deluje z miško in s prstom, mobilno mreža drsi.
+Podrobnosti: [`PLANER-v2.4.md`](PLANER-v2.4.md).
+
+### v2.3 — 3D / živa povezava za stranko
+
+Na strani za potrditev je nova kartica **Predogled v živo**: stranka vrti svojo konstrukcijo v 3D
+(miška ali prst), izbere izvedbo (teak / rjava / antracit) in vidi mere ter število kosov. Model se
+sestavi **iz istih parametrov kot delavniška risba** — ograja 18 m pokaže 16 stebrov in 90 desk,
+terasa 27 desk in 11 nosilcev. V pisarni je isti predogled v *Ponudbe → Različice → 3D predogled*,
+risbo pa ponudbi dodelite v obrazcu (*Delavniška risba*). Brez zunanjih knjižnic, deluje tudi v
+samostojni različici. Podrobnosti: [`3D-ZIVA-POVEZAVA-v2.3.md`](3D-ZIVA-POVEZAVA-v2.3.md).
+
+### v2.2 — Revizije ponudbe A/B/C
+
+Ena ponudba, več izvedb: pri ponudbi kliknete ikono **Različice** in dobite pregled **A / B / C** z
+opisom »kaj je drugače«, zneskom in **razliko proti osnovni** (`+225,00 €`). Gumb *Ustvari* naredi
+novo različico s kopijo postavk (do F). V seznamu ponudb je pri skupini prikazana najnovejša (ali
+potrjena) različica z oznako `A/B/C`; stranka na isti javni povezavi dobi **zavihke različic** in
+potrdi točno eno — ostale se samodejno označijo **»Ni izbrana«**. Podrobnosti:
+[`REVIZIJE-PONUDBE-v2.2.md`](REVIZIJE-PONUDBE-v2.2.md).
+
+### v2.1 — Spletna potrditev ponudbe (link + QR + podpis)
+
+Stranka potrdi ponudbo **brez prijave**: prodajalec v seznamu ponudb klikne ikono **QR**, dobi
+povezavo `…/potrditev.html?t=<token>` in QR kodo za telefon. Stranka vidi ponudbo s postavkami,
+vpiše ime, se **podpiše s prstom** in potrdi. Roksal dobi sled soglasja — **ime, datum, uro in IP**,
+podpis pa ostane v ponudbi; status se samodejno prestavi na **Sprejeto**, naročilo pa v
+**Naročeno**. V tabeli ponudb je nov stolpec **Potrditev**. Podrobnosti:
+[`POTRDITEV-PONUDBE-v2.1.md`](POTRDITEV-PONUDBE-v2.1.md).
+
+### v2.0 — Delavnica: delavniška risba in razrezna lista
+
+Nova stran **Delavnica** (`#/workshop`) iz nekaj mer izdela **delavniško risbo A4**: pogled/tloris z
+razporedom stebrov in desk, prerez sestave, **razrezno listo** z dolžinami in kosi, številom palic,
+**odpadkom v %**, maso ter oceno materiala in montaže. Risba ni narisana, ampak izračunana iz
+parametričnega modela petih sistemov (ograja, terasa, napušč, fasada, pregradna stena) — enako
+načelo, kot ga uporablja CAD60.
+
+- Gumb **Delavniška risba** v urejevalniku izmere prenese dolžino iz orisa in višino;
+- urejevalnik kaže **izračun v živo** (polja, stebri, kosi, palice, odpadek, masa, cena) in mini risbo;
+- vsaka sprememba mer dvigne **revizijo** (R1 → R2) in se zapiše v risbo;
+- izvoz: **Natisni / PDF** (A4 ležeče), **SVG**, **razrez CSV** za Excel, **V ponudbo** s količinami.
+
+Podrobnosti (modeli, algoritem razreza, preverjene številke, omejitve): `DELAVNICA-v2.0.md`.
+
+### Konkurenca
+
+Dva pregledana sistema in primerjava z nami (29. 11. 2026):
+
+- `ANALIZA-konkurenca.md` — **glavni dokument**: Smart Glazier Business in CAD60, tritočkovna
+  primerjava po sklopih, kaj se naučimo, združen načrt razvoja v2.0 (delavniška risba + razrezna
+  lista, spletna potrditev ponudbe, revizije, 3D povezava, planer).
+- `PRIMERJAVA-smart-glazier.md` — podrobni profil Smart Glazierja in njegovega procesa.
+- `DELAVNICA-v2.0.md` — delavniška risba, parametrični modeli, razrez, revizije (v2.0).
+
+**Terenski paket** — gumb pri vsakem naročilu in terminu sestavi **A4 paket za ekipo**: podatki o
+kupcu, naslovu in terminu, QR koda, pomanjšan meritveni list, **pakirna lista** iz izmere, **checklista
+montaže** (10 točk s prostorom za fotografijo) in **primopredajni zapisnik** s podpisi. Natisne se kot
+PDF ali prenese kot SVG.
+
+**Evidenca montaže** — pri terminu: kljukice po checklisti (vsaka točka lahko dobi fotografijo),
+fotografije **pred in po** montaži, **podpis kupca** na zaslonu, opombe in pomanjkljivosti. Ob zaključku
+se termin označi kot opravljen, po potrebi zaključi naročilo in **pripravi račun iz sprejete ponudbe**;
+iz vsega nastane **Poročilo o montaži** (A4) s fotografijami, podpisom in številko računa —
+dokumentacija za 15-letno garancijo.
+
+**Iskanje** — globalno iskanje po naročilih, kupcih in ponudbah (tudi s `Ctrl`/`Cmd` + `K`).
+
+## Tehnična zasnova
+
+| Sloj | Tehnologija |
+| --- | --- |
+| Vmesnik | Vanilla JS SPA (brez ogrodja), ročno pisana CSS, brez zunanjih odvisnosti |
+| Strežnik | Node.js + Express, REST API |
+| Baza | SQLite (`better-sqlite3`), WAL način, tuji ključi; fotografije do 15 MB |
+| Avtentikacija | JWT (12 h seja) + `bcrypt` zgostitev gesel |
+| Podatki | Trajna hramba v `data/roksal.db` |
+
+### API
+
+```
+POST   /api/auth/login          prijava → JWT
+GET    /api/auth/me             trenutni uporabnik
+GET    /api/dashboard           statistika, lijak, termini, nizka zaloga, aktivnost
+GET    /api/search?q=           globalno iskanje
+
+GET    /api/:resource           seznam  (clients, projects, quotes, schedule, materials, invoices,
+                                 drawings, measurements, field_reports, notifications, time_entries,
+                                 crew_rates, project_costs, suppliers, activity)
+                                 ↳ meritve vsebujejo tudi zajeme s terena (system, substrate, payload, status)
+GET    /api/purchase_orders     naročilnice s postavkami, dobaviteljem in naročilom
+POST   /api/purchase_orders                    nova naročilnica (številka se dodeli sama)
+POST   /api/purchase_orders/:id/issue          osnutek → poslano
+POST   /api/purchase_orders/:id/receive        prevzem po postavkah → poveča zalogo
+POST   /api/purchase_orders/:id/close|cancel   zaključek ali preklic ostanka
+GET    /api/:resource/:id       posamezen zapis
+POST   /api/:resource           ustvari
+PUT    /api/:resource/:id       posodobi
+DELETE /api/:resource/:id       izbriši
+
+POST   /api/invoices/:id/pay    označi račun kot plačan
+POST   /api/materials/:id/adjust  prilagodi zalogo ({ delta })
+
+POST   /api/quotes/:id/share    ustvari/vrne javno povezavo za potrditev ponudbe
+POST   /api/quotes/:id/revision nova različica ponudbe (A→B→C) s kopijo postavk
+POST   /api/schedule/:id/notify obvesti stranko o terminu (SMS/e-pošta) → zapis v evidenco
+POST   /api/schedule/:id/start  zažene štoparico na terminu → vnos v time_entries
+POST   /api/schedule/:id/stop   ustavi štoparico, izračuna minute
+GET    /api/public/quote/:token            (javno, brez prijave) ponudba + model za 3D
+POST   /api/public/quote/:token/accept     (javno) potrditev s podpisom → ime, datum, IP
+```
+
+Vsi `/api/*` končni točki razen prijave in obeh `/api/public/quote/*` zahtevajo glavo
+`Authorization: Bearer <token>`. Vsaka pot je vezana na **matriko pravic po vlogah** (`POLICY` +
+`NARROW` v `server.js`): klic brez pravice vrne `403`, monter pa v seznamih dobi le svoje zapise in
+brez cen (`scopeRows`). Javni poti vrneta samo podatke ene ponudbe (brez seznamov in notranjih opomb),
+dostop pa omogoča 96-bitni naključni token. Podrobnosti o pravicah:
+[`VLOGE-IN-IZVOZ-v2.8.md`](VLOGE-IN-IZVOZ-v2.8.md).
+
+## Uporabniška izkušnja
+
+- **Optimistične posodobitve** — brisanje vrstice, sprememba zaloge in označevanje računa kot
+  plačanega se v vmesniku zgodijo takoj, ob napaki pa se stanje samodejno povrne.
+- **Stanja nalaganja** — skeleti tabel in nadzorne plošče med pridobivanjem podatkov.
+- **Prazna stanja** — jasna sporočila in gumb za prvi vnos, ločeno od »ni zadetkov« pri iskanju.
+- **Obvestila** — toast sporočila o uspehu in napakah, potrditvena okna pred brisanjem.
+- **Odziven dizajn** — namizje, tablica in telefon (drsni meni, prilagojene tabele in obrazci).
+- **Delovanje v vdelanem predogledu** — seja se ob blokiranem `localStorage` (sandbox iframe)
+  samodejno hrani v pomnilniku, strežnik pošilja glave CORS, žeton pa sprejme tudi prek poizvedbe
+  (`?token=`), če posrednik odstrani glavo `Authorization`. Prijava tako deluje tudi v predogledu.
+
+## Struktura
+
+```
+roksal/
+├── server.js         REST API, avtentikacija, CRUD, statistika
+├── db.js             shema SQLite + demo podatki
+├── public/
+│   ├── index.html
+│   ├── styles.css    oblikovanje in odzivnost
+│   ├── app.js        SPA: usmerjanje, pogledi, obrazci, optimistične akcije
+│   ├── notify.js     obveščanje stranke (SMS/e-pošta): predloge, dialog, zgodovina
+│   ├── margins.js    čas montaže, urne postavke, marža po poslu
+│   ├── orders.js     naročilnice: neto potreba, prevzem, A4 dokument
+│   ├── capture.js    zajem s terena (fotografija, mere, plan, material, montaža)
+│   ├── sketch.js     skica s terena (ročno risanje z orodji) in prenos v risbo/ponudbo
+│   ├── forms.js      meritveni listi za tisk (fasada, ograja, terasa)
+│   ├── workshop.js   delavniška risba in razrezna lista
+│   ├── quote3d.js    predogled konstrukcije v 3D
+│   ├── measure.js    izmere iz fotografije
+│   └── fieldpack.js  terenski paket (A4 + QR)
+├── standalone/
+│   └── Roksal-demo.html   samostojna različica brez strežnika (ena datoteka)
+├── build-standalone.js    gradnja samostojne različice
+├── data/roksal.db    trajna baza (nastane ob prvem zagonu)
+└── shots/            posnetki zaslona za pregled
+```
+
+## Če strežnik ni dosegljiv
+
+Aplikacija se **samodejno preklopi na vgrajene demo podatke** (`public/local-api.js`), kadar:
+- predogled teče brez omrežja (datoteka `file://`, vdelan dokument),
+- posrednik odstrani glave ali vrne HTML namesto JSON-a,
+- strežnik ne teče.
+
+Prijava v tem načinu vedno uspe (`rok@roksal.si` / `demo123`), na prijavni strani pa je tudi
+gumb **»Vstopi brez strežnika (demo)«**. Spremembe se hranijo v pomnilniku do osvežitve strani.
+
+## Samostojna različica (za predogled datoteke)
+
+`standalone/Roksal-demo.html` je **ena sama datoteka** (~115 kB), ki vsebuje oblikovanje,
+logiko in demo bazo. Deluje brez strežnika in brez omrežja, zato jo lahko odprete neposredno
+v predogledovalniku datotek ali dvokliknete lokalno.
+
+```bash
+node build-local-api.js      # osveži vgrajene demo podatke iz baze
+node build-standalone.js     # zgradi samostojno datoteko iz public/
+```
+
+Razlika: v samostojni različici se spremembe hranijo v pomnilniku brskalnika (ob osvežitvi
+se povrne začetno stanje), medtem ko prava aplikacija (`npm start`) shranjuje v SQLite.
+
+## Razvojni pripomočki
+
+V mapi sta tudi dva preizkusna pripomočka (ne vplivata na delovanje aplikacije):
+
+```bash
+node e2e.js      # celotni tokovi prek brskalnika (Playwright): ustvari / uredi / izbriši, plačilo, zaloga
+                 # (od v2.9 preverja tudi monterjev pogled na zajem s terena)
+node shots.js    # posnetki zaslona v mapo shots/
+```
+
+Za njuno delovanje mora teči strežnik; Playwright je že med razvojnimi odvisnostmi.
+
+## Demo podatki
+
+10 strank, 11 naročil v vseh statusih, **10 ponudb** s postavkami (dve potrjeni na spletu — glej
+*Potrditev* v seznamu; `PON-2026-043` ima tri različice A/B/C in je povezana z risbo
+»Ograja 18 m – Hočevar« za 3D predogled), 5 delavniških risb z revizijami, 8 terminov, 12 materialov (trije pod
+minimumom), 6 računov (eden zapadel), **2 zajema s terena** in **1 ročno skico** (monterjev oddan zajem balkona
+425 × 110 cm in zajem s fotografijo stranke 425 × 100 cm, ki je povezan z risbo #16 in ponudbo
+`PON-2026-047` — ta je tudi zgled *poslane* ponudbe s povezavo za potrditev) — dovolj, da aplikacija ob prvem obisku deluje kot živa
+delavnica. Primer javne povezave iz dema:
+`/potrditev.html?t=95d2fa8e151034ffdbf41ce0` (ponudba `PON-2026-045`, potrjena).

@@ -1,0 +1,37 @@
+# Roksal · prodajna pisarna — systemd storitev
+# namestitev:  cp deploy/roksal.service /etc/systemd/system/roksal.service
+#              systemctl daemon-reload && systemctl enable --now roksal
+[Unit]
+Description=Roksal prodajna pisarna (Node/Express + SQLite)
+Documentation=https://github.com/robertpezdirc12-design/roksal-pisarna
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=roksal
+Group=roksal
+WorkingDirectory=/opt/roksal/app
+EnvironmentFile=/etc/roksal.env
+ExecStart=/usr/bin/node server.js
+Restart=always
+RestartSec=3
+TimeoutStopSec=10
+KillSignal=SIGTERM
+
+# omejitve pravic
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/roksal
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

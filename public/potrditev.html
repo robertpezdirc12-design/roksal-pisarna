@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="sl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Roksal · potrditev ponudbe</title>
+<style>
+  :root{
+    --ink:#1c1917; --ink-soft:#44403c; --muted:#78716c; --line:#e7e5e4; --line-soft:#f1eeea;
+    --amber:#b45309; --amber-soft:#fff7ed; --green:#15703a; --green-soft:#eefaf1; --red:#b91c1c;
+    --paper:#ffffff; --bg:#faf9f7;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+    -webkit-font-smoothing:antialiased; line-height:1.5;
+  }
+  .wrap{max-width:820px;margin:0 auto;padding:22px 18px 60px}
+  .top{display:flex;align-items:center;gap:12px;padding:6px 0 18px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  .mark{width:42px;height:42px;border-radius:12px;background:var(--amber);display:grid;place-items:center;flex:0 0 auto}
+  .brand h1{margin:0;font-size:16.5px;letter-spacing:-.2px}
+  .brand p{margin:0;font-size:10.5px;letter-spacing:.14em;color:var(--amber);font-weight:700}
+  .top .co{margin-left:auto;text-align:right;font-size:11.5px;color:var(--muted);line-height:1.45}
+  .card{background:var(--paper);border:1px solid var(--line);border-radius:16px;box-shadow:0 1px 2px rgba(28,25,23,.04);padding:20px 22px;margin-top:16px}
+  h2{margin:0 0 4px;font-size:21px;letter-spacing:-.5px}
+  .sub{margin:0;color:var(--muted);font-size:13px}
+  .chip{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:700;padding:4px 10px;border-radius:999px;background:#f5f2ee;color:var(--ink-soft)}
+  .chip.ok{background:var(--green-soft);color:var(--green)}
+  .chip.wait{background:var(--amber-soft);color:#9a3412}
+  .meta{display:grid;grid-template-columns:1fr 1fr;gap:12px 20px;margin-top:18px}
+  .meta .k{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:700}
+  .meta .v{font-size:13.5px;font-weight:600}
+  table{width:100%;border-collapse:collapse;margin-top:16px;font-size:13px}
+  thead th{text-align:left;font-size:10.5px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);padding:0 8px 8px;font-weight:700}
+  tbody td{padding:10px 8px;border-top:1px solid var(--line-soft);vertical-align:top}
+  td.num,th.num{text-align:right;white-space:nowrap}
+  tbody tr:hover{background:#fcfbf9}
+  .total{display:flex;justify-content:flex-end;gap:26px;margin-top:14px;padding-top:14px;border-top:2px solid var(--ink);font-size:15px}
+  .total b{font-size:19px;letter-spacing:-.4px}
+  .fine{margin:8px 0 0;font-size:11.5px;color:var(--muted)}
+  .terms{margin-top:18px;background:#fcfbf9;border:1px solid var(--line-soft);border-radius:12px;padding:13px 15px;font-size:12.5px;color:var(--ink-soft);white-space:pre-wrap}
+  .accept{margin-top:18px}
+  .accept h3{margin:0 0 4px;font-size:16px;letter-spacing:-.2px}
+  .sigbox{border:1.5px dashed #d6d2cc;border-radius:12px;background:#fff;margin-top:12px;position:relative;touch-action:none}
+  .sigbox canvas{display:block;width:100%;height:170px;border-radius:12px;cursor:crosshair}
+  .sigbox .ph{position:absolute;inset:0;display:grid;place-items:center;color:#b8b2aa;font-size:13px;pointer-events:none}
+  .row{display:flex;gap:10px;margin-top:12px;flex-wrap:wrap;align-items:center}
+  label.fl{display:block;font-size:12.5px;font-weight:600;margin-bottom:6px}
+  input[type=text]{width:100%;padding:11px 13px;border:1px solid #d6d2cc;border-radius:10px;font:inherit;font-size:14px;background:#fff}
+  input[type=text]:focus{outline:2px solid rgba(180,83,9,.25);border-color:var(--amber)}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:12px 20px;border-radius:11px;border:1px solid transparent;font:inherit;font-weight:650;font-size:14px;cursor:pointer;background:#f5f2ee;color:var(--ink)}
+  .btn.primary{background:var(--amber);color:#fff}
+  .btn.primary:disabled{opacity:.55;cursor:not-allowed}
+  .btn.ghost{background:#fff;border-color:#d6d2cc}
+  .err{margin-top:10px;font-size:12.5px;color:var(--red);font-weight:600}
+  .ok-panel{margin-top:14px;background:var(--green-soft);border:1px solid #bfe6c9;border-radius:12px;padding:16px 18px}
+  .ok-panel h4{margin:0 0 6px;font-size:15px;color:#14532d}
+  .ok-panel p{margin:2px 0;font-size:13px;color:#166534}
+  .ok-panel img{max-height:90px;margin-top:10px;border:1px solid #cfe9d6;border-radius:8px;background:#fff}
+  .brand-foot{display:flex;gap:14px;justify-content:space-between;margin-top:26px;font-size:11px;color:var(--muted);flex-wrap:wrap}
+  .center{text-align:center;padding:40px 10px}
+  .center h2{margin-bottom:8px}
+  .revtabs{display:flex;gap:8px;margin:18px 0 2px;flex-wrap:wrap}
+  .revtab{flex:1 1 150px;text-align:left;background:#fff;border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;cursor:pointer;font:inherit;min-width:0;transition:border-color .12s,background .12s}
+  .rev-flag.ok{background:#eefaf1;color:#14532d}
+  .revtab:hover{border-color:#d6d2cc;background:#fcfbf9}
+  .revtab.on{border-color:var(--amber);background:var(--amber-soft);box-shadow:0 0 0 1px var(--amber) inset}
+  .revtab .rl{display:flex;align-items:center;gap:7px;line-height:1.2;font-size:11px;font-weight:800;letter-spacing:.06em;color:var(--amber)}
+  .revtab .rv{display:block;font-size:12.5px;font-weight:600;color:var(--ink);margin-top:3px;line-height:1.35}
+  .revtab .rp{display:block;font-size:12px;color:var(--muted);margin-top:3px;font-variant-numeric:tabular-nums}
+  .revtab .rd{display:inline-block;font-size:10px;font-weight:700;color:var(--green);margin-top:3px}
+  .rev-flag{display:inline-flex;align-items:center;gap:6px;background:#f5f2ee;color:var(--ink-soft);border-radius:999px;padding:3px 10px;font-size:11.5px;font-weight:700;margin-bottom:10px}
+  /* 3D predogled */
+  .v3head{display:flex;align-items:flex-start;gap:10px;flex-wrap:wrap}
+  .v3head h3{margin:0;font-size:16px;letter-spacing:-.2px}
+  .v3head p{margin:2px 0 0;font-size:12.5px;color:var(--muted)}
+  .v3badge{margin-left:auto;display:inline-flex;align-items:center;gap:5px;background:#f5f2ee;border:1px solid var(--line);border-radius:999px;padding:3px 9px;font-size:10.5px;font-weight:800;letter-spacing:.07em;color:var(--ink-soft)}
+  .v3stage{margin-top:12px;border-radius:14px;background:linear-gradient(180deg,#fdfcfa 0%,#f6f3ee 100%);border:1px solid var(--line-soft);overflow:hidden}
+  .v3stage canvas{display:block;width:100%;height:320px;touch-action:none}
+  .v3bar{display:flex;align-items:center;gap:8px;margin-top:10px;flex-wrap:wrap}
+  .v3btn{display:inline-flex;align-items:center;gap:6px;background:#fff;border:1px solid var(--line);border-radius:9px;padding:7px 11px;font:inherit;font-size:12px;font-weight:600;color:var(--ink-soft);cursor:pointer}
+  .v3btn:hover{border-color:#d6d2cc;background:#fcfbf9}
+  .v3btn.on{background:var(--amber-soft);border-color:#f3d0ad;color:#9a3412}
+  .v3sw{display:inline-flex;gap:6px;margin-left:auto;align-items:center}
+  .v3sw .lbl{font-size:11px;color:var(--muted);font-weight:600;margin-right:2px}
+  .sw{width:24px;height:24px;border-radius:7px;border:2px solid #fff;box-shadow:0 0 0 1px var(--line);cursor:pointer;padding:0}
+  .sw.on{box-shadow:0 0 0 2px var(--amber)}
+  .v3meta{margin-top:8px;font-size:12px;color:var(--muted);display:flex;gap:12px;flex-wrap:wrap}
+  @media(max-width:560px){
+    .meta{grid-template-columns:1fr}
+    .card{padding:16px}
+    .total{gap:14px}
+    thead th:nth-child(3),tbody td:nth-child(3){display:none}
+  }
+  @media print{
+    body{background:#fff}
+    .card{box-shadow:none;border:0;padding:0;margin-top:10px}
+    .btn,#sigpad,.sig-actions{display:none!important}
+    .wrap{max-width:none;padding:0}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div class="mark" aria-hidden="true">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 3v18M20 3v18M4 8h16M4 16h16M9 8v8M15 8v8"/>
+      </svg>
+    </div>
+    <div class="brand">
+      <h1>Roksal</h1>
+      <p>WPC WOODCORE · KRANJ</p>
+    </div>
+    <div class="co">
+      Roksal d.o.o. · Ljubljanska cesta 24, 4000 Kranj<br />
+      04 201 55 20 · info@roksal.si · SI11223344
+    </div>
+  </div>
+
+  <div id="app">
+    <div class="card center"><h2>Nalagam ponudbo …</h2><p class="sub">Samo trenutek.</p></div>
+  </div>
+
+  <div class="brand-foot">
+    <span>Roksal d.o.o. · WPC WoodCore terase, ograje, fasade, pregradne stene in napušči</span>
+    <span>Ponudba velja do navedenega datuma. Cene v EUR.</span>
+  </div>
+</div>
+
+<script src="quote3d.js"></script>
+<script>
+(function () {
+  var initial = new URLSearchParams(location.search).get('t') || '';
+  var curToken = initial;
+  var root = document.getElementById('app');
+  var fmt = function (n) {
+    return new Intl.NumberFormat('sl-SI', { style: 'currency', currency: 'EUR', minimumFractionDigits: 2 }).format(Number(n) || 0);
+  };
+  var num = function (n) { return new Intl.NumberFormat('sl-SI', { maximumFractionDigits: 2 }).format(Number(n) || 0); };
+  var esc = function (s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  };
+  var fmtDate = function (iso) {
+    if (!iso) return '—';
+    var p = String(iso).slice(0, 10).split('-');
+    if (p.length !== 3) return iso;
+    return Number(p[2]) + '. ' + Number(p[1]) + '. ' + p[0];
+  };
+  var fmtDateTime = function (s) {
+    if (!s) return '—';
+    var p = String(s).replace('T', ' ').slice(0, 16).split(/[-: ]/);
+    return Number(p[2]) + '. ' + Number(p[1]) + '. ' + p[0] + ' ob ' + p[3] + ':' + p[4];
+  };
+  var viewer3d = null;
+  var chosenInGroup = function (q) {
+    return (q.group || []).filter(function (g) { return g.accepted; })[0] || null;
+  };
+
+  function fail(msg) {
+    root.innerHTML =
+      '<div class="card center"><h2>Povezava ni veljavna</h2>' +
+      '<p class="sub">' + esc(msg) + '</p>' +
+      '<p class="fine">Za novo povezavo prosite Roksal: 04 201 55 20 · info@roksal.si</p></div>';
+  }
+
+  function revTabs(q) {
+    if (!q.group || q.group.length < 2) return '';
+    return '<div class="revtabs">' + q.group.map(function (g) {
+      var on = g.rev === q.rev;
+      return '<button class="revtab' + (on ? ' on' : '') + '" data-tok="' + esc(g.token) + '">' +
+        '<span class="rl">RAZLIČICA ' + esc(g.rev) + (g.accepted ? ' · POTRJENA' : (g.status === 'ni_izbrana' ? ' · NI IZBRANA' : '')) + '</span>' +
+        '<span class="rv">' + esc(g.variant || 'Osnovna izvedba') + '</span>' +
+        '<span class="rp">' + fmt(g.total) + '</span>' +
+        (g.accepted ? '<span class="rd">✓ potrjeno</span>' : '') +
+        '</button>';
+    }).join('') + '</div>';
+  }
+
+  function render(q) {
+    var rows = q.items.map(function (i) {
+      var sum = (Number(i.qty) || 0) * (Number(i.price) || 0);
+      return '<tr><td>' + esc(i.desc) + '</td>' +
+        '<td class="num">' + num(i.qty) + '</td>' +
+        '<td>' + esc(i.unit) + '</td>' +
+        '<td class="num">' + fmt(i.price) + '</td>' +
+        '<td class="num"><b>' + fmt(sum) + '</b></td></tr>';
+    }).join('');
+
+    var multi = q.group && q.group.length > 1;
+    var chosen = multi ? chosenInGroup(q) : null;
+    var notChosen = multi && chosen && !q.accepted;
+    var accepted = q.accepted;
+
+    var head =
+      '<div class="card">' +
+        (multi ? ((accepted || chosen)
+          ? '<div class="rev-flag ok">Izbrana različica ' + esc((accepted ? q : chosen).rev) + ' — ostale različice ne veljajo več.</div>'
+          : '<div class="rev-flag">Ponudba ima ' + q.group.length + ' različice — izberite in potrdite eno.</div>') : '') +
+        '<div style="display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap">' +
+          '<div style="min-width:0">' +
+            '<h2>Ponudba ' + esc(q.group_no || q.number) + '</h2>' +
+            '<p class="sub">' + esc(q.project ? q.project.title : 'Ponudba') +
+              (multi ? ' · različica <b>' + esc(q.rev) + '</b>' : '') + '</p>' +
+          '</div>' +
+          '<div style="margin-left:auto">' +
+            (accepted
+              ? '<span class="chip ok">✓ Potrjena ' + esc(fmtDateTime(q.accepted_at)) + '</span>'
+              : '<span class="chip wait">Čaka na potrditev</span>') +
+          '</div>' +
+        '</div>' +
+        revTabs(q) +
+        (q.variant ? '<div class="terms" style="margin-top:12px"><b>Različica ' + esc(q.rev) + ':</b> ' + esc(q.variant) + '</div>' : '') +
+        '<div class="meta">' +
+          '<div><div class="k">Kupec</div><div class="v">' + esc(q.client ? q.client.name : '—') + '</div>' +
+            (q.client && q.client.address ? '<div class="sub">' + esc(q.client.address + (q.client.city ? ', ' + q.client.city : '')) + '</div>' : '') + '</div>' +
+          '<div><div class="k">Naslov izvedbe</div><div class="v">' + esc(q.project && q.project.address ? q.project.address : '—') + '</div></div>' +
+          '<div><div class="k">Veljavnost ponudbe</div><div class="v">' + (q.valid_until ? esc(fmtDate(q.valid_until)) : 'po dogovoru') + '</div></div>' +
+          '<div><div class="k">Ponudbo pripravil</div><div class="v">Roksal prodajna pisarna</div></div>' +
+        '</div>' +
+        '<table><thead><tr>' +
+          '<th>Postavka</th><th class="num">Kol.</th><th>Enota</th><th class="num">Cena</th><th class="num">Znesek</th>' +
+        '</tr></thead><tbody>' + rows + '</tbody></table>' +
+        '<div class="total"><span>Skupaj</span><b>' + fmt(q.total) + '</b></div>' +
+        (q.model ? '<p class="fine" style="margin-top:6px">Konstrukcija: 3D predogled spodaj je izdelan iz istih mer, kot jih uporablja delavnica pri razrezu.</p>' : '') +
+        '<p class="fine">Cene so v EUR. DDV se obračuna po veljavni zakonodaji. V ceni montaže je zajeta izvedba po priloženi risbi; morebitna odstopanja na terenu se obračunajo po dogovoru.</p>' +
+        (q.notes ? '<div class="terms">' + esc(q.notes) + '</div>' : '') +
+      '</div>';
+
+    var foot;
+    if (accepted) {
+      foot = '<div class="card accept">' +
+        '<h3>Ponudba je potrjena</h3>' +
+        '<div class="ok-panel">' +
+          '<h4>✓ Hvala za zaupanje</h4>' +
+          '<p><b>' + esc(q.accepted_by) + '</b> · ' + esc(fmtDateTime(q.accepted_at)) + '</p>' +
+          '<p>Potrjena različica <b>' + esc(q.rev) + '</b>' + (q.variant ? ' — ' + esc(q.variant) : '') +
+            ' · ponudba ' + esc(q.number) + '.</p>' +
+          (multi ? '<p>Ostale različice te ponudbe ne veljajo več.</p>' : '') +
+          (q.signature ? '<img src="' + q.signature + '" alt="podpis" />' : '') +
+        '</div>' +
+        '<div class="row"><button class="btn primary" id="print">Natisni / shrani PDF</button>' +
+          '<span class="sub">Vprašanja? 04 201 55 20 · info@roksal.si</span></div>' +
+      '</div>';
+    } else if (notChosen) {
+      foot = '<div class="card accept">' +
+        '<h3>Ta različica ni bila izbrana</h3>' +
+        '<div class="ok-panel" style="background:#fbf9f6;border-color:var(--line);color:var(--ink-soft)">' +
+          '<h4 style="color:var(--ink)">Izbrana je različica ' + esc(chosen.rev) + ' — ' + esc(chosen.variant || 'osnovna izvedba') + '</h4>' +
+          '<p style="color:var(--ink-soft)">' + fmt(chosen.total) + ' · potrjeno ' + esc(fmtDateTime(chosen.accepted_at)) + '</p>' +
+        '</div>' +
+        '<div class="row"><button class="btn primary" id="goto-chosen" data-tok="' + esc(chosen.token) + '">Prikaži izbrano različico</button></div>' +
+      '</div>';
+    } else {
+      foot = '<div class="card accept">' +
+        '<h3>Potrditev ponudbe' + (multi ? ' — različica ' + esc(q.rev) : '') + '</h3>' +
+        '<p class="sub">' + (multi
+          ? 'Potrjujete <b>različico ' + esc(q.rev) + '</b> (' + esc(q.variant || 'osnovna izvedba') + ') za ' + fmt(q.total) + '. Z izbiro druge različice zgoraj se cena in vsebina posodobita.'
+          : 'Podpišite se v polje ali potrdite z vpisanim imenom.') + ' Zabeležili bomo ime, datum, uro in naslov naprave.</p>' +
+        '<div class="sigbox" id="sigpad">' +
+          '<canvas id="sig"></canvas>' +
+          '<div class="ph" id="sigph">Podpišite se s prstom ali miško</div>' +
+        '</div>' +
+        '<div class="sig-actions row"><button class="btn ghost" id="clear">Počisti podpis</button></div>' +
+        '<div style="margin-top:14px"><label class="fl" for="name">Ime in priimek (za potrditev)</label>' +
+          '<input type="text" id="name" autocomplete="name" placeholder="npr. Marko Zupan" /></div>' +
+        '<div class="row"><button class="btn primary" id="confirm">Potrjujem ' + (multi ? 'različico ' + esc(q.rev) : 'ponudbo') + ' · ' + fmt(q.total) + '</button>' +
+          '<span class="sub">S potrditvijo se strinjate s ceno in obsegom del.</span></div>' +
+        '<div class="err" id="err" style="display:none"></div>' +
+      '</div>';
+    }
+
+    var view3d = '';
+    if (q.model) {
+      view3d = '<div class="card" id="v3card">' +
+        '<div class="v3head">' +
+          '<div><h3>Predogled v živo</h3><p>' + esc(q.model.title || 'Vaša konstrukcija') +
+            ' · ' + esc((q.model.system || '').replace(/^./, function (c) { return c.toUpperCase(); })) + '</p></div>' +
+          '<span class="v3badge">3D</span>' +
+        '</div>' +
+        '<div class="v3stage"><canvas id="v3"></canvas></div>' +
+        '<div class="v3bar">' +
+          '<button class="v3btn on" id="v3auto">Ustavi vrtenje</button>' +
+          '<button class="v3btn" id="v3reset">Ponastavi pogled</button>' +
+          '<span class="v3sw"><span class="lbl">Izvedba</span>' +
+            '<button class="sw on" data-finish="teak" title="Teak" style="background:#b98a5e"></button>' +
+            '<button class="sw" data-finish="rjava" title="Rjava" style="background:#7d5238"></button>' +
+            '<button class="sw" data-finish="antracit" title="Antracit" style="background:#57534e"></button>' +
+          '</span>' +
+        '</div>' +
+        '<div class="v3meta" id="v3meta"></div>' +
+      '</div>';
+    }
+
+    root.innerHTML = head + view3d + foot;
+
+    if (viewer3d && viewer3d.destroy) { try { viewer3d.destroy(); } catch (e) {} viewer3d = null; }
+    if (q.model && window.Quote3D) {
+      try {
+        var cv = document.getElementById('v3');
+        var viewer = window.Quote3D.mount(cv, q.model, { auto: true, finish: 'teak' });
+        viewer3d = viewer;
+        var mm = function (v) { return (Math.round(Number(v) || 0) / 100).toFixed(2).replace('.', ',') + ' m'; };
+        var meta = [];
+        if (q.model.system === 'ograja') {
+          meta.push('dolžina ' + mm(q.model.length_cm), 'višina ' + mm(q.model.height_cm));
+          meta.push(viewer.info.posts + ' stebrov', viewer.info.boards + ' desk');
+          meta.push('razmik stebrov ' + (Number(q.model.post_spacing) || 0) + ' cm');
+        } else if (q.model.system === 'terasa' || q.model.system === 'napusc') {
+          meta.push((Number(q.model.length_cm) / 100).toFixed(1).replace('.', ',') + ' × ' +
+            (Number(q.model.height_cm) / 100).toFixed(1).replace('.', ',') + ' m');
+          meta.push(viewer.info.boards + ' desk', viewer.info.joists + ' nosilcev');
+        } else {
+          meta.push('dolžina ' + mm(q.model.length_cm), 'višina ' + mm(q.model.height_cm));
+          meta.push(viewer.info.boards + ' desk', viewer.info.posts + ' profilov');
+        }
+        meta.push('risba R' + (q.model.rev || 1));
+        document.getElementById('v3meta').textContent = meta.join(' · ');
+
+        var autoBtn = document.getElementById('v3auto');
+        document.getElementById('v3auto').addEventListener('click', function () {
+          var on = viewer.toggle();
+          autoBtn.classList.toggle('on', on);
+          autoBtn.textContent = on ? 'Ustavi vrtenje' : 'Zaženi vrtenje';
+        });
+        document.getElementById('v3reset').addEventListener('click', function () { viewer.reset(); });
+        root.querySelectorAll('.sw').forEach(function (b) {
+          b.addEventListener('click', function () {
+            root.querySelectorAll('.sw').forEach(function (x) { x.classList.remove('on'); });
+            b.classList.add('on');
+            viewer.setFinish(b.dataset.finish);
+          });
+        });
+      } catch (e) {
+        document.getElementById('v3card') && (document.getElementById('v3card').style.display = 'none');
+      }
+    }
+
+    root.querySelectorAll('.revtab').forEach(function (b) {
+      b.addEventListener('click', function () { load(b.dataset.tok); });
+    });
+    var gotoBtn = document.getElementById('goto-chosen');
+    if (gotoBtn) gotoBtn.addEventListener('click', function () { load(gotoBtn.dataset.tok); });
+    if (document.getElementById('print')) {
+      document.getElementById('print').addEventListener('click', function () { window.print(); });
+    }
+    if (accepted || notChosen) return;
+
+    // ── podpis
+    var box = document.getElementById('sigpad');
+    var cv = document.getElementById('sig');
+    var ph = document.getElementById('sigph');
+    var dpr = window.devicePixelRatio || 1;
+    var drawing = false;
+    var dirty = false;
+    var last = null;
+
+    function size() {
+      var r = box.getBoundingClientRect();
+      cv.width = Math.round(r.width * dpr);
+      cv.height = Math.round(170 * dpr);
+      var c = cv.getContext('2d');
+      c.scale(dpr, dpr);
+      c.lineWidth = 2.2;
+      c.lineCap = 'round';
+      c.lineJoin = 'round';
+      c.strokeStyle = '#1c1917';
+    }
+    size();
+
+    function pt(e) {
+      var r = cv.getBoundingClientRect();
+      return { x: e.clientX - r.left, y: e.clientY - r.top };
+    }
+    function down(e) {
+      drawing = true;
+      last = pt(e);
+      if (!dirty) { ph.style.display = 'none'; dirty = true; }
+      try { cv.setPointerCapture(e.pointerId); } catch (err) {}
+    }
+    function move(e) {
+      if (!drawing) return;
+      var p = pt(e);
+      var c = cv.getContext('2d');
+      c.beginPath();
+      c.moveTo(last.x, last.y);
+      c.lineTo(p.x, p.y);
+      c.stroke();
+      last = p;
+      e.preventDefault();
+    }
+    function up() { drawing = false; }
+    cv.addEventListener('pointerdown', down);
+    cv.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('resize', function () { if (!dirty) size(); });
+    document.getElementById('clear').addEventListener('click', function () {
+      var c = cv.getContext('2d');
+      c.clearRect(0, 0, cv.width, cv.height);
+      dirty = false;
+      ph.style.display = 'grid';
+    });
+
+    // ── potrditev
+    var btn = document.getElementById('confirm');
+    var err = document.getElementById('err');
+    btn.addEventListener('click', function () {
+      var name = document.getElementById('name').value.trim();
+      err.style.display = 'none';
+      if (name.length < 3) {
+        err.textContent = 'Vnesite ime in priimek.';
+        err.style.display = 'block';
+        return;
+      }
+      if (!dirty) {
+        err.textContent = 'Dodajte podpis (ali prosite za potrditev po e-pošti).';
+        err.style.display = 'block';
+        return;
+      }
+      btn.disabled = true;
+      btn.textContent = 'Potrjujem …';
+      var sig = '';
+      try { sig = cv.toDataURL('image/png'); } catch (e) { sig = ''; }
+      fetch('/api/public/quote/' + encodeURIComponent(curToken) + '/accept', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: name, signature: sig }),
+      })
+        .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+        .then(function (out) {
+          if (!out.ok) throw new Error(out.j.error || 'Potrditve ni bilo mogoče shraniti.');
+          load(curToken, true);
+        })
+        .catch(function (e) {
+          btn.disabled = false;
+          btn.textContent = 'Potrdi';
+          err.textContent = e.message;
+          err.style.display = 'block';
+        });
+    });
+  }
+
+  function load(tok, keepScroll) {
+    if (tok) {
+      curToken = tok;
+      try { history.replaceState(null, '', '?t=' + tok); } catch (e) {}
+    }
+    if (!curToken) return fail('Manjka oznaka ponudbe v povezavi.');
+    var y = keepScroll ? window.scrollY : 0;
+    fetch('/api/public/quote/' + encodeURIComponent(curToken))
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+      .then(function (out) {
+        if (!out.ok) return fail(out.j.error || 'Ponudbe ni mogoče naložiti.');
+        render(out.j);
+        window.scrollTo(0, y);
+      })
+      .catch(function () { fail('Strežnik ni dosegljiv. Poskusite znova ali pokličite 04 201 55 20.'); });
+  }
+
+  load();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,475 @@
+// Zgradi public/local-api.js — vgrajeno demo zaledje, ki se uporabi,
+// kadar strežnik ni dosegljiv (predogledi brez omrežja, datoteka file://).
+const fs = require('fs');
+const path = require('path');
+const Database = require('better-sqlite3');
+
+const root = __dirname;
+const dbPath = path.join(root, 'data', 'roksal.db');
+let seed = { clients: [], projects: [], quotes: [], schedule: [], materials: [], invoices: [], measurements: [], field_reports: [], drawings: [], sketches: [], notifications: [], time_entries: [], crew_rates: [], project_costs: [], suppliers: [], purchase_orders: [], purchase_order_items: [], activity: [] };
+
+if (fs.existsSync(dbPath)) {
+  const db = new Database(dbPath, { readonly: true });
+  const all = (t) => db.prepare(`SELECT * FROM ${t} ORDER BY id`).all();
+  seed = {
+    clients: all('clients'),
+    projects: all('projects'),
+    quotes: all('quotes').map((q) => ({ ...q, items: JSON.parse(q.items || '[]') })),
+    schedule: all('schedule'),
+    materials: all('materials'),
+    invoices: all('invoices'),
+    measurements: all('measurements').map((m) => ({ ...m, segments: JSON.parse(m.segments || '[]'), outline: JSON.parse(m.outline || '[]'), persp: JSON.parse(m.persp || 'null') })),
+    drawings: all('drawings').map((d) => ({ ...d, rev_log: JSON.parse(d.rev_log || '[]') })),
+    sketches: all('sketches').map((k) => ({ ...k, elements: JSON.parse(k.elements || '[]'), setup: JSON.parse(k.setup || '{}') })),
+    field_reports: all('field_reports').map((r) => ({ ...r, checklist: JSON.parse(r.checklist || '[]'), photos_before: JSON.parse(r.photos_before || '[]'), photos_after: JSON.parse(r.photos_after || '[]') })),
+    notifications: all('notifications'),
+    time_entries: all('time_entries'),
+    crew_rates: all('crew_rates'),
+    project_costs: all('project_costs'),
+    suppliers: all('suppliers'),
+    purchase_orders: all('purchase_orders'),
+    purchase_order_items: all('purchase_order_items'),
+    activity: all('activity'),
+  };
+  db.close();
+}
+
+const js = `/* Vgrajeno demo zaledje — posnema REST API aplikacije Roksal.
+   Uporabi se samodejno, kadar strežnik ni dosegljiv.                        */
+(function () {
+  const SEED = ${JSON.stringify(seed)};
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  const DB = clone(SEED);
+  let nextId = 1 + Math.max(0, ...[].concat(...Object.values(DB).map((arr) => arr.map((r) => r.id || 0))));
+  const now = () => new Date().toISOString().slice(0, 19).replace('T', ' ');
+  const quoteTotal = (items) => (Array.isArray(items) ? items : []).reduce((s, i) => s + (Number(i.qty) || 0) * (Number(i.price) || 0), 0);
+  const USER = { id: 1, name: 'Rok Sal', email: 'rok@roksal.si', role: 'admin', color: '#b45309' };
+  const NUM_FIELDS = ['budget', 'amount', 'stock', 'price', 'min_stock', 'scale', 'height_cm', 'post_spacing', 'length_cm', 'post_size', 'board_w', 'board_gap', 'rev'];
+  const log = (text) => DB.activity.unshift({ id: nextId++, user_name: USER.name, text, created_at: now() });
+
+  const CFG = {
+    clients: { fields: ['name', 'type', 'tax_no', 'email', 'phone', 'address', 'city', 'notes'], required: ['name'], label: 'kupca' },
+    projects: { fields: ['client_id', 'title', 'kind', 'status', 'address', 'description', 'start_date', 'end_date', 'budget'], required: ['title'], label: 'naročilo' },
+    quotes: { fields: ['project_id', 'client_id', 'number', 'status', 'items', 'notes', 'valid_until', 'variant'], required: ['number'], label: 'ponudbo' },
+    /* potrditev ponudbe je v samostojni različici samo za prikaz (brez javne strani) */
+    materials: { fields: ['name', 'sku', 'category', 'stock', 'unit', 'price', 'min_stock'], required: ['name'], label: 'material' },
+    schedule: { fields: ['project_id', 'title', 'date', 'time', 'crew', 'type', 'status', 'notes'], required: ['title', 'date'], label: 'termin' },
+    invoices: { fields: ['project_id', 'client_id', 'number', 'amount', 'status', 'issued_date', 'due_date'], required: ['number'], label: 'račun' },
+    measurements: { fields: ['project_id', 'title', 'image', 'scale', 'segments', 'kind', 'outline', 'board_dir', 'height_cm', 'post_spacing', 'persp', 'notes', 'length_cm', 'system', 'substrate', 'payload', 'status', 'created_by', 'drawing_id', 'quote_id'], required: ['title'], label: 'izmero' },
+    sketches: { fields: ['project_id', 'title', 'elements', 'setup', 'system', 'notes', 'status', 'created_by', 'drawing_id', 'quote_id'], required: ['title'], label: 'skico' },
+    drawings: { fields: ['project_id', 'measurement_id', 'title', 'system', 'length_cm', 'height_cm', 'post_spacing', 'post_size', 'board_w', 'board_gap', 'board_dir', 'status', 'rev', 'rev_note', 'rev_log', 'notes'], required: ['title'], label: 'načrt' },
+    field_reports: { fields: ['schedule_id', 'project_id', 'number', 'crew', 'checklist', 'photos_before', 'photos_after', 'signature', 'signed_by', 'issues', 'notes', 'invoice_id', 'finished_at'], required: ['number'], label: 'poročilo' },
+    notifications: { fields: ['schedule_id', 'project_id', 'client_id', 'channel', 'template', 'recipient', 'subject', 'body', 'status', 'error', 'sent_at', 'sent_by'], required: ['channel', 'recipient', 'body'], label: 'obvestilo' },
+    time_entries: { fields: ['schedule_id', 'project_id', 'crew', 'started_at', 'ended_at', 'minutes', 'note'], required: ['started_at'], label: 'vnos časa' },
+    crew_rates: { fields: ['name', 'rate', 'active'], required: ['name'], label: 'urno postavko' },
+    project_costs: { fields: ['project_id', 'kind', 'label', 'amount', 'date'], required: ['label'], label: 'strošek' },
+    suppliers: { fields: ['name', 'contact', 'email', 'phone', 'address', 'city', 'tax_no', 'lead_days', 'notes'], required: ['name'], label: 'dobavitelja' },
+  };
+  const clientName = (id) => (DB.clients.find((c) => c.id === Number(id)) || {}).name || null;
+  const token = () => Math.random().toString(16).slice(2, 10) + Math.random().toString(16).slice(2, 10);
+  const projectTitle = (id) => (DB.projects.find((p) => p.id === Number(id)) || {}).title || null;
+
+  function normalize(field, value) {
+    if (field.endsWith('_id')) return value === '' || value === undefined || value === null ? null : Number(value);
+    if (NUM_FIELDS.includes(field)) return Number(value) || 0;
+    if (field === 'persp') return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
+    if (field === 'items' || field === 'segments' || field === 'outline' || field === 'rev_log' ||
+        field === 'checklist' || field === 'photos_before' || field === 'photos_after' || field === 'elements') return Array.isArray(value) ? value : [];
+    if (field === 'setup') return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+    return value === undefined || value === null ? '' : value;
+  }
+  const decorate = (res, rows) => rows.map((r) => {
+    const out = { ...r };
+    if (res === 'projects') out.client_name = clientName(r.client_id);
+    if (res === 'quotes') { out.items = Array.isArray(r.items) ? r.items : []; out.total = quoteTotal(out.items); out.has_sig = !!r.accepted_sig; }
+    if (res === 'schedule') {
+      const p = DB.projects.find((x) => x.id === Number(r.project_id)) || {};
+      const c = DB.clients.find((x) => x.id === Number(p.client_id)) || {};
+      out.project_title = p.title || null;
+      out.project_address = p.address || null;
+      out.client_id = c.id || null;
+      out.client_name = c.name || null;
+      out.client_email = c.email || null;
+      out.client_phone = c.phone || null;
+      out.client_address = c.address || null;
+    }
+    if (res === 'invoices') out.client_name = clientName(r.client_id);
+    if (res === 'clients') out.project_count = DB.projects.filter((p) => p.client_id === r.id).length;
+    if (res === 'drawings') { out.rev_log = Array.isArray(r.rev_log) ? r.rev_log : []; out.project_title = projectTitle(r.project_id); }
+    if (res === 'sketches') { out.elements = Array.isArray(r.elements) ? r.elements : []; out.setup = r.setup && typeof r.setup === 'object' ? r.setup : {}; out.project_title = projectTitle(r.project_id); }
+    if (res === 'measurements') { out.segments = Array.isArray(r.segments) ? r.segments : []; out.outline = Array.isArray(r.outline) ? r.outline : []; out.persp = r.persp && typeof r.persp === 'object' && !Array.isArray(r.persp) ? r.persp : null; out.project_title = projectTitle(r.project_id); }
+    return out;
+  });
+
+  function dashboard() {
+    const stats = {
+      aktivniProjekti: DB.projects.filter((p) => ['povprasevanje', 'ponudba', 'narocilo', 'dobava'].includes(p.status)).length,
+      novePojave: DB.projects.filter((p) => p.status === 'povprasevanje').length,
+      narocila: DB.projects.filter((p) => ['narocilo', 'dobava'].includes(p.status)).length,
+      odprtePonudbe: DB.quotes.filter((q) => ['osnutek', 'poslano'].includes(q.status)).length,
+      vrednostPonudb: DB.quotes.filter((q) => ['osnutek', 'poslano', 'sprejeto'].includes(q.status)).reduce((s, q) => s + quoteTotal(q.items || []), 0),
+      prihodkiMesec: DB.invoices.filter((i) => i.status === 'placan' && String(i.issued_date).slice(0, 7) === new Date().toISOString().slice(0, 7)).reduce((s, i) => s + i.amount, 0),
+      zapadliRacuni: DB.invoices.filter((i) => i.status === 'zapadel').length,
+      zapadliZnesek: DB.invoices.filter((i) => i.status === 'zapadel').reduce((s, i) => s + i.amount, 0),
+      nizkaZaloga: DB.materials.filter((m) => m.stock <= m.min_stock).length,
+      skupajStrank: DB.clients.length,
+      skupnaVrednost: DB.projects.reduce((s, p) => s + Number(p.budget || 0), 0),
+    };
+    const order = ['povprasevanje', 'ponudba', 'narocilo', 'dobava', 'zakljuceno'];
+    const pipeline = order.map((status) => ({ status, c: DB.projects.filter((p) => p.status === status).length })).filter((x) => x.c);
+    const today = new Date().toISOString().slice(0, 10);
+    const upcoming = DB.schedule.filter((s) => s.date >= today)
+      .sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || ''))).slice(0, 6)
+      .map((s) => ({ ...s, project_title: projectTitle(s.project_id) }));
+    const lowStock = DB.materials.filter((m) => m.stock <= m.min_stock).sort((a, b) => a.stock - b.stock).slice(0, 6);
+    const recentProjects = [...DB.projects].sort((a, b) => b.id - a.id).slice(0, 5).map((p) => ({ ...p, client_name: clientName(p.client_id) }));
+    return { stats, pipeline, upcoming, lowStock, recentProjects, activity: DB.activity.slice(0, 8) };
+  }
+
+  // ── pravice po vlogah (zrcalo strežnika) ────────────────────────────────
+  const POLICY = {
+    clients: { read: ['admin', 'prodaja', 'racunovodja', 'monter'], write: ['admin', 'prodaja'] },
+    projects: { read: ['admin', 'prodaja', 'racunovodja', 'monter'], write: ['admin', 'prodaja'] },
+    quotes: { read: ['admin', 'prodaja', 'racunovodja'], write: ['admin', 'prodaja'] },
+    schedule: { read: ['admin', 'prodaja', 'racunovodja', 'monter'], write: ['admin', 'prodaja'] },
+    materials: { read: ['admin', 'prodaja', 'racunovodja', 'monter'], write: ['admin', 'prodaja', 'monter'] },
+    invoices: { read: ['admin', 'prodaja', 'racunovodja'], write: ['admin', 'racunovodja'] },
+    measurements: { read: ['admin', 'prodaja', 'monter'], write: ['admin', 'prodaja', 'monter'] },
+    sketches: { read: ['admin', 'prodaja', 'monter'], write: ['admin', 'prodaja', 'monter'] },
+    drawings: { read: ['admin', 'prodaja'], write: ['admin', 'prodaja'] },
+    field_reports: { read: ['admin', 'prodaja', 'monter'], write: ['admin', 'prodaja', 'monter'] },
+    notifications: { read: ['admin', 'prodaja'], write: ['admin', 'prodaja'] },
+    time_entries: { read: ['admin', 'prodaja', 'racunovodja', 'monter'], write: ['admin', 'prodaja', 'monter'] },
+    crew_rates: { read: ['admin', 'prodaja', 'racunovodja'], write: ['admin', 'prodaja'] },
+    project_costs: { read: ['admin', 'prodaja', 'racunovodja'], write: ['admin', 'prodaja'] },
+    suppliers: { read: ['admin', 'prodaja', 'racunovodja'], write: ['admin', 'prodaja'] },
+    purchase_orders: { read: ['admin', 'prodaja', 'racunovodja'], write: ['admin', 'prodaja'] },
+    activity: { read: ['admin', 'prodaja', 'racunovodja', 'monter'], write: [] },
+  };
+  const NARROW = {
+  // monter zalogo popravi, strukture materiala ne ureja
+  materials: { create: ['admin', 'prodaja'], update: ['admin', 'prodaja'], delete: ['admin', 'prodaja'] },
+  // računovodstvo račune izda in popravi, briše pa jih le administrator (revizijska sled)
+  invoices: { delete: ['admin'] },
+};
+  const can = (res, act) => {
+    if (USER.role === 'admin') return true;
+    if (!POLICY[res]) return false;
+    if (act === 'read') return POLICY[res].read.indexOf(USER.role) >= 0;
+    const narrow = NARROW[res] && NARROW[res][act];
+    if (narrow) return narrow.indexOf(USER.role) >= 0;
+    return POLICY[res].write.indexOf(USER.role) >= 0;
+  };
+
+  function scopeList(res, rows) {
+    if (USER.role !== 'monter') return rows;
+    if (res === 'schedule') return rows.filter((r) => String(r.crew || '').toLowerCase().indexOf(String(USER.name).toLowerCase()) >= 0);
+    if (res === 'materials') return rows.map((r) => { const o = { ...r }; delete o.price; delete o.cost; return o; });
+    if (res === 'time_entries') return rows.filter((r) => String(r.crew || '').toLowerCase().indexOf(String(USER.name).toLowerCase()) >= 0);
+    if (res === 'sketches' || res === 'measurements') {
+      const me = String(USER.name).toLowerCase();
+      return rows.filter((r) => r.created_by && String(r.created_by).toLowerCase() === me);
+    }
+    if (res === 'projects') {
+      const ids = DB.schedule.filter((r) => String(r.crew || '').toLowerCase().indexOf(String(USER.name).toLowerCase()) >= 0)
+        .map((r) => Number(r.project_id));
+      return rows.filter((r) => ids.indexOf(Number(r.id)) >= 0).map((r) => { const o = { ...r }; delete o.budget; return o; });
+    }
+    if (res === 'clients') {
+      const projIds = DB.schedule.filter((r) => String(r.crew || '').toLowerCase().indexOf(String(USER.name).toLowerCase()) >= 0)
+        .map((r) => Number(r.project_id));
+      const cIds = DB.projects.filter((p) => projIds.indexOf(Number(p.id)) >= 0).map((p) => Number(p.client_id));
+      return rows.filter((r) => cIds.indexOf(Number(r.id)) >= 0);
+    }
+    return rows;
+  }
+
+  function handle(method, url, body) {
+    const u = new URL(url, 'http://local');
+    const parts = u.pathname.replace(/^\\/api\\/?/, '').split('/').filter(Boolean);
+    const b = body || {};
+
+    if (parts[0] === 'auth' && parts[1] === 'login') {
+      const email = String(b.email || '').trim().toLowerCase();
+      const ok = ['rok@roksal.si', 'nina@roksal.si', 'petra@roksal.si', 'igor@roksal.si'].includes(email) && b.password === 'demo123';
+      if (!ok) return [401, { error: 'Napačen e-poštni naslov ali geslo. (Demo: rok@roksal.si / demo123)' }];
+      const names = { 'rok@roksal.si': 'Rok Sal', 'nina@roksal.si': 'Nina Zupan', 'petra@roksal.si': 'Petra Horvat', 'igor@roksal.si': 'Igor Lozar' };
+      const roles = { 'rok@roksal.si': 'admin', 'nina@roksal.si': 'prodaja', 'petra@roksal.si': 'racunovodja', 'igor@roksal.si': 'monter' };
+      const user = { id: 1, name: names[email], email, role: roles[email], color: '#b45309' };
+      Object.assign(USER, user);
+      return [200, { token: 'demo-token', user }];
+    }
+    if (parts[0] === 'auth' && parts[1] === 'me') return [200, USER];
+    if (parts[0] === 'dashboard') {
+      if (USER.role === 'monter') {
+        const like = String(USER.name).toLowerCase();
+        const mine = DB.schedule.filter((r) => String(r.crew || '').toLowerCase().indexOf(like) >= 0);
+        const today = new Date().toISOString().slice(0, 10);
+        return [200, {
+          role: 'monter',
+          stats: {
+            mojiTermini: mine.filter((r) => r.date >= today).length,
+            taTeden: mine.filter((r) => r.date >= today && r.date <= new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10)).length,
+            tece: DB.time_entries.filter((t) => !t.ended_at && t.schedule_id && mine.some((m) => m.id === t.schedule_id)).length,
+            opravljeni: mine.filter((r) => r.status === 'opravljeno').length,
+          },
+          upcoming: mine.filter((r) => r.date >= today).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)).slice(0, 8)
+            .map((r) => { const p = DB.projects.find((x) => x.id === Number(r.project_id)) || {}; const c = DB.clients.find((x) => x.id === Number(p.client_id)) || {};
+              return { ...r, project_title: p.title || null, project_address: p.address || '', client_name: c.name || null, client_phone: c.phone || '' }; }),
+          lowStock: DB.materials.filter((m) => Number(m.stock) <= Number(m.min_stock)).slice(0, 5).map((m) => { const o = { ...m }; delete o.price; delete o.cost; return o; }),
+          activity: DB.activity.slice(0, 6), pipeline: [], recentProjects: [],
+        }];
+      }
+      return [200, dashboard()];
+    }
+    if (parts[0] === 'search') {
+      const q = (u.searchParams.get('q') || '').toLowerCase();
+      const has = (v) => String(v || '').toLowerCase().includes(q);
+      return [200, {
+        projects: DB.projects.filter((p) => has(p.title) || has(p.address) || has(clientName(p.client_id))).slice(0, 6).map((p) => ({ ...p, client_name: clientName(p.client_id) })),
+        clients: DB.clients.filter((c) => has(c.name) || has(c.city)).slice(0, 6),
+        quotes: DB.quotes.filter((x) => has(x.number)).slice(0, 6).map((x) => ({ ...x, total: quoteTotal(x.items) })),
+      }];
+    }
+    if (parts[0] === 'quotes' && parts[1] && parts[2] === 'send') {
+      if (!can('quotes', 'write')) return [403, { error: 'Za to vlogo ni dovoljenja.' }];
+      const q = DB.quotes.find((x) => x.id === Number(parts[1]));
+      if (!q) return [404, { error: 'Ponudba ni najdena.' }];
+      const client = DB.clients.find((c) => c.id === Number(q.client_id)) || {};
+      const recipient = String(b.recipient || client.email || '').trim();
+      if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(recipient)) return [400, { error: 'Vnesite veljaven e-poštni naslov prejemnika.' }];
+      if (!q.accept_token) q.accept_token = token();
+      const now2 = now();
+      DB.notifications.unshift({ id: nextId++, schedule_id: null, project_id: q.project_id || null, client_id: q.client_id || null,
+        channel: 'email', template: 'ponudba', recipient, subject: String(b.subject || ('Ponudba ' + q.number + ' – Roksal')),
+        body: String(b.body || ''), status: 'demo', error: '', sent_at: now2, sent_by: USER.name, created_at: now2 });
+      if (['osnutek', 'poslano'].indexOf(q.status) >= 0) q.status = 'poslano';
+      q.sent_at = now2; q.sent_to = recipient;
+      log('pošlje ponudbo ' + q.number + ' na ' + recipient);
+      return [201, { quote: decorate('quotes', [q])[0], delivered: 'demo', link: '/potrditev.html?t=' + q.accept_token, token: q.accept_token }];
+    }
+    if (parts[0] === 'quotes' && parts[1] && parts[2] === 'share') {
+      if (!can('quotes', 'write')) return [403, { error: 'Za to vlogo ni dovoljenja.' }];
+      const q = DB.quotes.find((x) => x.id === Number(parts[1]));
+      if (!q) return [404, { error: 'Ponudba ni najdena.' }];
+      if (!q.accept_token) { q.accept_token = token(); q.viewed_at = q.viewed_at || ''; }
+      return [200, {
+        token: q.accept_token, path: '/potrditev.html?t=' + q.accept_token, url: '',
+        accepted: !!q.accepted_at, accepted_at: q.accepted_at || '', accepted_by: q.accepted_by || '',
+        accepted_ip: q.accepted_ip || '', viewed_at: q.viewed_at || '', has_sig: !!q.accepted_sig,
+      }];
+    }
+    if (parts[0] === 'purchase_orders') {
+      if (!can('purchase_orders', method === 'GET' ? 'read' : 'write')) return [403, { error: 'Za to vlogo ni dovoljenja.' }];
+      const poItems = (id) => DB.purchase_order_items.filter((i) => i.po_id === Number(id));
+      const withItems = (po) => {
+        if (!po) return po;
+        const items = poItems(po.id);
+        const sup = DB.suppliers.find((x) => x.id === Number(po.supplier_id)) || {};
+        const pr = DB.projects.find((x) => x.id === Number(po.project_id)) || {};
+        const dr = DB.drawings.find((x) => x.id === Number(po.drawing_id)) || {};
+        const total = items.reduce((s2, i) => s2 + (Number(i.qty) || 0) * (Number(i.price) || 0), 0);
+        const openQty = items.reduce((s2, i) => s2 + Math.max(0, (Number(i.qty) || 0) - (Number(i.received_qty) || 0)), 0);
+        return { ...po, items, supplier_name: sup.name || null, supplier_email: sup.email || '',
+          project_title: pr.title || null, drawing_title: dr.title || null, drawing_rev: dr.rev || null,
+          total: Math.round(total * 100) / 100, open_qty: Math.round(openQty * 100) / 100,
+          late: !!po.expected_date && po.expected_date < new Date().toISOString().slice(0, 10) && ['prejeto', 'zakljuceno', 'preklicano'].indexOf(po.status) < 0 };
+      };
+      const nextNo = () => {
+        const y = new Date().getFullYear();
+        const max = DB.purchase_orders.filter((p) => String(p.number || '').indexOf('NAR-' + y + '-') === 0)
+          .reduce((m, p) => Math.max(m, Number(String(p.number).split('-')[2]) || 0), 0);
+        return 'NAR-' + y + '-' + String(max + 1).padStart(3, '0');
+      };
+      if (!parts[1]) {
+        if (method === 'GET') return [200, DB.purchase_orders.slice().sort((a, b) => b.id - a.id).map(withItems)];
+        const items = Array.isArray(b.items) ? b.items : [];
+        if (!items.length) return [400, { error: 'Naročilnica brez postavk.' }];
+        const po = { id: nextId++, number: b.number || nextNo(), supplier_id: b.supplier_id || null,
+          project_id: b.project_id || null, drawing_id: b.drawing_id || null, status: 'osnutek',
+          expected_date: b.expected_date || '', ordered_at: '', received_at: '', note: b.note || '', created_at: now() };
+        DB.purchase_orders.unshift(po);
+        items.forEach((i) => DB.purchase_order_items.push({ id: nextId++, po_id: po.id, material_id: i.material_id || null,
+          name: String(i.name || 'Postavka'), sku: String(i.sku || ''), unit: String(i.unit || 'kos'),
+          qty: Number(i.qty) || 0, price: Number(i.price) || 0, received_qty: 0, note: String(i.note || '') }));
+        log('pripravi naročilnico ' + po.number);
+        return [201, withItems(po)];
+      }
+      const po = DB.purchase_orders.find((p) => p.id === Number(parts[1]));
+      if (!po) return [404, { error: 'Naročilnica ni najdena.' }];
+      if (method === 'GET') return [200, withItems(po)];
+      if (method === 'DELETE') {
+        if (poItems(po.id).some((i) => Number(i.received_qty) > 0)) return [400, { error: 'Naročilnice z že prevzetim blagom ne brišemo — prekličite ostanek.' }];
+        DB.purchase_orders = DB.purchase_orders.filter((p) => p.id !== po.id);
+        DB.purchase_order_items = DB.purchase_order_items.filter((i) => i.po_id !== po.id);
+        log('izbriše naročilnico ' + po.number);
+        return [200, { ok: true }];
+      }
+      if (method === 'PUT') {
+        ['supplier_id', 'project_id', 'drawing_id', 'expected_date', 'note'].forEach((f) => { if (b[f] !== undefined) po[f] = b[f]; });
+        return [200, withItems(po)];
+      }
+      if (parts[2] === 'issue') {
+        if (po.status !== 'osnutek') return [400, { error: 'Ta naročilnica je že poslana.' }];
+        po.status = 'poslano'; po.ordered_at = now();
+        log('pošlje naročilnico ' + po.number + ' dobavitelju');
+        return [200, withItems(po)];
+      }
+      if (parts[2] === 'receive') {
+        if (['preklicano', 'zakljuceno'].indexOf(po.status) >= 0) return [400, { error: 'Naročilnica je zaprta.' }];
+        const lines = Array.isArray(b.lines) ? b.lines : [];
+        let took = 0;
+        lines.forEach((l) => {
+          const it = DB.purchase_order_items.find((x) => x.id === Number(l.id) && x.po_id === po.id);
+          const q = Number(l.qty) || 0;
+          if (!it || q <= 0) return;
+          const take = Math.min(q, Math.max(0, Number(it.qty) - Number(it.received_qty)));
+          it.received_qty = Number(it.received_qty) + take;
+          if (it.material_id) {
+            const m = DB.materials.find((x) => x.id === Number(it.material_id));
+            if (m) m.stock = Number(m.stock) + take;
+          }
+          took += take;
+        });
+        if (!took) return [400, { error: 'Vnesite količino za vsaj eno postavko.' }];
+        const all = poItems(po.id);
+        po.status = all.every((i) => Number(i.received_qty) >= Number(i.qty)) ? 'prejeto' : 'delno_prejeto';
+        po.received_at = now();
+        log('prevzame ' + took + ' kosov na ' + po.number);
+        return [200, withItems(po)];
+      }
+      if (parts[2] === 'close') { po.status = 'zakljuceno'; log('zaključi naročilnico ' + po.number); return [200, withItems(po)]; }
+      if (parts[2] === 'cancel') { po.status = 'preklicano'; log('prekliče ostanek naročilnice ' + po.number); return [200, withItems(po)]; }
+      return [400, { error: 'Neznana akcija naročilnice.' }];
+    }
+    if (parts[0] === 'schedule' && parts[1] && (parts[2] === 'start' || parts[2] === 'stop')) {
+      const ev = DB.schedule.find((x) => x.id === Number(parts[1]));
+      if (!ev) return [404, { error: 'Termin ni najden.' }];
+      const open = DB.time_entries.find((t) => t.schedule_id === ev.id && !t.ended_at);
+      if (USER.role === 'monter' && String(ev.crew || '').toLowerCase().indexOf(String(USER.name).toLowerCase()) < 0) {
+        return [403, { error: 'Ta termin ni vaš.' }];
+      }
+      if (parts[2] === 'start') {
+        if (open) return [200, { ...open, running: true, existing: true }];
+        const row = { id: nextId++, schedule_id: ev.id, project_id: ev.project_id || null,
+          crew: String(b.crew || ev.crew || ''), started_at: now(), ended_at: '', minutes: 0, note: '', created_at: now() };
+        DB.time_entries.unshift(row);
+        if (ev.status === 'planirano') ev.status = 'v_teku';
+        log('začne meriti čas na terminu »' + ev.title + '«');
+        return [201, { ...row, running: true }];
+      }
+      if (!open) return [400, { error: 'Na tem terminu čas ni zagnan.' }];
+      open.ended_at = now();
+      open.minutes = Math.max(1, Math.round((new Date(open.ended_at.replace(' ', 'T')) - new Date(String(open.started_at).replace(' ', 'T'))) / 60000));
+      if (ev.status === 'v_teku') ev.status = 'planirano';
+      const total = DB.time_entries.filter((t) => t.schedule_id === ev.id).reduce((s2, t) => s2 + (Number(t.minutes) || 0), 0);
+      log('zaključi merjenje časa na terminu »' + ev.title + '« (' + (open.minutes / 60).toFixed(1).replace('.', ',') + ' h)');
+      return [200, { ...open, running: false, total_minutes: total }];
+    }
+    if (parts[0] === 'schedule' && parts[1] && parts[2] === 'notify') {
+      const ev = DB.schedule.find((x) => x.id === Number(parts[1]));
+      if (!ev) return [404, { error: 'Termin ni najden.' }];
+      const channel = b.channel === 'email' ? 'email' : 'sms';
+      const rec = {
+        id: nextId++, schedule_id: ev.id, project_id: ev.project_id || null, client_id: null,
+        channel, template: String(b.template || ''), recipient: String(b.recipient || ''),
+        subject: channel === 'email' ? String(b.subject || '') : '', body: String(b.body || ''),
+        status: 'demo', error: '', sent_at: now(), sent_by: USER.name, created_at: now(),
+      };
+      if (!rec.recipient) return [400, { error: channel === 'sms' ? 'Vnesite telefonsko številko.' : 'Vnesite e-poštni naslov.' }];
+      if (rec.body.trim().length < 5) return [400, { error: 'Sporočilo je prazno.' }];
+      DB.notifications.unshift(rec);
+      ev.notified_at = rec.sent_at;
+      ev.notify_channel = channel;
+      log('obvesti stranko (' + (channel === 'sms' ? 'SMS' : 'e-pošta') + ') o terminu »' + ev.title + '« — zabeleženo');
+      return [201, { ...rec, delivered: 'demo', schedule: { id: ev.id, notified_at: ev.notified_at, notify_channel: ev.notify_channel } }];
+    }
+    if (parts[0] === 'quotes' && parts[1] && parts[2] === 'revision') {
+      if (!can('quotes', 'write')) return [403, { error: 'Za to vlogo ni dovoljenja.' }];
+      const src = DB.quotes.find((x) => x.id === Number(parts[1]));
+      if (!src) return [404, { error: 'Ponudba ni najdena.' }];
+      const group = src.group_no || src.number;
+      const rows = DB.quotes.filter((x) => (x.group_no || x.number) === group);
+      const last = rows.map((r) => r.rev || 'A').sort().pop() || 'A';
+      if (last >= 'F') return [400, { error: 'Največ šest različic (A–F).' }];
+      const rev = String.fromCharCode(last.charCodeAt(0) + 1);
+      const row = {
+        id: nextId++, created_at: now(), project_id: src.project_id, client_id: src.client_id,
+        number: group + '-' + rev, status: 'osnutek', items: clone(src.items || []), notes: src.notes || '',
+        valid_until: src.valid_until || '', group_no: group, rev, variant: String(b.variant || '').trim(), parent_id: src.id,
+        accept_token: '', accepted_at: '', accepted_by: '', accepted_ip: '', accepted_sig: '', viewed_at: '',
+      };
+      DB.quotes.unshift(row);
+      log('ustvari različico ' + rev + ' ponudbe ' + group + (row.variant ? ' (' + row.variant + ')' : ''));
+      return [201, decorate('quotes', [row])[0]];
+    }
+    if (parts[0] === 'invoices' && parts[1] && parts[2] === 'pay') {
+      const inv = DB.invoices.find((i) => i.id === Number(parts[1]));
+      if (!inv) return [404, { error: 'Zapis ni najden.' }];
+      inv.status = 'placan'; log('označi račun ' + inv.number + ' kot plačan');
+      return [200, inv];
+    }
+    if (parts[0] === 'materials' && parts[1] && parts[2] === 'adjust') {
+      if (!can('materials', 'write')) return [403, { error: 'Za to vlogo ni dovoljenja.' }];
+      const m = DB.materials.find((x) => x.id === Number(parts[1]));
+      if (!m) return [404, { error: 'Zapis ni najden.' }];
+      m.stock = Math.max(0, Number(m.stock) + (Number(b.delta) || 0));
+      return [200, m];
+    }
+
+    const cfg = CFG[parts[0]];
+    if (!cfg) return [404, { error: 'Neznana pot.' }];
+    const list = DB[parts[0]];
+    // pravice po vlogah: branje in pisanje ločeno
+    const act = method === 'GET' ? 'read' : method === 'POST' ? 'create' : method === 'DELETE' ? 'delete' : 'update';
+    if (!can(parts[0], act)) return [403, { error: 'Za to vlogo ni dovoljenja.' }];
+
+    if (method === 'GET' && !parts[1]) return [200, decorate(parts[0], scopeList(parts[0], [...list].sort((a, c) => c.id - a.id)))];
+    if (method === 'GET') {
+      const row = list.find((r) => r.id === Number(parts[1]));
+      return row ? [200, decorate(parts[0], [row])[0]] : [404, { error: 'Zapis ni najden.' }];
+    }
+    if (method === 'POST') {
+      for (const f of cfg.required) {
+        if (!b[f] || String(b[f]).trim() === '') {
+          const labels = { title: 'Naziv', name: 'Ime', number: 'Številka', date: 'Datum' };
+          return [400, { error: 'Polje »' + (labels[f] || f) + '« je obvezno.' }];
+        }
+      }
+      const row = { id: nextId++, created_at: now(), rev: 'A' };
+      cfg.fields.forEach((f) => { row[f] = normalize(f, b[f]); });
+      if (parts[0] === 'quotes') row.group_no = row.number;
+      list.unshift(row);
+      log('doda ' + cfg.label + ' »' + (row.title || row.name || row.number) + '«');
+      return [201, decorate(parts[0], [row])[0]];
+    }
+    // monter ureja le svoje zajeme
+    if ((parts[0] === 'measurements' || parts[0] === 'sketches') && (method === 'PUT' || method === 'DELETE') && USER.role === 'monter') {
+      const row = list.find((r) => r.id === Number(parts[1]));
+      if (row && row.created_by && String(row.created_by).toLowerCase() !== String(USER.name).toLowerCase()) {
+        return [403, { error: 'Ta zajem je shranil nekdo drug — ureja ga lahko le on ali pisarna.' }];
+      }
+    }
+    if (method === 'PUT') {
+      const row = list.find((r) => r.id === Number(parts[1]));
+      if (!row) return [404, { error: 'Zapis ni najden.' }];
+      cfg.fields.forEach((f) => { row[f] = normalize(f, b[f] !== undefined ? b[f] : row[f]); });
+      log('uredi ' + cfg.label + ' »' + (row.title || row.name || row.number) + '«');
+      return [200, decorate(parts[0], [row])[0]];
+    }
+    if (method === 'DELETE') {
+      const i = list.findIndex((r) => r.id === Number(parts[1]));
+      if (i < 0) return [404, { error: 'Zapis ni najden.' }];
+      const [row] = list.splice(i, 1);
+      log('izbriše ' + cfg.label + ' »' + (row.title || row.name || row.number) + '«');
+      return [200, { ok: true }];
+    }
+    return [404, { error: 'Neznana pot.' }];
+  }
+
+  window.RoksalLocal = { handle: handle, user: () => USER };
+})();
+`;
+
+fs.writeFileSync(path.join(root, 'public', 'local-api.js'), js);
+console.log('✓ public/local-api.js (' + Math.round(js.length / 1024) + ' kB)');

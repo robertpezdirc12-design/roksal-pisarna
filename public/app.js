@@ -1,0 +1,2595 @@
+/* ─── Roksal · aplikacija (vanilla JS SPA) ────────────────────────────────── */
+'use strict';
+
+// ── varno shranjevanje ───────────────────────────────────────────────────────
+// V vdelanih predogledih (sandbox iframe) je localStorage lahko blokiran,
+// zato ob napaki samodejno preklopimo na shranjevanje v pomnilniku.
+const MEM = {};
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return MEM[k] ?? null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch { MEM[k] = v; } },
+  del(k) { try { localStorage.removeItem(k); } catch { delete MEM[k]; } },
+};
+
+// ── stanje ───────────────────────────────────────────────────────────────────
+const APP_VERSION = 'v3.2';
+
+const S = {
+  token: store.get('roksal_token') || null,
+  user: null,
+  data: { clients: null, projects: null, quotes: null, materials: null, schedule: null, invoices: null, measurements: null, drawings: null },
+  dashboard: null,
+  ui: {},
+  shellReady: false,
+  localMode: false,
+};
+
+const STATUS = {
+  project: {
+    povprasevanje: { label: 'Povpraševanje', cls: 'b-purple' },
+    ponudba: { label: 'Ponudba poslana', cls: 'b-blue' },
+    narocilo: { label: 'Naročeno', cls: 'b-amber' },
+    dobava: { label: 'Dobava / montaža', cls: 'b-amber' },
+    zakljuceno: { label: 'Zaključeno', cls: 'b-green' },
+  },
+  quote: {
+    osnutek: { label: 'Osnutek', cls: 'b-gray' },
+    poslano: { label: 'Poslano', cls: 'b-blue' },
+    sprejeto: { label: 'Sprejeto', cls: 'b-green' },
+    zavrnjeno: { label: 'Zavrnjeno', cls: 'b-red' },
+    ni_izbrana: { label: 'Ni izbrana', cls: 'b-gray' },
+  },
+  invoice: {
+    izdan: { label: 'Izdan', cls: 'b-blue' },
+    placan: { label: 'Plačan', cls: 'b-green' },
+    zapadel: { label: 'Zapadel', cls: 'b-red' },
+  },
+  schedule: {
+    planirano: { label: 'Planirano', cls: 'b-blue' },
+    v_teku: { label: 'V teku', cls: 'b-amber' },
+    opravljeno: { label: 'Opravljeno', cls: 'b-green' },
+  },
+};
+
+// ── ikone ────────────────────────────────────────────────────────────────────
+const ICONS = {
+  grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/>',
+  folder: '<path d="M4 7a2 2 0 0 1 2-2h3l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/>',
+  users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
+  file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8M10 9H8"/>',
+  calendar: '<path d="M8 2v4M16 2v4M3 10h18"/><rect x="3" y="4" width="18" height="18" rx="2"/>',
+  box: '<path d="M21 8v8a2 2 0 0 1-1 1.73l-7 4a2 2 0 0 1-2 0l-7-4A2 2 0 0 1 3 16V8a2 2 0 0 1 1-1.73l7-4a2 2 0 0 1 2 0l7 4A2 2 0 0 1 21 8z"/><path d="M3.3 7 12 12l8.7-5M12 22V12"/>',
+  receipt: '<path d="M4 2h16v20l-3-2-3 2-3-2-3 2-3-2V2z"/><path d="M8 7h8M8 11h8M8 15h5"/>',
+  search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+  pen: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  edit: '<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.4 2.6a2 2 0 0 1 2.8 2.8L12 14.6l-3.6.9.9-3.6z"/>',
+  trash: '<path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>',
+  x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
+  phone: '<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/>',
+  mail: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/>',
+  pin: '<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0z"/><circle cx="12" cy="10" r="3"/>',
+  menu: '<path d="M3 6h18M3 12h18M3 18h18"/>',
+  chevron: '<path d="m6 9 6 6 6-6"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="2.5"/>',
+  lock: '<rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',
+  cart: '<circle cx="9" cy="20" r="1.6"/><circle cx="18" cy="20" r="1.6"/><path d="M2 3h3l2.6 11.4A2 2 0 0 0 9.5 16h8.4a2 2 0 0 0 2-1.6L21.5 7H6"/>',
+  alert: '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',
+  trend: '<path d="m23 6-9.5 9.5-5-5L1 18"/><path d="M17 6h6v6"/>',
+  railing: '<path d="M4 3v18M20 3v18M4 8h16M4 16h16M9 8v8M15 8v8"/>',
+  layers: '<path d="m12 2 9 5-9 5-9-5 9-5zM3 12l9 5 9-5M3 17l9 5 9-5"/>',
+  euro: '<path d="M18 6a6 6 0 1 0 0 12M4 10h9M4 14h9"/>',
+  arrow: '<path d="M5 12h14M12 5l7 7-7 7"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/>',
+  truck: '<path d="M10 17h4V5H2v12h3M14 9h4l4 4v4h-3"/><circle cx="7.5" cy="17.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  camera: '<path d="M4 8h3l1.5-2h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.2"/>',
+  clipboard: '<rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4V3h6v1"/><path d="M9 10h6M9 14h6M9 18h3"/>',
+  ruler: '<rect x="2" y="9" width="20" height="6" rx="1.5"/><path d="M6 9v3M10 9v3M14 9v3M18 9v3"/>',
+  wrench: '<path d="M14.7 6.3a4 4 0 1 0 5 5L21 21l-3 .5-9.7-9.7a4 4 0 0 1-5-5l3.2 3.2 2.8-2.8z"/>',
+  bell: '<path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>',
+  box: '<path d="M21 8 12 3 3 8v8l9 5 9-5V8z"/><path d="m3 8 9 5 9-5M12 13v8"/>',
+  layers: '<path d="M12 3 3 8l9 5 9-5-9-5z"/><path d="m3 13 9 5 9-5"/><path d="m3 18 9 5 9-5"/>',
+  qr: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 20h1M17 21h1M21 17h1"/>',
+  printer: '<path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 17h10v4H7z"/>',
+  link: '<path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>',
+};
+const icon = (name, size = 18, sw = 1.8) =>
+  `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ''}</svg>`;
+
+// ── pomožne funkcije ─────────────────────────────────────────────────────────
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const EUR = new Intl.NumberFormat('sl-SI', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
+const EUR2 = new Intl.NumberFormat('sl-SI', { style: 'currency', currency: 'EUR', minimumFractionDigits: 2 });
+const money = (n) => EUR.format(Number(n) || 0);
+const money2 = (n) => EUR2.format(Number(n) || 0);
+const num = (n) => new Intl.NumberFormat('sl-SI', { maximumFractionDigits: 2 }).format(Number(n) || 0);
+
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'maj', 'jun', 'jul', 'avg', 'sep', 'okt', 'nov', 'dec'];
+function fmtDate(iso) {
+  if (!iso) return '—';
+  const p = String(iso).slice(0, 10).split('-');
+  if (p.length !== 3) return iso;
+  return `${Number(p[2])}. ${Number(p[1])}. ${p[0]}`;
+}
+function fmtDateShort(iso) {
+  if (!iso) return '—';
+  const p = String(iso).slice(0, 10).split('-');
+  if (p.length !== 3) return iso;
+  return `${Number(p[2])}. ${MONTHS[Number(p[1]) - 1]}`;
+}
+function dayMonth(iso) {
+  const p = String(iso || '').slice(0, 10).split('-');
+  return { d: Number(p[2]) || '–', m: MONTHS[(Number(p[1]) || 1) - 1] || '' };
+}
+function relTime(sqlDate) {
+  if (!sqlDate) return '';
+  const d = new Date(String(sqlDate).replace(' ', 'T') + (String(sqlDate).includes('Z') ? '' : 'Z'));
+  const diff = (Date.now() - d.getTime()) / 1000;
+  if (diff < 60) return 'pravkar';
+  if (diff < 3600) return `pred ${Math.floor(diff / 60)} min`;
+  if (diff < 86400) return `pred ${Math.floor(diff / 3600)} h`;
+  if (diff < 172800) return 'včeraj';
+  if (diff < 604800) return `pred ${Math.floor(diff / 86400)} dnevi`;
+  return fmtDate(sqlDate);
+}
+const initials = (name) =>
+  String(name || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+const AV_COLORS = ['#b45309', '#1d4ed8', '#157f3d', '#6d28d9', '#be123c', '#0f766e', '#a16207', '#4338ca'];
+const avColor = (str) => AV_COLORS[Math.abs([...String(str)].reduce((a, c) => a + c.charCodeAt(0), 0)) % AV_COLORS.length];
+const avatar = (name, cls = 'avatar') =>
+  `<div class="${cls}" style="background:${avColor(name)}">${esc(initials(name))}</div>`;
+const badge = (map, key) => {
+  const s = map[key] || { label: key || '—', cls: 'b-gray' };
+  return `<span class="badge ${s.cls}">${esc(s.label)}</span>`;
+};
+function plural(n, one, two, few, many) {
+  const m = n % 100;
+  if (m === 1) return `${n} ${one}`;
+  if (m === 2) return `${n} ${two}`;
+  if (m === 3 || m === 4) return `${n} ${few}`;
+  return `${n} ${many}`;
+}
+
+const optList = (obj) => Object.entries(obj).map(([k, v]) => ({ value: k, label: v.label }));
+
+// ── API ──────────────────────────────────────────────────────────────────────
+function withToken(path) {
+  if (!S.token) return path;
+  return path + (path.includes('?') ? '&' : '?') + 'token=' + encodeURIComponent(S.token);
+}
+
+// Če strežnik ni dosegljiv (predogled brez omrežja, datoteka file://),
+// aplikacija samodejno uporabi vgrajeno demo zaledje (public/local-api.js).
+function useLocalBackend(reason) {
+  if (!window.RoksalLocal) return null;
+  if (!S.localMode) {
+    S.localMode = true;
+    const el = document.getElementById('mode-note');
+    if (el) el.classList.remove('hidden');
+    setTimeout(() => toast('Strežnik ni dosegljiv — uporabljam vgrajene demo podatke.'), 400);
+    if (reason) console.info('[Roksal] lokalni način:', reason);
+  }
+  return window.RoksalLocal;
+}
+
+function localCall(path, opts = {}) {
+  const local = useLocalBackend();
+  if (!local) throw new Error('Povezava s strežnikom ni mogoča.');
+  let body = null;
+  const raw = opts.body;
+  if (typeof raw === 'string') { try { body = JSON.parse(raw); } catch (e) { body = null; } }
+  else if (raw && typeof raw === 'object') body = raw;
+  const [status, data] = local.handle(opts.method || 'GET', '/api' + path, body);
+  if (status >= 400) throw new Error(data.error || 'Nekaj je šlo narobe.');
+  return data;
+}
+
+async function api(path, opts = {}) {
+  const init = {
+    method: opts.method || 'GET',
+    headers: { 'Content-Type': 'application/json', ...(S.token ? { Authorization: 'Bearer ' + S.token } : {}) },
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  };
+
+  if (S.localMode) return localCall(path, opts);
+
+  let res;
+  try {
+    res = await fetch('/api' + withToken(path), init);
+  } catch (e) {
+    return localCall(path, opts); // omrežna napaka → vgrajeni podatki
+  }
+
+  // strežnik lahko vrne HTML (napačna pot, posrednik) — takrat preklopimo
+  const type = res.headers && res.headers.get ? (res.headers.get('content-type') || '') : '';
+  if (!type.includes('json') && res.status !== 204) {
+    const local = useLocalBackend('odgovor ni JSON (' + res.status + ')');
+    if (local) return localCall(path, opts);
+  }
+
+  if (res.status === 401) {
+    if (path.startsWith('/auth/login')) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.error || 'Napačen e-poštni naslov ali geslo.');
+    }
+    logout(true);
+    throw new Error('Seja je potekla. Prijavite se znova.');
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Nekaj je šlo narobe.');
+  return data;
+}
+
+// ── obvestila ────────────────────────────────────────────────────────────────
+function toast(msg, type = 'ok') {
+  const el = document.createElement('div');
+  el.className = `toast ${type}`;
+  el.innerHTML = `${icon(type === 'err' ? 'alert' : 'check', 16)}<span>${esc(msg)}</span>`;
+  document.getElementById('toasts').appendChild(el);
+  setTimeout(() => {
+    el.classList.add('out');
+    setTimeout(() => el.remove(), 220);
+  }, 3400);
+}
+
+// ── modal ────────────────────────────────────────────────────────────────────
+let modalEsc = null;
+function closeModal() {
+  document.getElementById('modal-root').innerHTML = '';
+  if (modalEsc) document.removeEventListener('keydown', modalEsc);
+  modalEsc = null;
+  document.body.style.overflow = '';
+}
+function openModal({ title, subtitle = '', body, footer = '', size = '', onMount }) {
+  const root = document.getElementById('modal-root');
+  root.innerHTML = `
+    <div class="overlay" data-overlay>
+      <div class="modal ${size}" role="dialog" aria-modal="true">
+        <div class="modal-head">
+          <div><h3>${esc(title)}</h3>${subtitle ? `<p>${esc(subtitle)}</p>` : ''}</div>
+          <button class="x" data-close aria-label="Zapri">${icon('x', 17)}</button>
+        </div>
+        <div class="modal-body">${body}</div>
+        ${footer ? `<div class="modal-foot">${footer}</div>` : ''}
+      </div>
+    </div>`;
+  document.body.style.overflow = 'hidden';
+  root.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', closeModal));
+  root.querySelector('[data-overlay]').addEventListener('mousedown', (e) => {
+    if (e.target.dataset.overlay !== undefined) closeModal();
+  });
+  modalEsc = (e) => { if (e.key === 'Escape') closeModal(); };
+  document.addEventListener('keydown', modalEsc);
+  if (onMount) onMount(root.firstElementChild);
+  return root.firstElementChild;
+}
+
+function confirmDialog({ title, text, confirmLabel = 'Izbriši', busyLabel = 'Brišem …', danger = true, onConfirm }) {
+  const m = openModal({
+    title,
+    size: 'slim',
+    body: `<p style="margin:0;color:var(--ink-soft);font-size:14px;line-height:1.6">${text}</p>`,
+    footer: `<button class="btn btn-ghost" data-close>Prekliči</button>
+             <button class="btn ${danger ? 'btn-danger' : 'btn-primary'}" data-confirm>${esc(confirmLabel)}</button>`,
+  });
+  m.querySelector('[data-confirm]').addEventListener('click', async () => {
+    const btn = m.querySelector('[data-confirm]');
+    btn.disabled = true;
+    btn.textContent = busyLabel;
+    try { await onConfirm(); closeModal(); }
+    catch (e) { toast(e.message, 'err'); btn.disabled = false; btn.textContent = confirmLabel; }
+  });
+}
+
+// ── prijava ──────────────────────────────────────────────────────────────────
+function renderLogin() {
+  S.shellReady = false;
+  const root = document.getElementById('root');
+  root.innerHTML = `
+  <div class="auth-wrap">
+    <div class="auth-visual">
+      <div class="auth-brand">
+        <div class="logo-mark">${icon('railing', 23, 2)}</div>
+        <div><h1>Roksal</h1><p>Balkonske ograje WPC · Kranj</p></div>
+      </div>
+      <div>
+        <h2>Ograje, ki <span>držijo obljubo</span>.</h2>
+        <p class="lead">Prodajna pisarna na enem mestu: povpraševanja, ponudbe, naročila, dobave in montaže — od prvega klica do plačanega računa.</p>
+        <div class="auth-points">
+          <div class="auth-point"><span class="dot">${icon('folder', 14)}</span><span>Povpraševanja in naročila od klica do dobave</span></div>
+          <div class="auth-point"><span class="dot">${icon('file', 14)}</span><span>Ponudbe z vrsticami, izračunom in sledenjem</span></div>
+          <div class="auth-point"><span class="dot">${icon('box', 14)}</span><span>Zaloga WoodCore desk, profilov in podkonstrukcije</span></div>
+        </div>
+      </div>
+      <div class="auth-foot">Roksal d.o.o. · Ljubljanska cesta 24, 4000 Kranj · info@roksal.si · 04 201 55 20<br/>
+        <span style="opacity:.75">Aplikacija ${APP_VERSION} · prodajna pisarna</span></div>
+    </div>
+
+    <div class="auth-form-side">
+      <div class="auth-card">
+        <h3>Dobrodošli nazaj</h3>
+        <p class="sub">Prijavite se v svoj delovni prostor.</p>
+        <div class="form-error" id="login-err"></div>
+        <form id="login-form">
+          <div class="field">
+            <label for="email">E-pošta</label>
+            <input class="input" id="email" type="email" autocomplete="username" value="rok@roksal.si" required />
+          </div>
+          <div class="field">
+            <label for="password">Geslo</label>
+            <input class="input" id="password" type="password" autocomplete="current-password" value="demo123" required />
+          </div>
+          <button class="btn btn-primary btn-block" type="submit" id="login-btn">Prijava</button>
+        </form>
+        <div id="mode-note" class="mode-note ${S.localMode ? '' : 'hidden'}">
+          ${icon('alert', 14)} <span>Strežnik ni dosegljiv — aplikacija uporablja <b>vgrajene demo podatke</b>. Vse deluje, spremembe pa se hranijo do osvežitve strani.</span>
+        </div>
+        <button type="button" class="btn btn-ghost btn-block" id="demo-login" style="margin-top:9px">
+          ${icon('alert', 14)} Vstopi brez strežnika (demo)
+        </button>
+        <div class="demo-box">
+          <p>Demo dostop</p>
+          <div class="demo-row"><b>Vodja prodaje</b><span>rok@roksal.si · demo123</span></div>
+          <div class="demo-row"><b>Prodaja</b><span>nina@roksal.si · demo123</span></div>
+          <div class="demo-row"><b>Računovodstvo</b><span>petra@roksal.si · demo123</span></div>
+          <div class="demo-row"><b>Monter</b><span>igor@roksal.si · demo123</span></div>
+          <div class="demo-row" style="border-top:1px solid var(--line-soft);margin-top:6px;padding-top:8px">
+            <b>Vsaka vloga vidi svoj del</b><span>monter brez cen in marž</span></div>
+        </div>
+      </div>
+    </div>
+  </div>`;
+
+  // Prijava ne sme biti odvisna od oddaje obrazca: v peskovnikih predogledov
+  // je oddaja obrazca lahko blokirana (manjka dovoljenje allow-forms).
+  const btn = document.getElementById('login-btn');
+  let busy = false;
+  async function submitLogin(e) {
+    if (e) e.preventDefault();
+    if (busy) return;
+    busy = true;
+    const err = document.getElementById('login-err');
+    err.classList.remove('show');
+    btn.disabled = true;
+    btn.textContent = 'Prijavljam …';
+    try {
+      const data = await api('/auth/login', {
+        method: 'POST',
+        body: { email: document.getElementById('email').value, password: document.getElementById('password').value },
+      });
+      S.token = data.token;
+      S.user = data.user;
+      store.set('roksal_token', data.token);
+      S.data = { clients: null, projects: null, quotes: null, materials: null, schedule: null, invoices: null };
+      S.dashboard = null;
+      S.shellReady = false;
+      if (!location.hash || location.hash === '#/login') location.hash = '#/dashboard';
+      await boot();
+    } catch (ex) {
+      err.textContent = ex.message;
+      err.classList.add('show');
+      btn.disabled = false;
+      btn.textContent = 'Prijava';
+      busy = false;
+    }
+  }
+
+  document.getElementById('login-form').addEventListener('submit', submitLogin);
+  btn.addEventListener('click', submitLogin);
+  document.getElementById('demo-login').addEventListener('click', () => {
+    // prisilen vstop v vgrajene demo podatke (če strežnik ni dosegljiv)
+    S.localMode = !!window.RoksalLocal;
+    document.getElementById('email').value = 'rok@roksal.si';
+    document.getElementById('password').value = 'demo123';
+    submitLogin();
+  });
+  document.getElementById('password').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); submitLogin(); }
+  });
+}
+
+function logout(silent = false) {
+  S.token = null; S.user = null; S.shellReady = false;
+  S.data = { clients: null, projects: null, quotes: null, materials: null, schedule: null, invoices: null, measurements: null, drawings: null };
+  S.dashboard = null;
+  store.del('roksal_token');
+  document.getElementById('modal-root').innerHTML = '';
+  if (!silent) toast('Odjavljeni ste.');
+  renderLogin();
+}
+
+// ── ogrodje ──────────────────────────────────────────────────────────────────
+// ── pravice po vlogah (v2.8) — zrcalo strežnika ─────────────────────────────
+const POLICY = {
+  clients: { read: ['admin', 'prodaja', 'racunovodja', 'monter'], write: ['admin', 'prodaja'] },
+  projects: { read: ['admin', 'prodaja', 'racunovodja', 'monter'], write: ['admin', 'prodaja'] },
+  quotes: { read: ['admin', 'prodaja', 'racunovodja'], write: ['admin', 'prodaja'] },
+  schedule: { read: ['admin', 'prodaja', 'racunovodja', 'monter'], write: ['admin', 'prodaja'] },
+  materials: { read: ['admin', 'prodaja', 'racunovodja', 'monter'], write: ['admin', 'prodaja', 'monter'] },
+  invoices: { read: ['admin', 'prodaja', 'racunovodja'], write: ['admin', 'racunovodja'] },
+  measurements: { read: ['admin', 'prodaja', 'monter'], write: ['admin', 'prodaja', 'monter'] },
+  sketches: { read: ['admin', 'prodaja', 'monter'], write: ['admin', 'prodaja', 'monter'] },
+  drawings: { read: ['admin', 'prodaja'], write: ['admin', 'prodaja'] },
+  field_reports: { read: ['admin', 'prodaja', 'monter'], write: ['admin', 'prodaja', 'monter'] },
+  notifications: { read: ['admin', 'prodaja'], write: ['admin', 'prodaja'] },
+  time_entries: { read: ['admin', 'prodaja', 'racunovodja', 'monter'], write: ['admin', 'prodaja', 'monter'] },
+  crew_rates: { read: ['admin', 'prodaja', 'racunovodja'], write: ['admin', 'prodaja'] },
+  project_costs: { read: ['admin', 'prodaja', 'racunovodja'], write: ['admin', 'prodaja'] },
+  suppliers: { read: ['admin', 'prodaja', 'racunovodja'], write: ['admin', 'prodaja'] },
+  purchase_orders: { read: ['admin', 'prodaja', 'racunovodja'], write: ['admin', 'prodaja'] },
+  activity: { read: ['admin', 'prodaja', 'racunovodja', 'monter'], write: [] },
+};
+// monter zalogo popravi (PATCH /adjust), materiala pa ne ustvari, uredi ali izbriše
+const NARROW = {
+  materials: { create: ['admin', 'prodaja'], update: ['admin', 'prodaja'], delete: ['admin', 'prodaja'] },
+  invoices: { delete: ['admin'] },
+};
+
+function can(resource, action = 'read') {
+  const role = (S.user && S.user.role) || 'prodaja';
+  if (role === 'admin') return true;
+  const p = POLICY[resource];
+  if (!p) return false;
+  if (action === 'read') return p.read.includes(role);
+  const narrow = NARROW[resource] && NARROW[resource][action];
+  if (narrow) return narrow.includes(role);
+  return p.write.includes(role);
+}
+const ROLE_LABEL = { admin: 'Administrator', prodaja: 'Prodaja', racunovodja: 'Računovodstvo', monter: 'Monter' };
+
+const NAV = [
+  { key: 'dashboard', label: 'Nadzorna plošča', icon: 'grid' },
+  { key: 'capture', label: 'Zajem s terena', icon: 'camera' },
+  { key: 'sketch', label: 'Skica s terena', icon: 'pen' },
+  { key: 'forms', label: 'Meritveni listi', icon: 'clipboard' },
+  { key: 'projects', label: 'Naročila', icon: 'folder' },
+  { key: 'clients', label: 'Kupci', icon: 'users' },
+  { key: 'quotes', label: 'Ponudbe', icon: 'file' },
+  { key: 'measure', label: 'Izmere', icon: 'ruler' },
+  { key: 'workshop', label: 'Delavnica', icon: 'layers' },
+  { key: 'schedule', label: 'Dobave in montaže', icon: 'truck' },
+  { key: 'planer', label: 'Planer', icon: 'calendar' },
+  { key: 'margins', label: 'Čas in marža', icon: 'clock' },
+  { key: 'materials', label: 'Skladišče', icon: 'box' },
+  { key: 'orders', label: 'Naročilnice', icon: 'cart' },
+  { key: 'invoices', label: 'Računi', icon: 'receipt' },
+];
+const NAV_ROLE = {
+  monter: ['dashboard', 'capture', 'sketch', 'forms', 'schedule', 'planer', 'materials'],
+  racunovodja: ['dashboard', 'projects', 'clients', 'quotes', 'schedule', 'planer', 'margins', 'materials', 'orders', 'invoices'],
+};
+function navForRole() {
+  const role = (S.user && S.user.role) || 'prodaja';
+  const allow = NAV_ROLE[role];
+  return allow ? NAV.filter((n) => allow.includes(n.key)) : NAV;
+}
+
+function buildShell() {
+  if (S.shellReady) return;
+  document.getElementById('root').innerHTML = `
+  <div class="app">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <div class="logo-mark">${icon('railing', 21, 2)}</div>
+        <div><h1>Roksal</h1><p>WPC ograje · Kranj</p></div>
+      </div>
+      <div class="nav-label">Delovni prostor</div>
+      <nav class="nav" id="nav">
+        ${navForRole().map((n) => `<a href="#/${n.key}" data-nav="${n.key}">${icon(n.icon)}<span>${n.label}</span><span class="count hidden" data-count="${n.key}"></span></a>`).join('')}
+      </nav>
+      <div class="sidebar-foot">
+        <div style="font-size:10.5px;color:#6f6862;padding:0 10px 8px;letter-spacing:.3px">
+          Roksal ${APP_VERSION} · prodajna pisarna
+        </div>
+        ${can('quotes', 'write') ? `<div class="sidebar-card">
+          <p>Sezona 2026/27</p>
+          <small id="side-season">Nova ponudba v manj kot minuti.</small>
+          <button class="btn btn-sm" id="side-cta">${icon('plus', 14)} Nova ponudba</button>
+        </div>` : `<div class="sidebar-card">
+          <p>${esc(ROLE_LABEL[(S.user && S.user.role) || ''] || 'Vaša vloga')}</p>
+          <small id="side-season">${(S.user && S.user.role) === 'monter' ? 'Vaši termini, ura in material — brez cen.' : 'Pregled računov in izvoz za računovodstvo.'}</small>
+        </div>`}
+      </div>
+    </aside>
+
+    <div class="main">
+      <header class="topbar">
+        <button class="btn btn-ghost btn-icon menu-btn" id="menu-btn" aria-label="Meni">${icon('menu', 18)}</button>
+        <div class="topbar-title" id="crumb">Nadzorna plošča</div>
+        <div class="search-wrap">
+          ${icon('search')}
+          <input id="global-search" type="search" placeholder="${(S.user && S.user.role) === 'monter' ? 'Iskanje terminov, strank …' : (S.user && S.user.role) === 'racunovodja' ? 'Iskanje računov, kupcev …' : 'Iskanje naročil, kupcev, ponudb …'}" autocomplete="off" />
+          <div id="search-results" class="hidden"></div>
+        </div>
+        <div class="user-wrap">
+          <button class="user-btn" id="user-btn">
+            ${avatar(S.user.name)}
+            <span class="uname">${esc(S.user.name.split(' ')[0])}</span>
+            ${icon('chevron', 14)}
+          </button>
+          <div id="user-dd" class="hidden"></div>
+        </div>
+      </header>
+      <main class="content" id="view"></main>
+    </div>
+  </div>`;
+
+  S.shellReady = true;
+  document.getElementById('menu-btn').addEventListener('click', () => {
+    document.getElementById('sidebar').classList.toggle('open');
+  });
+  document.getElementById('side-cta')?.addEventListener('click', () => {
+    location.hash = '#/quotes';
+    setTimeout(() => openForm(QUOTE_CFG), 60);
+  });
+  const userBtn = document.getElementById('user-btn');
+  const dd = document.getElementById('user-dd');
+  const renderDD = () => {
+    const roleLabel = ROLE_LABEL[S.user.role] || S.user.role;
+    dd.innerHTML = `
+      <div class="dropdown">
+        <div class="dd-head"><b>${esc(S.user.name)}</b><span>${esc(S.user.email)}</span>
+          <div style="margin-top:7px"><span class="badge b-amber">${esc(roleLabel)}</span></div>
+        </div>
+        <button data-dd="profile">${icon('user', 15)} Moj profil</button>
+        <button data-dd="logout" class="danger">${icon('logout', 15)} Odjava</button>
+      </div>`;
+    dd.querySelector('[data-dd="profile"]').addEventListener('click', () => { dd.classList.add('hidden'); profileModal(); });
+    dd.querySelector('[data-dd="logout"]').addEventListener('click', () => logout());
+  };
+  userBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (dd.classList.contains('hidden')) { renderDD(); dd.classList.remove('hidden'); }
+    else dd.classList.add('hidden');
+  });
+  document.addEventListener('click', () => {
+    // po odjavi teh elementov ni več — klik na prijavni zaslon ne sme vreči napake
+    dd.classList.add('hidden');
+    document.getElementById('search-results')?.classList.add('hidden');
+  });
+  bindGlobalSearch();
+  bindKeyboard();
+}
+
+// ── različice ponudbe (A/B/C) ───────────────────────────────────────────────
+function quoteSiblings(q) {
+  const g = q.group_no || q.number;
+  return (S.data.quotes || [])
+    .filter((x) => (x.group_no || x.number) === g)
+    .sort((a, b) => String(a.rev || 'A').localeCompare(String(b.rev || 'A')));
+}
+
+// v seznamu pokažemo samo najnovejšo različico vsake ponudbe
+function quoteLatest(rows) {
+  const groups = new Map();
+  (rows || []).forEach((r) => {
+    const g = r.group_no || r.number;
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push(r);
+  });
+  const out = [];
+  groups.forEach((list) => {
+    // če je katera različica potrjena, pokaži njo; sicer najnovejšo
+    const accepted = list.find((x) => x.accepted_at);
+    const sorted = list.slice().sort((a, b) => String(a.rev || 'A').localeCompare(String(b.rev || 'A')));
+    out.push(accepted || sorted.pop());
+  });
+  return out.sort((a, b) => b.id - a.id);
+}
+
+function revChip(rev) {
+  const r = rev || 'A';
+  return `<span class="rev-chip" title="različica ${esc(r)}">${esc(r)}</span>`;
+}
+
+function quoteTotalOf(q) {
+  return (q.items || []).reduce((s, i) => s + (Number(i.qty) || 0) * (Number(i.price) || 0), 0);
+}
+
+async function openQuoteRevisions(quote) {
+  const sibs = quoteSiblings(quote);
+  const base = sibs[0] || quote;
+  const baseTotal = quoteTotalOf(base);
+  const acceptedOne = sibs.find((x) => x.accepted_at);
+
+  const rows = sibs.map((q) => {
+    const total = quoteTotalOf(q);
+    const diff = total - baseTotal;
+    const isLatest = q.id === sibs[sibs.length - 1].id;
+    return `<tr data-id="${q.id}"${q.id === quote.id ? ' style="background:#fcfbf9"' : ''}>
+      <td style="width:44px">${revChip(q.rev)}</td>
+      <td>
+        <div class="strong">${esc(q.variant || 'Osnovna izvedba')}</div>
+        <div class="sub">${esc(q.number)} · ${q.items?.length || 0} postavk${isLatest ? ' · najnovejša' : ''}</div>
+      </td>
+      <td class="num"><div class="strong">${money2(total)}</div>
+        ${diff ? `<div class="sub" style="color:${diff > 0 ? 'var(--red)' : 'var(--green)'}">${diff > 0 ? '+' : ''}${money2(diff)}</div>` : '<div class="sub">osnova</div>'}</td>
+      <td>${badge(STATUS.quote, q.status)}${q.accepted_at ? `<div class="sub">${esc((q.accepted_by || '').slice(0, 20))} · ${fmtDate(q.accepted_at)}</div>` : ''}</td>
+      <td class="actions"><div class="row-actions">
+        <button data-rev-open="${q.id}" title="Odpri različico">${icon('edit', 15)}</button>
+        <button data-rev-link="${q.id}" title="Povezava za potrditev">${icon('qr', 15)}</button>
+      </div></td>
+    </tr>`;
+  }).join('');
+
+  const m = openModal({
+    title: `Različice ponudbe · ${base.group_no || base.number}`,
+    subtitle: `${sibs.length} ${sibs.length === 1 ? 'različica' : sibs.length === 2 ? 'različici' : 'različice'} · stranka potrdi eno, ostale samodejno odpadejo`,
+    size: 'wide',
+    body: `
+      ${acceptedOne ? `<div class="share-ok" style="margin-bottom:14px">${icon('check', 16)}
+        <div><b>Izbrana različica ${esc(acceptedOne.rev)} — ${esc(acceptedOne.variant || 'osnovna izvedba')}</b>
+        <div>${esc(acceptedOne.accepted_by || '')} · ${fmtDate(acceptedOne.accepted_at)} · ${money2(quoteTotalOf(acceptedOne))}</div></div></div>` : ''}
+      <div class="table-wrap"><table class="tbl rev-table">
+        <thead><tr><th>Razl.</th><th>Kaj je drugače</th><th style="text-align:right">Znesek</th><th>Status</th><th></th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table></div>
+      <div class="field" style="margin:16px 0 0">
+        <label>Nova različica — kaj je drugače</label>
+        <div style="display:flex;gap:8px">
+          <input class="input" id="rev-variant" placeholder="npr. Teak deska, alu zaključki, brez montaže" />
+          <button class="btn btn-ghost" id="rev-create" style="white-space:nowrap">${icon('plus', 15)} Ustvari</button>
+        </div>
+        <div class="sub" style="margin-top:6px">Nova različica dobi kopijo postavk trenutne in oznako ${esc(String.fromCharCode(65 + Math.min(5, sibs.length)))}.</div>
+      </div>`,
+    footer: `<button class="btn btn-ghost" data-close>Zapri</button>
+             <button class="btn btn-ghost" id="rev-3d">${icon('box', 15)} 3D predogled</button>
+             <button class="btn btn-primary" id="rev-share-all">${icon('qr', 15)} Povezava za vse različice</button>`,
+  });
+
+  m.querySelectorAll('[data-rev-open]').forEach((b) => b.addEventListener('click', () => {
+    const row = sibs.find((x) => x.id === Number(b.dataset.revOpen));
+    closeModal();
+    setTimeout(() => openForm(QUOTE_CFG, row), 80);
+  }));
+  m.querySelectorAll('[data-rev-link]').forEach((b) => b.addEventListener('click', () => {
+    const row = sibs.find((x) => x.id === Number(b.dataset.revLink));
+    closeModal();
+    setTimeout(() => openQuoteShare(row), 80);
+  }));
+
+  m.querySelector('#rev-3d').addEventListener('click', () => {
+    closeModal();
+    setTimeout(() => openQuote3D(quote), 80);
+  });
+
+  m.querySelector('#rev-share-all').addEventListener('click', () => {
+    const latest = sibs[sibs.length - 1];
+    closeModal();
+    setTimeout(() => openQuoteShare(latest), 80);
+  });
+
+  m.querySelector('#rev-create').addEventListener('click', async () => {
+    const variant = m.querySelector('#rev-variant').value.trim();
+    try {
+      const created = await api(`/quotes/${sibs[sibs.length - 1].id}/revision`, { method: 'POST', body: { variant } });
+      S.data.quotes = null;
+      await loadResource('quotes', true);
+      closeModal();
+      toast(`Različica ${created.rev} je ustvarjena.`);
+      if (currentRoute() === 'quotes') await renderListPage(QUOTE_CFG);
+      const fresh = (S.data.quotes || []).find((x) => x.id === created.id) || created;
+      setTimeout(() => openForm(QUOTE_CFG, fresh), 120);
+    } catch (e) {
+      toast(e.message, 'err');
+    }
+  });
+}
+
+// ── delavniške risbe za 3D predogled ───────────────────────────────────────
+function drawingOptions() {
+  const list = S.data.drawings || [];
+  return list.map((d) => ({
+    value: d.id,
+    label: `${d.title} · R${d.rev || 1} · ${(WS_SYSTEMS && WS_SYSTEMS[d.system] ? WS_SYSTEMS[d.system].label : d.system)}`,
+  }));
+}
+
+function quoteDrawing(quote) {
+  const list = S.data.drawings || [];
+  if (quote.drawing_id) {
+    const d = list.find((x) => x.id === Number(quote.drawing_id));
+    if (d) return d;
+  }
+  if (quote.project_id) {
+    const own = list.filter((x) => x.project_id === quote.project_id).sort((a, b) => b.id - a.id);
+    if (own.length) return own[0];
+  }
+  return null;
+}
+
+function quoteModel(quote) {
+  const d = quoteDrawing(quote);
+  if (!d) return null;
+  return {
+    system: d.system, length_cm: d.length_cm, height_cm: d.height_cm, post_spacing: d.post_spacing,
+    post_size: d.post_size, board_w: d.board_w, board_gap: d.board_gap, board_dir: d.board_dir,
+    title: d.title, rev: d.rev || 1,
+  };
+}
+
+// 3D predogled — tako ponudbo vidi stranka
+async function openQuote3D(quote) {
+  if (!S.data.drawings) { try { await loadResource('drawings'); } catch (e) { /* brez */ } }
+  const model = quoteModel(quote);
+  if (!model) {
+    return toast('Ponudba ni povezana z delavniško risbo. Izberite risbo v obrazcu ponudbe.', 'err');
+  }
+  const fin = (window.Quote3D && Quote3D.finishes) || { teak: { label: 'Teak' }, rjava: { label: 'Rjava' }, antracit: { label: 'Antracit' } };
+  const swatches = Object.keys(fin).map((k, i) => {
+    const c = { teak: '#b98a5e', rjava: '#7d5238', antracit: '#57534e' }[k] || '#b98a5e';
+    return `<button class="sw ${i === 0 ? 'on' : ''}" data-finish="${k}" title="${esc(fin[k].label)}" style="background:${c}"></button>`;
+  }).join('');
+
+  const m = openModal({
+    title: `3D predogled · ${quote.group_no || quote.number}`,
+    subtitle: `${model.title} · R${model.rev} — stranka to vidi na povezavi za potrditev`,
+    size: 'wide',
+    body: `
+      <div class="v3-stage"><canvas id="v3-office"></canvas></div>
+      <div class="v3-barrow">
+        <button class="btn btn-ghost btn-sm" id="v3-auto">Ustavi vrtenje</button>
+        <button class="btn btn-ghost btn-sm" id="v3-reset">Ponastavi pogled</button>
+        <span class="v3-swatches"><span class="sub" style="margin-right:4px">Izvedba</span>${swatches}</span>
+      </div>
+      <div class="sub" id="v3-office-meta" style="margin-top:8px"></div>`,
+    footer: `<button class="btn btn-ghost" data-close>Zapri</button>
+             <button class="btn btn-primary" id="v3-office-share">${icon('qr', 15)} Povezava za stranko</button>`,
+  });
+
+  let viewer;
+  try {
+    viewer = Quote3D.mount(m.querySelector('#v3-office'), model, { auto: true, finish: 'teak' });
+  } catch (e) {
+    toast('3D predogleda ni mogoče prikazati.', 'err');
+    return;
+  }
+  const i = viewer.info;
+  const fmtM = (cm) => (Number(cm) / 100).toFixed(2).replace('.', ',') + ' m';
+  const parts = model.system === 'ograja'
+    ? [`dolžina ${fmtM(model.length_cm)}`, `višina ${fmtM(model.height_cm)}`, `${i.posts} stebrov`, `${i.boards} desk`]
+    : (model.system === 'terasa' || model.system === 'napusc')
+      ? [`${(Number(model.length_cm) / 100).toFixed(1).replace('.', ',')} × ${(Number(model.height_cm) / 100).toFixed(1).replace('.', ',')} m`, `${i.boards} desk`, `${i.joists} nosilcev`]
+      : [`dolžina ${fmtM(model.length_cm)}`, `višina ${fmtM(model.height_cm)}`, `${i.boards} desk`, `${i.profiles || i.posts} profilov`];
+  m.querySelector('#v3-office-meta').textContent = parts.join(' · ') + ` · risba R${model.rev}`;
+
+  const autoBtn = m.querySelector('#v3-auto');
+  autoBtn.addEventListener('click', () => {
+    const on = viewer.toggle();
+    autoBtn.textContent = on ? 'Ustavi vrtenje' : 'Zaženi vrtenje';
+    autoBtn.classList.toggle('btn-primary', !on);
+  });
+  m.querySelector('#v3-reset').addEventListener('click', () => viewer.reset());
+  m.querySelectorAll('.sw').forEach((b) => b.addEventListener('click', () => {
+    m.querySelectorAll('.sw').forEach((x) => x.classList.remove('on'));
+    b.classList.add('on');
+    viewer.setFinish(b.dataset.finish);
+  }));
+  m.querySelector('#v3-office-share').addEventListener('click', () => {
+    closeModal();
+    setTimeout(() => openQuoteShare(quote), 80);
+  });
+}
+
+// ── QR koda (za ponudbe, terenske pakete …) ─────────────────────────────────
+function qrMarkup(text, size = 140) {
+  try {
+    const q = qrcode(0, 'M');
+    q.addData(text);
+    q.make();
+    const n = q.getModuleCount();
+    const cell = size / (n + 4);
+    let el = '';
+    for (let r = 0; r < n; r++) {
+      for (let c = 0; c < n; c++) {
+        if (q.isDark(r, c)) el += `<rect x="${((c + 2) * cell).toFixed(2)}" y="${((r + 2) * cell).toFixed(2)}" width="${cell.toFixed(2)}" height="${cell.toFixed(2)}" fill="#1c1917"/>`;
+      }
+    }
+    return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" role="img" aria-label="QR koda za potrditev ponudbe">${el}</svg>`;
+  } catch (e) {
+    return `<div class="muted" style="font-size:12px">QR koda ni na voljo.</div>`;
+  }
+}
+
+// ── spletna potrditev ponudbe (link + QR + podpis stranke) ──────────────────
+async function openQuoteShare(quote) {
+  let info;
+  try {
+    info = await api(`/quotes/${quote.id}/share`, { method: 'POST', body: {} });
+  } catch (e) {
+    return toast(e.message, 'err');
+  }
+  const base = (location.protocol === 'http:' || location.protocol === 'https:')
+    ? location.origin
+    : (info.url || '').replace(/\/potrditev[^]*$/, '');
+  const link = base ? base + info.path : (info.url || info.path);
+  const accepted = info.accepted;
+  let sig = '';
+  if (accepted) {
+    try {
+      const full = await api(`/quotes/${quote.id}`);
+      sig = full.accepted_sig || '';
+    } catch (e) { /* brez podpisa */ }
+  }
+
+  const m = openModal({
+    title: `Spletna potrditev · ${quote.number}`,
+    subtitle: accepted
+      ? `Potrjeno ${fmtDate(info.accepted_at)} ob ${esc(String(info.accepted_at).slice(11, 16))} — ${info.accepted_by}`
+      : 'Stranka odpre povezavo ali poskenira QR kodo ter potrdi s podpisom.',
+    size: 'share',
+    body: `
+      <div class="share-grid">
+        <div class="share-qr">
+          ${qrMarkup(link, 152)}
+          <div class="share-qr-cap">Skenirajte za potrditev</div>
+        </div>
+        <div style="min-width:0">
+          ${accepted ? `
+            <div class="share-ok">
+              ${icon('check', 16)}
+              <div><b>Ponudba je potrjena</b>
+                <div>${esc(info.accepted_by)} · ${fmtDate(info.accepted_at)} ob ${esc(String(info.accepted_at).slice(11, 16))}</div>
+                ${info.accepted_ip ? `<div class="muted" style="font-size:12px">IP: ${esc(info.accepted_ip)}</div>` : ''}
+              </div>
+            </div>
+            ${sig ? `<div style="margin-top:10px"><div class="sub">Podpis stranke</div>
+              <img src="${esc(sig)}" alt="podpis stranke" style="max-height:84px;border:1px solid var(--line);border-radius:8px;background:#fff;margin-top:4px" /></div>` : ''}
+          ` : `
+            <div class="share-steps">
+              ${quoteSiblings(quote).length > 1 ? `<div style="color:var(--amber);font-weight:650">Ponudba ima ${quoteSiblings(quote).length} različice — ista povezava odpre zavihke A/B/C, stranka potrdi eno.</div>` : ''}
+              <div><b>1.</b> Pošljite povezavo stranki (e-pošta, SMS, Viber) ali ji pokažite QR kodo.</div>
+              <div><b>2.</b> Stranka vidi ponudbo s postavkami in zneskom — brez prijave.</div>
+              <div><b>3.</b> Potrdi s podpisom; zabeležijo se ime, datum, ura in IP naslov.</div>
+            </div>
+          `}
+          <div class="field" style="margin-top:14px;margin-bottom:0"><label>Povezava za stranko</label>
+            <div style="display:flex;gap:8px">
+              <input class="input" id="share-link" readonly value="${esc(link)}" style="font-size:12.5px" />
+              <button class="btn btn-primary" id="share-copy" style="white-space:nowrap">${icon('link', 15)} Kopiraj</button>
+            </div>
+          </div>
+          ${S.localMode ? `<div class="notice" style="margin-top:12px">${icon('alert', 16)}<div>Samostojna različica nima strežnika: povezava in QR delujeta, ko aplikacija teče prek <code>node server.js</code> oziroma na strežniku.</div></div>` : ''}
+        </div>
+      </div>`,
+    footer: `<button class="btn btn-ghost" data-close>Zapri</button>
+             <button class="btn btn-ghost" id="share-refresh">${icon('arrow', 15)} Preveri stanje</button>
+             ${S.localMode ? '' : `<button class="btn btn-primary" id="share-open">${icon('qr', 15)} Odpri stran</button>`}`,
+  });
+
+  m.querySelector('#share-copy').addEventListener('click', async () => {
+    const input = m.querySelector('#share-link');
+    try {
+      await navigator.clipboard.writeText(input.value);
+      toast('Povezava je kopirana.');
+    } catch (e) {
+      input.select();
+      toast('Kopirajte povezavo z Ctrl+C.', 'err');
+    }
+  });
+  m.querySelector('#share-refresh')?.addEventListener('click', async () => {
+    S.data.quotes = null;
+    closeModal();
+    try {
+      await loadResource('quotes', true);
+      const fresh = (S.data.quotes || []).find((q) => q.id === quote.id);
+      if (fresh) openQuoteShare(fresh);
+      if (currentRoute() === 'quotes') await renderListPage(QUOTE_CFG);
+      toast(fresh?.accepted_at ? 'Ponudba je potrjena.' : 'Ponudba še ni potrjena.');
+    } catch (e) {
+      toast(e.message, 'err');
+    }
+  });
+  m.querySelector('#share-open')?.addEventListener('click', () => window.open(link, '_blank'));
+}
+
+function profileModal() {
+  openModal({
+    title: 'Moj profil',
+    subtitle: 'Podatki prijavljenega uporabnika',
+    body: `
+      <div style="display:flex;gap:14px;align-items:center;margin-bottom:18px">
+        ${avatar(S.user.name, 'avatar').replace('class="avatar"', 'class="avatar" style="width:52px;height:52px;font-size:17px;border-radius:14px"')}
+        <div><div style="font-weight:650;font-size:16px">${esc(S.user.name)}</div>
+        <div class="muted" style="font-size:13px">${esc(S.user.email)}</div></div>
+      </div>
+      <div class="divider"></div>
+      <div class="demo-row"><b>Vloga</b><span>${ROLE_LABEL[S.user.role] || S.user.role}</span></div>
+      <div class="demo-row"><b>Podjetje</b><span>Roksal d.o.o., Kranj</span></div>
+      <div class="demo-row"><b>Seja</b><span>12 ur · varna</span></div>`,
+    footer: `<button class="btn btn-ghost" data-close>Zapri</button>`,
+  });
+}
+
+function bindKeyboard() {
+  document.addEventListener('keydown', (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+      e.preventDefault();
+      document.getElementById('global-search')?.focus();
+    }
+  });
+}
+
+// ── globalno iskanje ─────────────────────────────────────────────────────────
+let searchTimer = null;
+function bindGlobalSearch() {
+  const input = document.getElementById('global-search');
+  const box = document.getElementById('search-results');
+  input.addEventListener('click', (e) => e.stopPropagation());
+  input.addEventListener('input', () => {
+    clearTimeout(searchTimer);
+    const q = input.value.trim();
+    if (!q) { box.classList.add('hidden'); return; }
+    box.classList.remove('hidden');
+    box.innerHTML = `<div class="sr-empty">Iščem …</div>`;
+    searchTimer = setTimeout(async () => {
+      try {
+        const r = await api('/search?q=' + encodeURIComponent(q));
+        const groups = [];
+        if (r.projects.length) groups.push(`<div class="sr-group"><div class="sr-label">Projekti</div>${r.projects.map((p) =>
+          `<div class="sr-item" data-type="project" data-id="${p.id}"><div><div class="t">${esc(p.title)}</div><div class="m">${esc(p.client_name || '')} · ${esc(p.address || '')}</div></div>${badge(STATUS.project, p.status)}</div>`).join('')}</div>`);
+        if (r.clients.length) groups.push(`<div class="sr-group"><div class="sr-label">Kupci</div>${r.clients.map((c) =>
+          `<div class="sr-item" data-type="client" data-id="${c.id}"><div><div class="t">${esc(c.name)}</div><div class="m">${esc(c.city || '')} · ${esc(c.phone || '')}</div></div>${icon('arrow', 14)}</div>`).join('')}</div>`);
+        if (r.quotes.length) groups.push(`<div class="sr-group"><div class="sr-label">Ponudbe</div>${r.quotes.map((q) =>
+          `<div class="sr-item" data-type="quote" data-id="${q.id}"><div><div class="t">${esc(q.number)}</div><div class="m">${money(q.total)}</div></div>${badge(STATUS.quote, q.status)}</div>`).join('')}</div>`);
+        box.innerHTML = groups.length ? groups.join('') : `<div class="sr-empty">Ni zadetkov za »${esc(q)}«</div>`;
+        box.querySelectorAll('.sr-item').forEach((el) => {
+          el.addEventListener('click', async () => {
+            const { type, id } = el.dataset;
+            box.classList.add('hidden');
+            input.value = '';
+            await goToRecord(type, Number(id));
+          });
+        });
+      } catch (e) {
+        box.innerHTML = `<div class="sr-empty">${esc(e.message)}</div>`;
+      }
+    }, 220);
+  });
+}
+
+async function goToRecord(type, id) {
+  const map = { project: ['projects', PROJECT_CFG], client: ['clients', CLIENT_CFG], quote: ['quotes', QUOTE_CFG] };
+  const [route, cfg] = map[type];
+  location.hash = '#/' + route;
+  await loadResource(cfg.endpoint);
+  const row = (S.data[cfg.endpoint] || []).find((r) => r.id === id);
+  if (row) setTimeout(() => openForm(cfg, row), 80);
+}
+
+// ── nalaganje podatkov ───────────────────────────────────────────────────────
+async function loadResource(name, force = false) {
+  // vloga brez pravice do branja tega vira ne kliče strežnika — ni 403 v konzoli
+  if (!can(name, 'read')) { if (!S.data[name]) S.data[name] = []; return S.data[name]; }
+  if (S.data[name] && !force) return S.data[name];
+  const rows = await api('/' + name);
+  S.data[name] = rows;
+  return rows;
+}
+async function loadDashboard(force = true) {
+  if (S.dashboard && !force) return S.dashboard;
+  S.dashboard = await api('/dashboard');
+  updateCounts();
+  return S.dashboard;
+}
+function updateCounts() {
+  if (!S.dashboard) return;
+  const st = S.dashboard.stats;
+  const map = {
+    projects: st.aktivniProjekti,
+    quotes: st.odprtePonudbe,
+    materials: st.nizkaZaloga,
+    invoices: st.zapadliRacuni,
+  };
+  Object.entries(map).forEach(([k, v]) => {
+    const el = document.querySelector(`[data-count="${k}"]`);
+    if (!el) return;
+    if (!v) { el.classList.add('hidden'); return; }
+    el.classList.remove('hidden');
+    el.textContent = v > 99 ? '99+' : v;
+    el.style.background = k === 'materials' || k === 'invoices' ? 'rgba(185,28,28,.28)' : '';
+  });
+}
+
+// ── usmerjanje ───────────────────────────────────────────────────────────────
+const ROUTE_VIEWS = {
+  dashboard: () => renderDashboard(),
+  capture: () => (typeof renderCapture === 'function' ? renderCapture() : missingModule('capture.js')),
+  sketch: () => (typeof renderSketch === 'function' ? renderSketch() : missingModule('sketch.js')),
+  forms: () => (typeof renderForms === 'function' ? renderForms() : missingModule('forms.js')),
+  projects: () => renderListPage(PROJECT_CFG),
+  clients: () => renderClients(),
+  quotes: () => renderListPage(QUOTE_CFG),
+  measure: () => (typeof renderMeasure === 'function' ? renderMeasure() : missingModule('measure.js')),
+  workshop: () => (typeof renderWorkshop === 'function' ? renderWorkshop() : missingModule('workshop.js')),
+  schedule: () => renderListPage(SCHEDULE_CFG),
+  planer: () => renderPlanner(),
+  margins: () => (typeof renderMargins === 'function' ? renderMargins() : missingModule('margins.js')),
+  materials: () => renderListPage(MATERIAL_CFG),
+  orders: () => (typeof renderOrders === 'function' ? renderOrders() : missingModule('orders.js')),
+  invoices: async () => { await renderListPage(INVOICE_CFG); if (typeof addAccountingButton === 'function') addAccountingButton(); },
+};
+const CRUMBS = {
+  dashboard: 'Nadzorna plošča', capture: 'Zajem s terena — fotografija, mere, material, montaža', projects: 'Naročila', clients: 'Kupci', quotes: 'Ponudbe',
+  schedule: 'Dobave in montaže', planer: 'Planer — teden in ekipe', margins: 'Čas in marža — ure, stroški, marža', materials: 'Skladišče', orders: 'Naročilnice — dobava materiala', invoices: 'Računi', measure: 'Izmere iz fotografije',
+  workshop: 'Delavnica — risbe in razrez',
+  sketch: 'Skica s terena — ročno risanje z orodji, ki vstavljajo',
+};
+
+function currentRoute() {
+  const k = (location.hash || '').replace(/^#\/?/, '').split('?')[0];
+  return ROUTE_VIEWS[k] ? k : 'dashboard';
+}
+
+// vloga brez dostopa do strani dobi razlago, ne prazne strani
+function routeAllowed(key) {
+  const role = (S.user && S.user.role) || 'prodaja';
+  const allow = NAV_ROLE[role];
+  if (!allow) return true;
+  return allow.includes(key) || key === 'login';
+}
+
+function renderNoAccess(key) {
+  const view = document.getElementById('view');
+  const nav = NAV.find((n) => n.key === key) || { label: key };
+  view.innerHTML = `<div class="card"><div class="empty" style="padding:34px">
+    <div class="ico-wrap">${icon('lock', 24)}</div>
+    <h4>Stran »${esc(nav.label)}« ni na voljo za vlogo ${esc(ROLE_LABEL[(S.user && S.user.role) || ''] || '')}</h4>
+    <p>Vaša vloga vidi le dela, ki jih potrebuje. Če menite, da bi morali do nje imeti dostop,
+    prosite administratorja, da vam doda pravico.</p>
+    <a class="btn btn-primary" href="#/dashboard">Nazaj na nadzorno ploščo</a></div></div>`;
+}
+
+function missingModule(name) {
+  const view = document.getElementById('view');
+  const html = `<div class="card"><div class="empty"><div class="ico-wrap">${icon('alert', 24)}</div>
+    <h4>Manjka datoteka ${esc(name)}</h4>
+    <p>Stran se ni naložila v celoti — najpogosteje zato, ker je predogled odprt brez omrežja
+    ali iz starega predpomnilnika. Osveži s Ctrl+Shift+R, odpri <b>standalone/Roksal-demo.html</b>
+    (deluje brez strežnika) ali zaženi <code>node server.js</code>.</p>
+    <button class="btn btn-primary" onclick="location.reload()">Poskusi znova</button></div></div>`;
+  if (view) view.innerHTML = html;
+  else {
+    const root = document.getElementById('root');
+    if (root) root.innerHTML = html;
+  }
+}
+
+async function boot() {
+  if (!S.token) return renderLogin();
+  if (!S.user) S.user = await api('/auth/me');
+  buildShell();
+  loadResource('clients').catch(() => {});
+  loadResource('projects').catch(() => {});
+  if (!location.hash || location.hash === '#/login') location.hash = '#/dashboard';
+  await route();
+}
+
+async function route() {
+  const key = currentRoute();
+  document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('active', a.dataset.nav === key));
+  // drobtinica se nastavi tudi na zaklenjeni strani, da uporabnik ve, kam je kliknil
+  const crumbEl = document.getElementById('crumb');
+  if (crumbEl && CRUMBS[key]) crumbEl.textContent = CRUMBS[key];
+  if (!routeAllowed(key)) { renderNoAccess(key); return; }
+  document.getElementById('sidebar')?.classList.remove('open');
+  const view = document.getElementById('view');
+  view.innerHTML = '';
+  window.scrollTo({ top: 0 });
+  try {
+    await ROUTE_VIEWS[key]();
+  } catch (e) {
+    view.innerHTML = `<div class="card"><div class="empty"><div class="ico-wrap">${icon('alert', 24)}</div>
+      <h4>Podatkov ni bilo mogoče naložiti</h4><p>${esc(e.message)}</p>
+      <button class="btn btn-primary" onclick="location.reload()">Poskusi znova</button></div></div>`;
+  }
+}
+
+window.addEventListener('hashchange', () => { if (S.user) route(); });
+
+// ── skeleta ──────────────────────────────────────────────────────────────────
+function skeletonPage() {
+  return `
+    <div class="page-head"><div><div class="skeleton" style="width:180px;height:26px"></div>
+    <div class="skeleton" style="width:280px;height:14px;margin-top:9px"></div></div></div>
+    <div class="card">
+      <div class="toolbar"><div class="skeleton" style="width:250px;height:34px"></div>
+      <div class="skeleton" style="width:150px;height:30px;border-radius:999px"></div></div>
+      ${Array.from({ length: 6 }).map(() => `
+        <div class="sk-row">
+          <div class="skeleton" style="width:34px;height:34px;border-radius:9px"></div>
+          <div style="flex:1"><div class="skeleton" style="width:38%;height:12px"></div>
+          <div class="skeleton" style="width:24%;height:10px;margin-top:7px"></div></div>
+          <div class="skeleton" style="width:76px;height:22px;border-radius:999px"></div>
+          <div class="skeleton" style="width:60px;height:14px"></div>
+        </div>`).join('')}
+    </div>`;
+}
+function skeletonDashboard() {
+  return `
+    <div class="page-head"><div><div class="skeleton" style="width:220px;height:28px"></div>
+    <div class="skeleton" style="width:320px;height:14px;margin-top:9px"></div></div></div>
+    <div class="stat-grid">${Array.from({ length: 4 }).map(() => `
+      <div class="card" style="padding:16px"><div class="skeleton" style="width:34px;height:34px;border-radius:10px"></div>
+      <div class="skeleton" style="width:60%;height:10px;margin-top:16px"></div>
+      <div class="skeleton" style="width:45%;height:24px;margin-top:9px"></div>
+      <div class="skeleton" style="width:70%;height:10px;margin-top:9px"></div></div>`).join('')}</div>
+    <div class="dash-grid"><div class="card" style="padding:18px">
+      ${Array.from({ length: 5 }).map(() => `<div class="sk-row" style="padding:12px 0;border:0">
+      <div class="skeleton" style="width:44px;height:44px;border-radius:10px"></div>
+      <div style="flex:1"><div class="skeleton" style="width:50%;height:12px"></div>
+      <div class="skeleton" style="width:30%;height:10px;margin-top:6px"></div></div></div>`).join('')}
+    </div><div class="card" style="padding:18px"><div class="skeleton" style="width:100%;height:220px"></div></div></div>`;
+}
+
+// ── nadzorna plošča ──────────────────────────────────────────────────────────
+function renderMonterDashboard(d) {
+  const view = document.getElementById('view');
+  const st = d.stats || {};
+  const terms = d.upcoming || [];
+  const hour = new Date().getHours();
+  const greet = hour < 11 ? 'Dobro jutro' : hour < 18 ? 'Dober dan' : 'Dober večer';
+  view.innerHTML = `
+    <div class="page-head">
+      <div><h2>${greet}, ${esc((S.user.name || '').split(' ')[0])}.</h2>
+      <p>Vaši termini, ura in material — brez cen in marž, tako kot mora biti na terenu — ${new Date().toLocaleDateString('sl-SI', { weekday: 'long', day: 'numeric', month: 'long' })}</p></div>
+      <div class="actions"><a class="btn btn-ghost" href="#/planer">${icon('calendar', 16)} Planer</a>
+        <a class="btn btn-ghost" href="#/schedule">${icon('truck', 16)} Moji termini</a>
+        <a class="btn btn-primary" href="#/capture">${icon('camera', 16)} Nov zajem s terena</a></div>
+    </div>
+    <div class="stat-grid">
+      <div class="stat tone-amber"><div class="ico">${icon('calendar', 17)}</div>
+        <div class="label">Moji termini</div><div class="value">${st.mojiTermini || 0}</div>
+        <div class="meta">${icon('sun', 12)} prihajajoči</div></div>
+      <div class="stat tone-blue"><div class="ico">${icon('truck', 17)}</div>
+        <div class="label">Ta teden</div><div class="value">${st.taTeden || 0}</div>
+        <div class="meta">na koledarju</div></div>
+      <div class="stat tone-green"><div class="ico">${icon('clock', 17)}</div>
+        <div class="label">Štoparica</div><div class="value">${st.tece || 0}</div>
+        <div class="meta">${st.tece ? 'merjenje poteka' : 'nič ne teče'}</div></div>
+      <div class="stat"><div class="ico">${icon('check', 17)}</div>
+        <div class="label">Opravljeni</div><div class="value">${st.opravljeni || 0}</div>
+        <div class="meta">skupno</div></div>
+    </div>
+    <div class="card" style="border-left:3px solid var(--amber)">
+      <div class="card-head"><div><h3>Prišel si s terena? Naredi zajem.</h3>
+        <p class="sub">Slikaj površino, vpiši dve meri in dobiš plan, material, vijake in korake montaže — brez ročnih skic.</p></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <a class="btn btn-primary btn-sm" href="#/capture">${icon('camera', 15)} Začni zajem</a>
+          <a class="btn btn-ghost btn-sm" href="#/sketch">${icon('pen', 15)} Nariši skico</a>
+        </div></div>
+      <div class="cap-quick" style="margin-top:2px">
+        <span class="cap-chip">${icon('ruler', 13)} mere z metra</span>
+        <span class="cap-chip">${icon('box', 13)} koliko materiala</span>
+        <span class="cap-chip">${icon('wrench', 13)} kateri vijaki in na koliko</span>
+        <span class="cap-chip">${icon('clipboard', 13)} koraki montaže</span>
+        <span class="cap-chip">${icon('pen', 13)} skica na praznem listu</span>
+      </div>
+    </div>
+    <div class="card"><div class="card-head"><div><h3>Kje sem v prihodnjih dneh</h3>
+      <p class="sub">Klik na termin odpre koledar; uro zaženeš s štoparico na kartici.</p></div></div>
+      <div class="table-wrap"><table class="tbl"><thead><tr><th>Datum</th><th>Termin</th><th>Stranka</th><th>Naslov</th><th>Ekipa</th><th>Status</th></tr></thead><tbody>
+      ${terms.length ? terms.map((t) => `<tr><td><b>${fmtDate(t.date)}</b><div class="sub">${esc(t.time || '')}</div></td>
+        <td>${esc(t.title)}</td><td>${esc(t.client_name || '—')}</td>
+        <td>${esc(t.project_address || '')}<div class="sub">${esc(t.client_phone || '')}</div></td>
+        <td>${esc(t.crew || '')}</td><td>${badge(STATUS.schedule, t.status)}</td></tr>`).join('')
+        : '<tr><td colspan="6"><div class="empty" style="padding:22px"><p class="sub">Ta teden nimate terminov.</p></div></td></tr>'}
+      </tbody></table></div></div>
+    <div class="card" style="margin-top:14px"><div class="card-head"><div><h3>Material, ki ga zmanjkuje</h3>
+      <p class="sub">Povejte v pisarno, da naročijo — v skladišču lahko zalogo tudi sami popravite.</p></div></div>
+      <div class="table-wrap"><table class="tbl"><thead><tr><th>Material</th><th>Kategorija</th><th class="num">Zaloga</th><th class="num">Minimum</th></tr></thead><tbody>
+      ${(d.lowStock || []).length ? d.lowStock.map((m) => `<tr><td>${esc(m.name)}<div class="sub">${esc(m.sku || '')}</div></td>
+        <td>${esc(m.category || '')}</td><td class="num" style="color:#b91c1c;font-weight:650">${m.stock} ${esc(m.unit)}</td>
+        <td class="num">${m.min_stock}</td></tr>`).join('')
+        : '<tr><td colspan="4"><div class="empty" style="padding:18px"><p class="sub">Zaloge so nad minimumom.</p></div></td></tr>'}
+      </tbody></table></div></div>`;
+}
+
+async function renderDashboard() {
+  const view = document.getElementById('view');
+  view.innerHTML = skeletonDashboard();
+  const d = await loadDashboard(true);
+  if (d.role === 'monter' || (S.user && S.user.role === 'monter')) return renderMonterDashboard(d);
+  const st = d.stats;
+  const hour = new Date().getHours();
+  const greet = hour < 11 ? 'Dobro jutro' : hour < 18 ? 'Dober dan' : 'Dober večer';
+  const maxPipe = Math.max(1, ...d.pipeline.map((p) => p.c));
+  const pipeColors = { povprasevanje: '#6d28d9', ponudba: '#1d4ed8', narocilo: '#b45309', dobava: '#92400e', zakljuceno: '#157f3d' };
+
+  view.innerHTML = `
+    <div class="page-head">
+      <div>
+        <h2>${greet}, ${esc(S.user.name.split(' ')[0])}.</h2>
+        <p>Tukaj je pregled prodaje in naročil — ${new Date().toLocaleDateString('sl-SI', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+      </div>
+      <div class="actions">
+        <button class="btn btn-ghost" id="dash-measure">${icon('ruler', 16)} Izmera iz fotografije</button>
+        <button class="btn btn-ghost" id="dash-new-client">${icon('users', 16)} Nov kupec</button>
+        <button class="btn btn-primary" id="dash-new-project">${icon('plus', 16)} Novo povpraševanje</button>
+      </div>
+    </div>
+
+    <div class="stat-grid">
+      <div class="stat tone-amber">
+        <div class="ico">${icon('folder', 17)}</div>
+        <div class="label">Aktivna naročila</div>
+        <div class="value">${st.aktivniProjekti}</div>
+        <div class="meta">${icon('sun', 12)} ${st.novePojave} novih povpraševanj</div>
+      </div>
+      <div class="stat tone-blue">
+        <div class="ico">${icon('file', 17)}</div>
+        <div class="label">Odprte ponudbe</div>
+        <div class="value">${st.odprtePonudbe}</div>
+        <div class="meta">${icon('euro', 12)} ${money(st.vrednostPonudb)} skupaj</div>
+      </div>
+      <div class="stat tone-green">
+        <div class="ico">${icon('trend', 17)}</div>
+        <div class="label">Prihodki ta mesec</div>
+        <div class="value">${money(st.prihodkiMesec)}</div>
+        <div class="meta">${icon('check', 12)} ${st.narocila || 0} naročil v izvedbi · ${st.skupajStrank} kupcev</div>
+      </div>
+      <div class="stat tone-red">
+        <div class="ico">${icon('receipt', 17)}</div>
+        <div class="label">Zapadli računi</div>
+        <div class="value">${st.zapadliRacuni}</div>
+        <div class="meta"><span class="low">${money(st.zapadliZnesek)}</span> za izterjavo</div>
+      </div>
+    </div>
+
+    <div class="dash-grid">
+      <div class="stack">
+        <div class="card">
+          <div class="card-head">
+            <div><h3>Dobave in montaže</h3><p class="sub">Naslednji termini</p></div>
+            <div class="right"><a href="#/schedule" class="btn btn-ghost btn-sm">Vsi termini ${icon('arrow', 13)}</a></div>
+          </div>
+          ${d.upcoming.length ? `<div class="tl">${d.upcoming.map((s) => {
+            const dm = dayMonth(s.date);
+            return `<div class="tl-item">
+              <div class="tl-date"><b>${dm.d}</b><span>${dm.m}</span></div>
+              <div class="tl-body">
+                <div class="t">${esc(s.title)}</div>
+                <div class="m">${icon('clock', 12)} ${esc(s.time)} ${s.crew ? `· ${esc(s.crew)}` : ''}</div>
+                <div class="m">${esc(s.project_title || '')}</div>
+              </div>
+              <div>${badge(STATUS.schedule, s.status)}</div>
+            </div>`;
+          }).join('')}</div>` : emptyState('calendar', 'Ni planiranih terminov', 'Dodajte montažo ali ogled v koledar.', 'Nov termin', 'dash-add-term')}
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div><h3>Zadnja naročila</h3><p class="sub">Sveže dodana in posodobljena</p></div>
+            <div class="right"><a href="#/projects" class="btn btn-ghost btn-sm">Vsa naročila ${icon('arrow', 13)}</a></div>
+          </div>
+          <div class="card-body tight">
+            ${d.recentProjects.map((p) => `
+              <div class="mini-row">
+                <div class="thumb">${icon('railing', 15)}</div>
+                <div style="min-width:0;flex:1">
+                  <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(p.title)}</div>
+                  <div class="muted" style="font-size:12px">${esc(p.client_name || 'Brez kupca')} · ${esc(p.address || '')}</div>
+                </div>
+                <div class="meta">${badge(STATUS.project, p.status)}<b style="margin-top:4px">${money(p.budget)}</b></div>
+              </div>`).join('')}
+          </div>
+        </div>
+      </div>
+
+      <div class="stack">
+        <div class="card">
+          <div class="card-head"><div><h3>Prodajni lijak</h3><p class="sub">Naročila po statusu</p></div></div>
+          <div class="card-body">
+            <div class="pipe">
+              ${d.pipeline.map((p) => {
+                const label = STATUS.project[p.status]?.label || p.status;
+                return `<div class="pipe-row">
+                  <div class="lbl"><span>${esc(label)}</span><b>${p.c}</b></div>
+                  <div class="bar"><span style="width:${(p.c / maxPipe) * 100}%;background:${pipeColors[p.status] || '#b45309'}"></span></div>
+                </div>`;
+              }).join('')}
+            </div>
+            <div class="divider"></div>
+            <div class="demo-row"><b>Skupna vrednost naročil</b><span>${money(st.skupnaVrednost)}</span></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div><h3>Nizka zaloga</h3><p class="sub">${st.nizkaZaloga} materialov pod minimum</p></div>
+            <div class="right"><a href="#/materials" class="btn btn-ghost btn-sm">${icon('box', 13)}</a></div>
+          </div>
+          <div class="card-body tight">
+            ${d.lowStock.length ? d.lowStock.map((m) => `
+              <div class="mini-row">
+                <div class="thumb">${icon('layers', 15)}</div>
+                <div style="min-width:0;flex:1">
+                  <div style="font-weight:600;font-size:12.5px">${esc(m.name)}</div>
+                  <div class="muted" style="font-size:11.5px">${esc(m.sku)}</div>
+                </div>
+                <div class="meta"><b class="${m.stock <= 0 ? 'low' : ''}">${num(m.stock)} ${esc(m.unit)}</b><small>min ${num(m.min_stock)}</small></div>
+              </div>`).join('') : `<div style="padding:18px;text-align:center;color:var(--muted);font-size:13px">Vse zaloge so nad minimumom ✓</div>`}
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><div><h3>Aktivnost</h3><p class="sub">Spremembe v delovnem prostoru</p></div></div>
+          <div class="feed">
+            ${d.activity.map((a) => `
+              <div class="feed-item"><div class="feed-dot"></div>
+                <div><div class="txt"><b>${esc(a.user_name || 'Sistem')}</b> ${esc(a.text)}</div>
+                <div class="time">${relTime(a.created_at)}</div></div>
+              </div>`).join('') || `<div style="padding:20px;text-align:center;color:var(--muted);font-size:13px">Ni aktivnosti.</div>`}
+          </div>
+        </div>
+      </div>
+    </div>`;
+
+  document.getElementById('dash-measure').addEventListener('click', () => {
+    if (typeof openMeasureEditor === 'function' && typeof buildDrawingSvg === 'function') openMeasureEditor();
+    else location.hash = '#/measure';
+  });
+  document.getElementById('dash-new-project').addEventListener('click', () => openForm(PROJECT_CFG));
+  document.getElementById('dash-new-client').addEventListener('click', () => openForm(CLIENT_CFG));
+  document.getElementById('dash-add-term')?.addEventListener('click', () => openForm(SCHEDULE_CFG));
+}
+
+function emptyState(ic, title, text, btn, id = '') {
+  return `<div class="empty">
+    <div class="ico-wrap">${icon(ic, 24)}</div>
+    <h4>${esc(title)}</h4><p>${esc(text)}</p>
+    ${btn ? `<button class="btn btn-primary" ${id ? `id="${id}"` : 'data-empty-add'}>${icon('plus', 15)} ${esc(btn)}</button>` : ''}
+  </div>`;
+}
+
+// ── konfiguracije ────────────────────────────────────────────────────────────
+function nextNumber(endpoint, prefix) {
+  const year = new Date().getFullYear();
+  const nums = (S.data[endpoint] || [])
+    .map((r) => String(r.number || '').match(/(\d+)$/))
+    .filter(Boolean)
+    .map((m) => Number(m[1]));
+  const next = (nums.length ? Math.max(...nums) : 0) + 1;
+  return `${prefix}-${year}-${String(next).padStart(3, '0')}`;
+}
+
+const clientOptions = () => (S.data.clients || []).map((c) => ({ value: c.id, label: c.name }));
+const projectOptions = () => (S.data.projects || []).map((p) => ({ value: p.id, label: p.title }));
+
+const KINDS = [
+  { value: 'terasa', label: 'Terasa' },
+  { value: 'ograja', label: 'Ograja' },
+  { value: 'fasada', label: 'Fasada' },
+  { value: 'pregradna', label: 'Pregradna stena' },
+  { value: 'napusc', label: 'Napušč / strop' },
+];
+const kindLabel = (k) => (KINDS.find((x) => x.value === k) || {}).label || '—';
+
+const PROJECT_CFG = {
+  endpoint: 'projects', label: 'naročilo', singular: 'Naročilo', icon: 'folder',
+  title: 'Naročila', subtitle: 'Od povpraševanja do dobave in montaže.',
+  filters: [{ value: '', label: 'Vsi' }, ...optList(STATUS.project)],
+  filterKey: 'status', statusMap: STATUS.project,
+  searchFields: ['title', 'client_name', 'address', 'description', 'kind'],
+  empty: { icon: 'folder', title: 'Še ni naročil', text: 'Dodajte prvo povpraševanje in spremljajte ga do dobave.', btn: 'Novo povpraševanje' },
+  fields: [
+    { name: 'title', label: 'Naziv naročila', type: 'text', required: true, span: 'full', placeholder: 'npr. Terasa 34 m² – Zupan' },
+    { name: 'client_id', label: 'Kupec', type: 'select', options: clientOptions, emptyLabel: '— brez kupca —' },
+    { name: 'kind', label: 'Vrsta izdelka', type: 'select', options: () => KINDS, default: 'terasa' },
+    { name: 'status', label: 'Status', type: 'select', options: () => optList(STATUS.project), default: 'povprasevanje' },
+    { name: 'address', label: 'Naslov izvedbe', type: 'text', span: 'full', placeholder: 'Ulica, kraj' },
+    { name: 'start_date', label: 'Začetek', type: 'date' },
+    { name: 'end_date', label: 'Zaključek', type: 'date' },
+    { name: 'budget', label: 'Vrednost (€)', type: 'number', step: '0.01', default: 0 },
+    { name: 'description', label: 'Opis del', type: 'textarea', span: 'full', placeholder: 'Vrsta ograje, barva, dolžina, posebnosti …' },
+  ],
+  columns: [
+    { label: 'Naročilo', render: (r) => `<div class="strong">${esc(r.title)}</div><div class="sub">${esc(kindLabel(r.kind))} · ${esc(r.address || '—')}</div>` },
+    { label: 'Kupec', render: (r) => r.client_name ? `<div style="display:flex;align-items:center;gap:8px">${avatar(r.client_name)}<span>${esc(r.client_name)}</span></div>` : '<span class="muted">—</span>' },
+    { label: 'Status', render: (r) => badge(STATUS.project, r.status) },
+    { label: 'Termin', render: (r) => `<span class="num">${fmtDateShort(r.start_date)}${r.end_date ? ' – ' + fmtDateShort(r.end_date) : ''}</span>` },
+    { label: 'Vrednost', cls: 'num', render: (r) => `<div class="strong">${money(r.budget)}</div>` },
+  ],
+};
+
+const CLIENT_CFG = {
+  endpoint: 'clients', label: 'kupca', singular: 'Kupec', icon: 'users',
+  title: 'Kupci', subtitle: 'Fizične osebe in podjetja — kontakti, naslovi in zgodovina naročil.',
+  searchFields: ['name', 'email', 'phone', 'city', 'address', 'notes'],
+  fields: [
+    { name: 'name', label: 'Ime in priimek / naziv podjetja', type: 'text', required: true, span: 'full', placeholder: 'npr. Marko Zupan ali Podjetje d.o.o.' },
+    { name: 'type', label: 'Tip kupca', type: 'select', options: () => [{ value: 'fizicna', label: 'Fizična oseba' }, { value: 'podjetje', label: 'Podjetje (B2B)' }, { value: 'izvajalec', label: 'Izvajalec / partner' }], default: 'fizicna' },
+    { name: 'tax_no', label: 'Davčna številka', type: 'text', placeholder: 'SI12345678' },
+    { name: 'email', label: 'E-pošta', type: 'email', placeholder: 'ime@primer.si' },
+    { name: 'phone', label: 'Telefon', type: 'tel', placeholder: '041 555 210' },
+    { name: 'address', label: 'Naslov', type: 'text', span: 'full' },
+    { name: 'city', label: 'Kraj', type: 'text' },
+    { name: 'notes', label: 'Opombe', type: 'textarea', span: 'full', placeholder: 'Posebnosti, želje, dostop …' },
+  ],
+};
+
+const QUOTE_CFG = {
+  endpoint: 'quotes', label: 'ponudbo', singular: 'Ponudba', icon: 'file',
+  title: 'Ponudbe', subtitle: 'Ponudbe v m² / m z izračunom, veljavnostjo in statusom.',
+  filters: [{ value: '', label: 'Vse' }, ...optList(STATUS.quote)],
+  visible: (rows) => quoteLatest(rows),
+  preload: ['drawings'],
+  filterKey: 'status', statusMap: STATUS.quote,
+  searchFields: ['number', 'client_name', 'project_title'],
+  empty: { icon: 'file', title: 'Še ni ponudb', text: 'Ustvarite prvo ponudbo z vrsticami in samodejnim izračunom.', btn: 'Nova ponudba' },
+  fields: [
+    { name: 'number', label: 'Številka ponudbe', type: 'text', required: true, placeholder: 'PON-2026-017', default: () => nextNumber('quotes', 'PON') },
+    { name: 'status', label: 'Status', type: 'select', options: () => optList(STATUS.quote), default: 'osnutek' },
+    { name: 'project_id', label: 'Projekt', type: 'select', options: projectOptions, emptyLabel: '— brez projekta —' },
+    { name: 'client_id', label: 'Kupec', type: 'select', options: clientOptions, emptyLabel: '— brez kupca —' },
+    { name: 'valid_until', label: 'Veljavna do', type: 'date' },
+    { name: 'variant', label: 'Različica — kaj je drugače', type: 'text', placeholder: 'npr. Teak deska, alu zaključki' },
+    { name: 'drawing_id', label: 'Delavniška risba (3D predogled)', type: 'select', options: drawingOptions, emptyLabel: '— brez risbe —' },
+    { name: 'items', label: 'Postavke', type: 'items', span: 'full' },
+    { name: 'notes', label: 'Opombe / pogoji', type: 'textarea', span: 'full' },
+  ],
+  columns: [
+    { label: 'Ponudba', render: (r) => {
+      const sibs = quoteSiblings(r);
+      const multi = sibs.length > 1;
+      return `<div class="strong nowrap" style="display:flex;align-items:center;gap:6px">${esc(r.group_no || r.number)}${multi || (r.rev && r.rev !== 'A') ? revChip(r.rev) : ''}</div>
+        <div class="sub">${esc(projectTitle(r.project_id))}${multi ? ` · ${sibs.length} različice · ${esc(r.variant || 'osnovna')}` : (r.variant ? ` · ${esc(r.variant)}` : '')}</div>`;
+    } },
+    { label: 'Kupec', render: (r) => clientName(r.client_id) !== '—' ? `<div style="display:flex;align-items:center;gap:8px">${avatar(clientName(r.client_id))}<span>${esc(clientName(r.client_id))}</span></div>` : '<span class="muted">—</span>' },
+    { label: 'Status', render: (r) => badge(STATUS.quote, r.status) },
+    { label: 'Postavk', cls: 'num', render: (r) => `<span class="muted">${r.items?.length || 0}</span>` },
+    { label: 'Veljavna do', cls: 'num', render: (r) => fmtDate(r.valid_until) },
+    { label: 'Potrditev', cls: 'num', render: (r) => r.accepted_at
+      ? `<span style="color:var(--green);font-weight:650;display:inline-flex;align-items:center;gap:4px">${icon('check', 12)} ${fmtDateShort(r.accepted_at)}</span>
+         <div class="sub">${esc((r.accepted_by || '').slice(0, 22))}</div>`
+      : r.status === 'sprejeto' ? '<span class="muted" title="potrjeno brez spletne sledi">po dogovoru</span>'
+      : (r.viewed_at ? '<span class="muted">odprta</span>' : '<span class="muted">—</span>') },
+    { label: 'Znesek', cls: 'num', render: (r) => `<div class="strong">${money2(r.total)}</div>` },
+  ],
+};
+
+const SCHEDULE_CFG = {
+  endpoint: 'schedule', label: 'termin', singular: 'Termin', icon: 'truck',
+  title: 'Dobave in montaže', subtitle: 'Dobave materiala, montaže in ogledi pri kupcih — tedenski pregled je v Planerju.',
+  filters: [{ value: '', label: 'Vsi' }, ...optList(STATUS.schedule)],
+  filterKey: 'status', statusMap: STATUS.schedule,
+  preload: ['time_entries'],
+  searchFields: ['title', 'crew', 'project_title', 'notes', 'date'],
+  empty: { icon: 'calendar', title: 'Ni terminov', text: 'Načrtujte dobavo, montažo ali ogled pri kupcu.', btn: 'Nov termin' },
+  fields: [
+    { name: 'title', label: 'Naziv termina', type: 'text', required: true, span: 'full', placeholder: 'npr. Montaža terase – dan 1' },
+    { name: 'project_id', label: 'Naročilo', type: 'select', options: projectOptions, emptyLabel: '— brez naročila —' },
+    { name: 'type', label: 'Vrsta', type: 'select', options: () => [{ value: 'dobava', label: 'Dobava materiala' }, { value: 'montaza', label: 'Montaža' }, { value: 'ogled', label: 'Ogled / izmere' }], default: 'montaza' },
+    { name: 'date', label: 'Datum', type: 'date', required: true, default: () => new Date().toISOString().slice(0, 10) },
+    { name: 'time', label: 'Ura', type: 'time', default: '08:00' },
+    { name: 'status', label: 'Status', type: 'select', options: () => optList(STATUS.schedule), default: 'planirano' },
+    { name: 'crew', label: 'Ekipa', type: 'text', span: 'full', placeholder: 'Janez Novak, Rok Sal' },
+    { name: 'notes', label: 'Opombe', type: 'textarea', span: 'full' },
+  ],
+  columns: [
+    { label: 'Datum', render: (r) => `<div class="strong">${fmtDate(r.date)}</div>
+        <div class="sub">${esc(r.time || '')}${r.notified_at ? ` · <span style="color:#15703a;font-weight:650" title="Stranka obveščena ${esc(String(r.notified_at).slice(0, 16))}">${icon('bell', 11)} ${esc(String(r.notified_at).slice(11, 16))}</span>` : ''}</div>` },
+    { label: 'Termin', render: (r) => `<div class="strong">${esc(r.title)}</div><div class="sub">${esc(r.project_title || '')}</div>` },
+    { label: 'Vrsta', render: (r) => `<span class="badge b-gray">${{ dobava: 'Dobava', montaza: 'Montaža', ogled: 'Ogled' }[r.type] || '—'}</span>` },
+    { label: 'Ekipa', render: (r) => r.crew ? `<div style="display:flex;align-items:center;gap:8px">${avatar(r.crew.split(',')[0].trim())}<span>${esc(r.crew)}</span></div>` : '<span class="muted">—</span>' },
+    { label: 'Čas', cls: 'num', render: (r) => {
+      const st = typeof marginTimeInfo === 'function' ? marginTimeInfo(r) : { minutes: 0, running: false };
+      if (!st.minutes && !st.running) return '<span class="muted">—</span>';
+      const h = (st.minutes / 60).toFixed(1).replace('.', ',');
+      return `<div class="strong">${h} h</div>${st.running ? '<div class="sub" style="color:#b45309;font-weight:650">● teče</div>' : ''}`;
+    } },
+    { label: 'Status', render: (r) => badge(STATUS.schedule, r.status) },
+  ],
+};
+
+const MATERIAL_CFG = {
+  endpoint: 'materials', label: 'material', singular: 'Material', icon: 'box',
+  title: 'Skladišče', subtitle: 'Zaloga WoodCore desk, profilov, podkonstrukcije in pribora.',
+  filters: [{ value: '', label: 'Vsi' }],
+  filterKey: 'category',
+  searchFields: ['name', 'sku', 'category'],
+  empty: { icon: 'box', title: 'Ni materialov', text: 'Dodajte materiale in spremljajte zalogo.', btn: 'Nov material' },
+  fields: [
+    { name: 'name', label: 'Naziv materiala', type: 'text', required: true, span: 'full', placeholder: 'WoodCore deska za teraso 140×25 – hrast' },
+    { name: 'sku', label: 'Koda (SKU)', type: 'text', placeholder: 'WC-TER-140-H' },
+    { name: 'category', label: 'Kategorija', type: 'select', options: () => ['Deske', 'Profili', 'Podkonstrukcija', 'Pribor', 'Drugo'].map((c) => ({ value: c, label: c })), default: 'Deske' },
+    { name: 'stock', label: 'Zaloga', type: 'number', step: '0.01', default: 0 },
+    { name: 'unit', label: 'Enota', type: 'select', options: () => ['m²', 'm', 'kos', 'paket', 'komplet', 'kg'].map((u) => ({ value: u, label: u })), default: 'm²' },
+    { name: 'price', label: 'Cena (€ / enoto)', type: 'number', step: '0.01', default: 0, hideFor: ['monter'] },
+    { name: 'min_stock', label: 'Minimalna zaloga', type: 'number', step: '0.01', default: 0 },
+  ],
+  columns: [
+    { label: 'Material', render: (r) => `<div class="strong">${esc(r.name)}</div><div class="sub">${esc(r.sku || '')}</div>` },
+    { label: 'Kategorija', render: (r) => `<span class="badge b-gray">${esc(r.category)}</span>` },
+    { label: 'Zaloga', cls: 'num', render: (r) => stockCell(r) },
+    { label: 'Min.', cls: 'num', render: (r) => `<span class="muted">${num(r.min_stock)} ${esc(r.unit)}</span>` },
+    { label: 'Cena', cls: 'num', hideFor: ['monter'], render: (r) => money2(r.price) },
+  ],
+};
+
+const INVOICE_CFG = {
+  endpoint: 'invoices', label: 'račun', singular: 'Račun', icon: 'receipt',
+  title: 'Računi', subtitle: 'Izdani računi, plačila in zapadlosti.',
+  filters: [{ value: '', label: 'Vsi' }, ...optList(STATUS.invoice)],
+  filterKey: 'status', statusMap: STATUS.invoice,
+  searchFields: ['number', 'client_name', 'project_title'],
+  empty: { icon: 'receipt', title: 'Ni računov', text: 'Izdajte prvi račun za zaključen projekt.', btn: 'Nov račun' },
+  fields: [
+    { name: 'number', label: 'Številka računa', type: 'text', required: true, placeholder: 'RAČ-2026-034', default: () => nextNumber('invoices', 'RAČ') },
+    { name: 'status', label: 'Status', type: 'select', options: () => optList(STATUS.invoice), default: 'izdan' },
+    { name: 'project_id', label: 'Projekt', type: 'select', options: projectOptions, emptyLabel: '— brez projekta —' },
+    { name: 'client_id', label: 'Kupec', type: 'select', options: clientOptions, emptyLabel: '— brez kupca —' },
+    { name: 'amount', label: 'Znesek (€)', type: 'number', step: '0.01', default: 0 },
+    { name: 'issued_date', label: 'Datum izdaje', type: 'date', default: () => new Date().toISOString().slice(0, 10) },
+    { name: 'due_date', label: 'Rok plačila', type: 'date' },
+  ],
+  columns: [
+    { label: 'Račun', render: (r) => `<div class="strong">${esc(r.number)}</div><div class="sub">${esc(projectTitle(r.project_id))}</div>` },
+    { label: 'Kupec', render: (r) => clientName(r.client_id) !== '—' ? `<div style="display:flex;align-items:center;gap:8px">${avatar(clientName(r.client_id))}<span>${esc(clientName(r.client_id))}</span></div>` : '<span class="muted">—</span>' },
+    { label: 'Status', render: (r) => badge(STATUS.invoice, r.status) },
+    { label: 'Izdan', cls: 'num', render: (r) => fmtDate(r.issued_date) },
+    { label: 'Zapade', cls: 'num', render: (r) => `<span class="${r.status === 'zapadel' ? 'low' : ''}">${fmtDate(r.due_date)}</span>` },
+    { label: 'Znesek', cls: 'num', render: (r) => `<div class="strong">${money2(r.amount)}</div>` },
+  ],
+};
+
+const ALL_CFG = { projects: PROJECT_CFG, clients: CLIENT_CFG, quotes: QUOTE_CFG, schedule: SCHEDULE_CFG, materials: MATERIAL_CFG, invoices: INVOICE_CFG };
+
+function clientName(id) { return (S.data.clients || []).find((c) => c.id === Number(id))?.name || '—'; }
+function projectTitle(id) { return (S.data.projects || []).find((p) => p.id === Number(id))?.title || 'Brez projekta'; }
+
+function stockCell(m) {
+  const low = m.stock <= m.min_stock;
+  return `<div style="display:flex;align-items:center;gap:6px;justify-content:flex-end">
+    <button class="btn btn-ghost btn-icon" style="width:24px;height:24px;border-radius:6px" data-stock="-1" data-id="${m.id}" title="Odvzemi 1">–</button>
+    <span class="${low ? 'low' : ''}" style="min-width:58px;text-align:right;display:flex;flex-direction:column">
+      <b style="font-size:13px">${num(m.stock)} ${esc(m.unit)}</b>
+      ${low ? `<small style="font-size:10.5px;color:var(--red)">pod minimum</small>` : ''}
+    </span>
+    <button class="btn btn-ghost btn-icon" style="width:24px;height:24px;border-radius:6px" data-stock="1" data-id="${m.id}" title="Dodaj 1">+</button>
+  </div>`;
+}
+
+// ── seznam (generična stran) ─────────────────────────────────────────────────
+// ── akcije v vrstici tabele (en vir za oba izrisa) ─────────────────────────
+function rowActions(endpoint, r) {
+  const btns = [];
+  const role = (S.user && S.user.role) || 'prodaja';
+  const writable = can(endpoint, 'write');
+  // monter v skladišču vidi le popravek zaloge, pri terminih pa le štoparico in paket
+  if (role === 'monter') {
+    if (endpoint === 'materials') {
+      btns.push(`<button data-stock="${r.id}" data-id="${r.id}" title="Popravi zalogo">${icon('box', 15)}</button>`);
+      return btns.join('');
+    }
+    if (endpoint === 'schedule') {
+      btns.push(`<button data-pack="${r.id}" title="Terenski paket (A4)">${icon('clipboard', 15)}</button>`);
+      btns.push(`<button data-report="${r.id}" title="Evidenca montaže">${icon('camera', 15)}</button>`);
+      const st = typeof marginTimeInfo === 'function' ? marginTimeInfo(r) : { running: false };
+      btns.push(`<button data-time="${r.id}" title="${st.running ? 'Ustavi merjenje časa' : 'Začni merjenje časa'}"${st.running ? ' style="color:#b45309"' : ''}>${icon(st.running ? 'stop' : 'clock', 15)}</button>`);
+      return btns.join('');
+    }
+    if (!writable) return btns.join('');
+  }
+  if (endpoint === 'invoices' && can('invoices', 'write') && r.status !== 'placan') {
+    btns.push(`<button data-pay="${r.id}" title="Označi kot plačano">${icon('check', 15)}</button>`);
+  }
+  if (endpoint === 'quotes' && writable) {
+    const sibs = quoteSiblings(r);
+    btns.push(`<button data-revs="${r.id}" title="Različice ponudbe (A/B/C)"${sibs.length > 1 ? ' style="color:var(--amber)"' : ''}>${icon('layers', 15)}</button>`);
+    btns.push(`<button data-share="${r.id}" title="Spletna potrditev (link + QR)"${r.accepted_at ? ' style="color:#15703a"' : ''}>${icon('qr', 15)}</button>`);
+    btns.push(`<button data-sendq="${r.id}" title="Pošlji ponudbo po e-pošti"${r.sent_at ? ' style="color:#15703a"' : ''}>${icon('mail', 15)}</button>`);
+  }
+  if (endpoint === 'projects') {
+    btns.push(`<button data-pack="${r.id}" title="Terenski paket (A4)">${icon('clipboard', 15)}</button>`);
+  }
+  if (endpoint === 'schedule') {
+    btns.push(`<button data-pack="${r.id}" title="Terenski paket (A4)">${icon('clipboard', 15)}</button>`);
+    if (can('field_reports', 'write')) btns.push(`<button data-report="${r.id}" title="Evidenca montaže">${icon('camera', 15)}</button>`);
+    if (can('schedule', 'write')) btns.push(`<button data-notify="${r.id}" title="Obvesti stranko (SMS / e-pošta)"${r.notified_at ? ' style="color:#15703a"' : ''}>${icon('bell', 15)}</button>`);
+    if (can('time_entries', 'write')) {
+      const tst = typeof marginTimeInfo === 'function' ? marginTimeInfo(r) : { running: false, minutes: 0 };
+      btns.push(`<button data-time="${r.id}" title="${tst.running ? 'Ustavi merjenje časa' : 'Začni merjenje časa'}"${tst.running ? ' style="color:#b45309"' : ''}>${icon(tst.running ? 'stop' : 'clock', 15)}</button>`);
+    }
+  }
+  // urejanje in brisanje le, če ima vloga pravico pisanja (sicer bi strežnik vrnil 403)
+  if (can(endpoint, 'update')) btns.push(`<button data-edit="${r.id}" title="Uredi">${icon('edit', 15)}</button>`);
+  if (can(endpoint, 'delete')) btns.push(`<button class="danger" data-del="${r.id}" title="Izbriši">${icon('trash', 15)}</button>`);
+  return btns.join('');
+}
+
+// ── pošiljanje ponudbe po e-pošti (v3.2) ─────────────────────────────────────
+function quotePdfHtml(r) {
+  const items = r.items || [];
+  const total = items.reduce((s2, i) => s2 + (Number(i.qty) || 0) * (Number(i.price) || 0), 0);
+  const client = (S.data.clients || []).find((c) => c.id === Number(r.client_id)) || {};
+  const proj = (S.data.projects || []).find((p) => p.id === Number(r.project_id)) || {};
+  const rows = items.map((i, n) => `<tr><td class="c">${n + 1}</td><td>${esc(i.desc)}</td>
+      <td class="r">${num(i.qty)} ${esc(i.unit || '')}</td><td class="r">${money2(i.price)}</td>
+      <td class="r">${money2((Number(i.qty) || 0) * (Number(i.price) || 0))}</td></tr>`).join('');
+  return `<!doctype html><html lang="sl"><head><meta charset="utf-8"><title>Ponudba ${esc(r.number)}</title>
+  <style>
+    @page { size: A4; margin: 16mm 14mm; }
+    body { font-family: Arial, Helvetica, sans-serif; color: #1c1917; font-size: 11.5px; }
+    .hd { display:flex; justify-content:space-between; border-bottom:2px solid #b45309; padding-bottom:8px; margin-bottom:14px }
+    .hd h1 { font-size: 18px; margin: 0 } .hd .sub { color:#78716c; font-size: 11px; margin-top:3px }
+    .brand { text-align:right; font-size:11px; color:#57534e; line-height:1.5 }
+    .brand b { color:#b45309; font-size:15px; display:block }
+    .two { display:flex; gap:20px; margin-bottom:12px }
+    .two > div { flex:1 } .two h4 { margin:0 0 3px; font-size:10px; text-transform:uppercase; letter-spacing:.4px; color:#78716c }
+    table { width:100%; border-collapse:collapse; margin: 8px 0 10px }
+    th { background:#faf9f8; text-align:left; font-size:10px; text-transform:uppercase; letter-spacing:.3px; color:#57534e; border-bottom:1px solid #d6d3d1; padding:6px }
+    td { border-bottom:1px solid #e7e5e4; padding:6px; vertical-align:top }
+    .c { width:26px; color:#a8a29e } .r { text-align:right; white-space:nowrap }
+    .tot { display:flex; justify-content:flex-end; gap:24px; font-size:13px; margin-top:6px }
+    .tot b { font-size:15px }
+    .notes { margin-top:14px; padding:8px 10px; background:#fbfaf9; border:1px solid #efeceb; border-radius:6px; font-size:11px; white-space:pre-wrap }
+    .foot { margin-top:16px; color:#78716c; font-size:9.5px; border-top:1px solid #e7e5e4; padding-top:8px }
+  </style></head><body>
+  <div class="hd"><div><h1>Ponudba ${esc(r.number)}</h1>
+    <div class="sub">${[proj.title ? esc(proj.title) : '', r.valid_until ? 'veljavna do ' + fmtDate(r.valid_until) : 'veljavna 30 dni', r.status === 'poslano' ? 'poslano ' + (r.sent_at ? fmtDate(String(r.sent_at).slice(0, 10)) : '') : ''].filter(Boolean).join(' · ')}</div></div>
+    <div class="brand"><b>ROKSAL</b>WPC ograje · Kranj<br>Ljubljanska cesta 24, 4000 Kranj<br>04 201 55 20 · info@roksal.si<br>SI11223344</div></div>
+  <div class="two"><div><h4>Kupec</h4><b>${esc(client.name || '—')}</b><br>${esc(client.address || '')}${client.city ? ', ' + esc(client.city) : ''}<br>${esc(client.email || '')}</div>
+    <div><h4>Objekt</h4><b>${esc(proj.title || '—')}</b><br>${esc(proj.address || '')}<br>${r.drawing_id ? 'Delavniška risba #' + r.drawing_id : ''}</div></div>
+  <table><thead><tr><th class="c">#</th><th>Postavka</th><th class="r">Količina</th><th class="r">Cena</th><th class="r">Skupaj</th></tr></thead>
+    <tbody>${rows}</tbody></table>
+  <div class="tot"><span>Skupaj brez DDV:</span><b>${money2(total)}</b></div>
+  <div class="tot" style="color:#78716c"><span>DDV 22 %:</span><span>${money2(total * 0.22)}</span></div>
+  <div class="tot"><span>Za plačilo:</span><b>${money2(total * 1.22)}</b></div>
+  ${r.notes ? `<div class="notes">${esc(r.notes)}</div>` : ''}
+  <div class="foot">Ponudba velja ${r.valid_until ? 'do ' + fmtDate(r.valid_until) : '30 dni'}. Cene so v EUR. Plačilo po izvedbi na TRR SI56 0000 0000 0000 000; sklic SI00 ${esc(r.number)}.
+    Reklamacije v 8 dneh. Roksal d.o.o. · matična št. 1234567 · davčna št. SI11223344.</div>
+  </body></html>`;
+}
+
+function quotePrint(r) {
+  const w = window.open('', '_blank');
+  if (!w) return toast('Brskalnik je blokiral okno — dovoli pojavna okna.', 'err');
+  w.document.write(quotePdfHtml(r));
+  w.document.close();
+  setTimeout(() => { try { w.focus(); w.print(); } catch (e) {} }, 350);
+}
+
+function openQuoteSend(r) {
+  if (!S.data.clients) { loadResource('clients').catch(() => {}); }
+  const client = (S.data.clients || []).find((c) => c.id === Number(r.client_id)) || {};
+  const total = (r.items || []).reduce((s2, i) => s2 + (Number(i.qty) || 0) * (Number(i.price) || 0), 0);
+  const link = r.accept_token ? `${location.origin}/potrditev.html?t=${r.accept_token}` : '(povezava se ustvari ob pošiljanju)';
+  const bodyDefault = `Spoštovani${client.contact ? ' ' + client.contact : ''},
+
+v prilogi vam pošiljamo ponudbo ${r.number} v skupni vrednosti ${total.toFixed(2).replace('.', ',')} €${r.valid_until ? `, veljavno do ${fmtDate(r.valid_until)}` : ''}.
+
+Ponudbo lahko potrdite s klikom na povezavo spodaj (podpis s prstom ali miško):
+${r.accept_token ? link : '(povezava se ustvari ob pošiljanju)'}
+
+Za vsa vprašanja smo vam na voljo.
+Roksal d.o.o. · Ljubljanska cesta 24, 4000 Kranj · 04 201 55 20`;
+  const m = openModal({
+    title: `Pošlji ponudbo ${r.number}`,
+    subtitle: 'Stranka prejme e-pošto s povezavo do potrditve; ponudba se označi kot poslana.',
+    size: 'wide',
+    body: `<div class="form-grid">
+      <div class="field"><label>Prejemnik</label>
+        <input class="input" id="qs-to" type="email" value="${esc(client.email || '')}" placeholder="ime@primer.si" /></div>
+      <div class="field"><label>Zadeva</label>
+        <input class="input" id="qs-subject" value="Ponudba ${esc(r.number)} – Roksal" /></div>
+      <div class="field span-full"><label>Sporočilo</label>
+        <textarea class="input" id="qs-body" rows="9">${esc(bodyDefault)}</textarea></div>
+      <div class="field span-full">
+        <div class="muted" style="font-size:12px">Povezava za potrditev: <b>${esc(r.accept_token ? '/potrditev.html?t=' + r.accept_token : 'ustvari se ob pošiljanju')}</b>
+        ${r.sent_at ? ` · ponudba je bila poslana ${fmtDate(r.sent_at)} na ${esc(r.sent_to || '')}` : ''}</div>
+      </div>
+      <div class="field span-full" id="qs-err"></div>
+    </div>`,
+    footer: `<button class="btn btn-ghost" data-close>Prekliči</button>
+             <button class="btn btn-ghost" id="qs-pdf">${icon('file', 15)} Natisni / PDF</button>
+             <button class="btn btn-primary" id="qs-send">${icon('mail', 15)} Pošlji</button>`,
+  });
+  m.querySelector('#qs-pdf').addEventListener('click', () => quotePrint(r));
+  m.querySelector('#qs-send').addEventListener('click', async () => {
+    const btn = m.querySelector('#qs-send');
+    const err = m.querySelector('#qs-err');
+    const to = m.querySelector('#qs-to').value.trim();
+    const subject = m.querySelector('#qs-subject').value.trim();
+    const body = m.querySelector('#qs-body').value;
+    if (!/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(to)) { err.innerHTML = '<div class="form-error show">Vnesite veljaven e-poštni naslov.</div>'; return; }
+    btn.disabled = true; btn.textContent = 'Pošiljam …';
+    try {
+      const res = await api(`/quotes/${r.id}/send`, { method: 'POST', body: { recipient: to, subject, body } });
+      S.data.quotes = null;
+      closeModal();
+      toast(res.delivered === 'poslano' ? `Ponudba ${r.number} je poslana na ${to}.` : `Ponudba ${r.number} je pripravljena za pošiljanje (demo način) — zabeleženo na ${to}.`);
+      if (currentRoute() === 'quotes') await renderListPage(QUOTE_CFG);
+    } catch (e) {
+      err.innerHTML = `<div class="form-error show">${esc(e.message)}</div>`;
+      btn.disabled = false; btn.textContent = 'Pošlji';
+    }
+  });
+}
+
+function bindRowActions(root, endpoint) {
+  root.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => {
+    const cfg = ALL_CFG[endpoint] || { endpoint };
+    const row = (S.data[endpoint] || []).find((x) => x.id === Number(b.dataset.edit));
+    if (row) openForm(cfg, row);
+  }));
+  root.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => {
+    const cfg = ALL_CFG[endpoint];
+    if (cfg) deleteRow(cfg, Number(b.dataset.del));
+  }));
+  root.querySelectorAll('[data-pay]').forEach((b) => b.addEventListener('click', () => markPaid(Number(b.dataset.pay))));
+  root.querySelectorAll('[data-notify]').forEach((b) => b.addEventListener('click', () => {
+    const row = (S.data.schedule || []).find((x) => x.id === Number(b.dataset.notify));
+    if (row && typeof openNotify === 'function') openNotify(row);
+  }));
+  root.querySelectorAll('[data-time]').forEach((b) => b.addEventListener('click', () => {
+    const row = (S.data.schedule || []).find((x) => x.id === Number(b.dataset.time));
+    if (row && typeof marginToggleTime === 'function') marginToggleTime(row, () => redrawList('schedule'));
+  }));
+  root.querySelectorAll('[data-sendq]').forEach((b) => b.addEventListener('click', () => {
+    const row = (S.data.quotes || []).find((x) => x.id === Number(b.dataset.sendq));
+    if (row && typeof openQuoteSend === 'function') openQuoteSend(row);
+  }));
+  root.querySelectorAll('[data-revs]').forEach((b) => b.addEventListener('click', () => {
+    const row = (S.data.quotes || []).find((x) => x.id === Number(b.dataset.revs));
+    if (row) openQuoteRevisions(row);
+  }));
+  root.querySelectorAll('[data-share]').forEach((b) => b.addEventListener('click', () => {
+    const row = (S.data.quotes || []).find((x) => x.id === Number(b.dataset.share));
+    if (row) openQuoteShare(row);
+  }));
+  root.querySelectorAll('[data-stock]').forEach((b) => b.addEventListener('click', () => adjustStock(Number(b.dataset.id), Number(b.dataset.stock))));
+  root.querySelectorAll('[data-pack]').forEach((b) => b.addEventListener('click', () => {
+    if (endpoint === 'schedule') {
+      const row = (S.data.schedule || []).find((x) => x.id === Number(b.dataset.pack));
+      openFieldPack(row?.project_id, Number(b.dataset.pack));
+    } else {
+      openFieldPack(Number(b.dataset.pack), null);
+    }
+  }));
+  root.querySelectorAll('[data-report]').forEach((b) => b.addEventListener('click', () => openFieldReport(Number(b.dataset.report))));
+}
+
+// polja in stolpci, ki jih določena vloga ne sme videti (npr. monter ne vidi cen)
+function visibleFor(cfg, role) {
+  return (cfg || []).filter((x) => !(x.hideFor && x.hideFor.indexOf(role) >= 0));
+}
+
+async function renderListPage(cfg) {
+  const view = document.getElementById('view');
+  view.innerHTML = skeletonPage();
+  await loadResource(cfg.endpoint);
+  // dodatni viri so neobvezni: če vloga zanje nima pravice, stran še vedno deluje
+  if (cfg.preload) for (const p of cfg.preload) { try { await loadResource(p); } catch (e) { /* brez */ } }
+  if (!S.ui[cfg.endpoint]) S.ui[cfg.endpoint] = { q: '', filter: '' };
+  const ui = S.ui[cfg.endpoint];
+
+  let filters = cfg.filters;
+  if (cfg.endpoint === 'materials') {
+    const cats = [...new Set((S.data.materials || []).map((m) => m.category))];
+    filters = [{ value: '', label: 'Vsi' }, ...cats.map((c) => ({ value: c, label: c }))];
+  }
+
+  const addBtnId = `add-${cfg.endpoint}`;
+  const canWrite = can(cfg.endpoint, 'create');
+  view.innerHTML = `
+    <div class="page-head">
+      <div><h2>${esc(cfg.title)}</h2><p>${esc(cfg.subtitle)}</p></div>
+      <div class="actions">${canWrite ? `<button class="btn btn-primary" id="${addBtnId}">${icon('plus', 16)} ${esc(cfg.empty.btn)}</button>` : ''}</div>
+    </div>
+    <div class="card">
+      <div class="toolbar">
+        <div class="search">${icon('search')}<input id="list-q" type="search" placeholder="Iskanje …" value="${esc(ui.q)}" /></div>
+        ${filters && filters.length > 1 ? `<div class="chips" id="list-filters">${filters.map((f) =>
+          `<button class="chip-btn ${ui.filter === f.value ? 'active' : ''}" data-f="${esc(f.value)}">${esc(f.label)}</button>`).join('')}</div>` : ''}
+        <span class="count-info" id="list-count"></span>
+      </div>
+      <div class="table-wrap" id="list-body"></div>
+    </div>`;
+
+  const body = document.getElementById('list-body');
+  const countEl = document.getElementById('list-count');
+
+  const draw = () => {
+    const all = S.data[cfg.endpoint] || [];
+    const q = ui.q.toLowerCase().trim();
+    let rows = all.filter((r) => {
+      const matchQ = !q || cfg.searchFields.some((f) => String(r[f] ?? '').toLowerCase().includes(q));
+      const matchF = !ui.filter || String(r[cfg.filterKey]) === ui.filter;
+      return matchQ && matchF;
+    });
+    rows = sortRows(cfg.endpoint, rows);
+    const scope = cfg.visible ? cfg.visible(all) : all;
+    if (cfg.visible) rows = cfg.visible(rows);
+    countEl.textContent = q || ui.filter ? `${rows.length} od ${scope.length}` : `${scope.length} zapisov`;
+
+    if (!all.length) {
+      body.innerHTML = `<div class="empty"><div class="ico-wrap">${icon(cfg.empty.icon, 24)}</div>
+        <h4>${esc(cfg.empty.title)}</h4><p>${esc(cfg.empty.text)}</p>
+        ${canWrite ? `<button class="btn btn-primary" data-empty-add>${icon('plus', 15)} ${esc(cfg.empty.btn)}</button>` : ''}</div>`;
+      body.querySelector('[data-empty-add]')?.addEventListener('click', () => openForm(cfg));
+      return;
+    }
+    if (!rows.length) {
+      body.innerHTML = `<div class="empty"><div class="ico-wrap">${icon('search', 24)}</div>
+        <h4>Ni zadetkov</h4><p>Poskusite z drugim iskalnim nizom ali filtrom.</p>
+        <button class="btn btn-ghost" data-clear>Počisti iskanje</button></div>`;
+      body.querySelector('[data-clear]').addEventListener('click', () => {
+        ui.q = ''; ui.filter = '';
+        document.getElementById('list-q').value = '';
+        document.querySelectorAll('#list-filters .chip-btn').forEach((b) => b.classList.toggle('active', b.dataset.f === ''));
+        draw();
+      });
+      return;
+    }
+
+    body.innerHTML = `<table class="tbl">
+      <thead><tr>${visibleFor(cfg.columns, (S.user || {}).role).map((c) => `<th ${c.cls ? `style="text-align:right"` : ''}>${esc(c.label)}</th>`).join('')}<th></th></tr></thead>
+      <tbody>${rows.map((r) => `<tr data-row="${r.id}">
+        ${visibleFor(cfg.columns, (S.user || {}).role).map((c) => `<td class="${c.cls || ''}">${c.render(r)}</td>`).join('')}
+        <td class="actions"><div class="row-actions">${rowActions(cfg.endpoint, r)}</div></td>
+      </tr>`).join('')}</tbody></table>`;
+
+    bindRowActions(body, cfg.endpoint);
+  };
+
+  document.getElementById(addBtnId)?.addEventListener('click', () => openForm(cfg));
+  document.getElementById('list-q').addEventListener('input', (e) => { ui.q = e.target.value; draw(); });
+  document.querySelectorAll('#list-filters .chip-btn').forEach((b) => b.addEventListener('click', () => {
+    ui.filter = b.dataset.f;
+    document.querySelectorAll('#list-filters .chip-btn').forEach((x) => x.classList.toggle('active', x === b));
+    draw();
+  }));
+  draw();
+}
+
+// ── planer tedna z ekipami (v2.4) ─────────────────────────────────────────
+const PL_TYPE = { dobava: 'Dobava', montaza: 'Montaža', ogled: 'Ogled' };
+const PL_TYPE_COLOR = { dobava: '#0e7490', montaza: '#b45309', ogled: '#7c3aed' };
+const PL_DAYS = ['pon', 'tor', 'sre', 'čet', 'pet', 'sob', 'ned'];
+const PL_MONTHS = ['jan', 'feb', 'mar', 'apr', 'maj', 'jun', 'jul', 'avg', 'sep', 'okt', 'nov', 'dec'];
+const PL_NO_CREW = 'Brez ekipe';
+
+function plDay(d) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${dd}`;
+}
+function plWeekStart(base) {
+  const d = new Date(base);
+  const wd = (d.getDay() + 6) % 7;
+  d.setDate(d.getDate() - wd);
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+function plAddDays(d, n) {
+  const x = new Date(d);
+  x.setDate(x.getDate() + n);
+  return x;
+}
+function plWeekNo(d) {
+  const t = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const day = (t.getDay() + 6) % 7;
+  t.setDate(t.getDate() - day + 3);
+  const firstThu = new Date(t.getFullYear(), 0, 4);
+  const fday = (firstThu.getDay() + 6) % 7;
+  firstThu.setDate(firstThu.getDate() - fday + 3);
+  return 1 + Math.round((t - firstThu) / 604800000);
+}
+function plLead(crew) {
+  const first = String(crew || '').split(',')[0].trim();
+  return first || PL_NO_CREW;
+}
+function plMembers(crew) {
+  return String(crew || '').split(',').map((x) => x.trim()).filter(Boolean);
+}
+function plCrewColor(name) {
+  const palette = ['#b45309', '#0e7490', '#7c3aed', '#15803d', '#be123c', '#4d7c0f', '#a16207'];
+  let h = 0;
+  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) % 997;
+  return palette[h % palette.length];
+}
+
+async function renderPlanner() {
+  const view = document.getElementById('view');
+  view.innerHTML = skeletonPage();
+  await loadResource('schedule');
+  await loadResource('projects');
+  await loadResource('clients');
+  try { await loadResource('notifications', true); } catch (e) { S.data.notifications = []; }
+  try { await loadResource('time_entries', true); } catch (e) { S.data.time_entries = []; }
+  if (!S.ui.planer) S.ui.planer = { week: 0, auto: true };
+  const ui = S.ui.planer;
+
+  let root = null;
+  let dragGhost = null;
+
+  const draw = () => {
+    const today = new Date();
+    const weekStart = plAddDays(plWeekStart(today), ui.week * 7);
+    const days = Array.from({ length: 7 }, (_, i) => plAddDays(weekStart, i));
+    const todayIso = plDay(today);
+
+    const all = S.data.schedule || [];
+    const leads = [...new Set(all.map((r) => plLead(r.crew)))].sort((a, b) => {
+      if (a === PL_NO_CREW) return 1;
+      if (b === PL_NO_CREW) return -1;
+      return a.localeCompare(b, 'sl');
+    });
+
+    const inWeek = all.filter((r) => days.some((d) => plDay(d) === r.date));
+
+    // ob prvem obisku: če ta teden nima terminov, skoči na najbližji teden z delom
+    if (ui.auto && inWeek.length === 0) {
+      ui.auto = false;
+      const upcoming = all.map((r) => r.date).filter((x) => x && x >= todayIso).sort()[0];
+      if (upcoming) {
+        const diffDays = Math.round((new Date(upcoming + 'T00:00:00') - weekStart) / 86400000);
+        const wk = Math.floor(diffDays / 7);
+        if (wk > 0 && wk <= 6) { ui.week = wk; return draw(); }
+      }
+    }
+    const byCell = {};
+    inWeek.forEach((r) => {
+      const key = `${r.date}|${plLead(r.crew)}`;
+      (byCell[key] = byCell[key] || []).push(r);
+    });
+    Object.keys(byCell).forEach((k) => byCell[k].sort((a, b) => String(a.time || '').localeCompare(String(b.time || ''))));
+
+    // neplanirana naročila (brez termina)
+    const planned = new Set(all.map((r) => r.project_id));
+    const backlog = (S.data.projects || [])
+      .filter((p) => ['narocilo', 'ponudba', 'dobava'].includes(p.status) && !planned.has(p.id))
+      .slice(0, 8);
+
+    const weekLabel = `${weekStart.getDate()}. ${PL_MONTHS[weekStart.getMonth()]} – ${days[6].getDate()}. ${PL_MONTHS[days[6].getMonth()]} ${days[6].getFullYear()}`;
+
+    view.innerHTML = `
+      <div class="page-head">
+        <div><h2>Planer montaž</h2>
+          <p>Povlecite kartico v drug dan ali k drugi ekipi — sprememba se shrani takoj.</p></div>
+        <div class="actions">
+          <div class="pl-nav">
+            <button class="btn btn-ghost btn-sm" id="pl-prev" title="Prejšnji teden">${icon('arrow', 15, 2, 'rotate(180 12 12)')}</button>
+            <button class="btn btn-ghost btn-sm" id="pl-today">Ta teden</button>
+            <button class="btn btn-ghost btn-sm" id="pl-next" title="Naslednji teden">${icon('arrow', 15)}</button>
+          </div>
+          <button class="btn btn-primary" id="pl-new">${icon('plus', 16)} Nov termin</button>
+        </div>
+      </div>
+
+      <div class="card pl-wrap">
+        <div class="pl-weekbar">
+          <div class="pl-weekinfo">
+            <b>${esc(weekLabel)}</b>
+            <span class="sub">teden ${plWeekNo(weekStart)} · ${inWeek.length} ${inWeek.length === 1 ? 'termin' : inWeek.length === 2 ? 'termina' : inWeek.length < 5 ? 'termini' : 'terminov'} · ${leads.length} ${leads.length === 1 ? 'ekipa' : leads.length === 2 ? 'ekipi' : leads.length < 5 ? 'ekipe' : 'ekip'}</span>
+          </div>
+          <div class="pl-notifybar">
+            ${(() => {
+              const pending = inWeek.filter((r) => !r.notified_at && r.date >= todayIso);
+              return pending.length
+                ? `<span class="pl-pending">${icon('bell', 13)} ${pending.length} ${pending.length === 1 ? 'termin brez obvestila' : pending.length === 2 ? 'termina brez obvestila' : pending.length < 5 ? 'termini brez obvestila' : 'terminov brez obvestila'}</span>
+                   <button class="btn btn-ghost btn-sm" id="pl-notify-all">${icon('bell', 14)} Obvesti</button>`
+                : `<span class="pl-pending ok">${icon('check', 13)} vsi termini tega tedna so obveščeni</span>`;
+            })()}
+          </div>
+          <div class="pl-legend">
+            ${Object.keys(PL_TYPE).map((k) => `<span class="pl-leg"><i style="background:${PL_TYPE_COLOR[k]}"></i>${PL_TYPE[k]}</span>`).join('')}
+            <span class="pl-leg"><i class="done"></i>Opravljeno</span>
+          </div>
+        </div>
+
+        <div class="pl-scroll" id="pl-scroll">
+          <div class="pl-grid" id="pl-grid">
+            <div class="pl-corner">Ekipa</div>
+            ${days.map((d, i) => {
+              const iso = plDay(d);
+              const n = inWeek.filter((r) => r.date === iso).length;
+              return `<div class="pl-day ${iso === todayIso ? 'today' : ''} ${i >= 5 ? 'weekend' : ''}">
+                <div class="pl-dname">${PL_DAYS[i]}</div>
+                <div class="pl-dnum">${d.getDate()}. ${PL_MONTHS[d.getMonth()]}</div>
+                ${n ? `<div class="pl-dcount">${n}</div>` : ''}
+              </div>`;
+            }).join('')}
+            ${leads.map((lead) => `
+              <div class="pl-crew" title="${esc(lead)}">
+                <span class="pl-dot" style="background:${plCrewColor(lead)}"></span>
+                <span class="pl-cname">${esc(lead)}</span>
+                <span class="pl-ccount">${inWeek.filter((r) => plLead(r.crew) === lead).length}</span>
+              </div>
+              ${days.map((d) => {
+                const iso = plDay(d);
+                const list = byCell[`${iso}|${lead}`] || [];
+                return `<div class="pl-cell ${iso === todayIso ? 'today' : ''}" data-cell="1" data-date="${iso}" data-crew="${esc(lead === PL_NO_CREW ? '' : lead)}">
+                  ${list.map((r) => plCard(r)).join('')}
+                  <button class="pl-add" data-add="1" data-date="${iso}" data-crew="${esc(lead === PL_NO_CREW ? '' : lead)}" title="Nov termin ta dan">${icon('plus', 13)}</button>
+                </div>`;
+              }).join('')}
+            `).join('')}
+          </div>
+        </div>
+      </div>
+
+      ${backlog.length ? `
+      <div class="card pl-backlog">
+        <div class="pl-backlog-head">
+          <div><h3>Neplanirano</h3><p class="sub">Naročila brez termina — povlecite v teden, da ustvarite montažo.</p></div>
+          <span class="chip">${backlog.length}</span>
+        </div>
+        <div class="pl-backlog-list">
+          ${backlog.map((p) => `
+            <div class="pl-src" data-proj="${p.id}" data-title="${esc(p.title)}" title="Povlecite v teden">
+              ${icon('folder', 14)}<span>${esc(p.title)}</span>
+              <b>${money2(p.budget || 0)}</b>
+            </div>`).join('')}
+        </div>
+      </div>` : ''}
+      <div class="card pl-hist-card">
+        <div class="pl-backlog-head">
+          <div><h3>Zadnja obvestila</h3><p class="sub">Kaj je stranka prejela — SMS ali e-pošta, s statusom pošiljanja.</p></div>
+          <span class="chip">${(S.data.notifications || []).length}</span>
+        </div>
+        ${typeof notifyHistoryHtml === 'function' ? notifyHistoryHtml(S.data.notifications, 5) : ''}
+      </div>
+      <div class="pl-hint">Namig: klik na kartico odpre termin, povlecite v drug dan ali k drugi ekipi pa ga prestavite. Na telefonu se mreža drsno pomika vodoravno.</div>
+    `;
+
+    root = view;
+
+    // ── navigacija po tednih
+    view.querySelector('#pl-prev').addEventListener('click', () => { ui.week -= 1; draw(); });
+    view.querySelector('#pl-next').addEventListener('click', () => { ui.week += 1; draw(); });
+    view.querySelector('#pl-today').addEventListener('click', () => { ui.week = 0; draw(); });
+    view.querySelector('#pl-new').addEventListener('click', () => {
+      const day = days[Math.max(0, (new Date().getDay() + 6) % 7)];
+      openForm(SCHEDULE_CFG, null, { date: plDay(ui.week === 0 ? day : days[0]), time: '08:00' });
+    });
+
+    const bulkBtn = view.querySelector('#pl-notify-all');
+    if (bulkBtn) bulkBtn.addEventListener('click', () => {
+      if (typeof notifyBulk === 'function') notifyBulk(inWeek.filter((r) => r.date >= todayIso));
+    });
+
+    // ── nov termin iz prazne celice
+    view.querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openForm(SCHEDULE_CFG, null, { date: b.dataset.date, crew: b.dataset.crew, time: '08:00' });
+    }));
+
+    // ── vlečenje
+    // ── klik na zvonec = obvesti stranko
+    view.querySelectorAll('[data-pl-notify]').forEach((b) => {
+      b.addEventListener('pointerdown', (e) => e.stopPropagation());
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const row = (S.data.schedule || []).find((x) => x.id === Number(b.dataset.plNotify));
+        if (row && typeof openNotify === 'function') openNotify(row);
+      });
+    });
+
+    // ── klik na štoparico = merjenje časa
+    view.querySelectorAll('[data-pl-time]').forEach((b) => {
+      b.addEventListener('pointerdown', (e) => e.stopPropagation());
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const row = (S.data.schedule || []).find((x) => x.id === Number(b.dataset.plTime));
+        if (row && typeof marginToggleTime === 'function') marginToggleTime(row, () => renderPlanner());
+      });
+    });
+
+    view.querySelectorAll('.pl-card').forEach((card) => startPlDrag(card, view, draw, 'schedule'));
+    view.querySelectorAll('.pl-src').forEach((card) => startPlDrag(card, view, draw, 'project'));
+  };
+
+  const plCard = (r) => {
+    const done = r.status === 'opravljeno';
+    const color = PL_TYPE_COLOR[r.type] || '#78716c';
+    const members = plMembers(r.crew);
+    return `<div class="pl-card ${done ? 'done' : ''}" data-id="${r.id}" data-type="${esc(r.type || '')}"
+        style="--pl-color:${color}" title="${esc(r.title)}${r.crew ? ' · ' + esc(r.crew) : ''}">
+      <div class="pl-card-top"><span class="pl-time">${esc(r.time || '—')}</span>
+        <span class="pl-type">${PL_TYPE[r.type] || 'Termin'}</span>
+        ${r.notified_at
+          ? `<span class="pl-bell" data-pl-notify="${r.id}" title="Stranka obveščena ${esc(String(r.notified_at).slice(0, 16))} · ${esc(r.notify_channel === 'email' ? 'e-pošta' : 'SMS')} — klikni za novo obvestilo">${icon('bell', 10)}</span>`
+          : `<span class="pl-bell off" data-pl-notify="${r.id}" title="Stranka še ni obveščena — pošlji SMS ali e-pošto">${icon('bell', 10)}</span>`}
+        ${done ? `<span class="pl-check">${icon('check', 11)}</span>` : ''}</div>
+      <div class="pl-title">${esc(r.title)}</div>
+      ${members.length > 1 ? `<div class="pl-members">${members.slice(1).map((m) => `<span>${esc(m)}</span>`).join('')}</div>` : ''}
+      ${(() => { const st = typeof marginTimeInfo === 'function' ? marginTimeInfo(r) : { minutes: 0, running: false };
+        const h = (st.minutes / 60).toFixed(1).replace('.', ',');
+        const label = st.running ? '● teče · ustavi' : (st.minutes ? h + ' h · dodaj' : 'zaženi uro');
+        return `<span class="pl-timer${st.running ? ' on' : ''}${st.minutes && !st.running ? ' has' : ''}" data-pl-time="${r.id}" title="${st.running ? 'Ustavi merjenje časa' : 'Začni merjenje časa'}">${icon(st.running ? 'stop' : 'clock', 10)} ${label}</span>`; })()}
+    </div>`;
+  };
+
+  draw();
+
+    window.onNotifySaved = () => {
+    if (currentRoute() === 'planer') renderPlanner();
+  };
+
+  // ── pomožne funkcije za vlečenje ──────────────────────────────────────
+  function cellAt(x, y) {
+    const el = document.elementFromPoint(x, y);
+    return el ? el.closest('[data-cell]') : null;
+  }
+
+  function startPlDrag(card, view, redraw, kind) {
+    card.addEventListener('pointerdown', (e) => {
+      if (e.button && e.button !== 0) return;
+      const startX = e.clientX, startY = e.clientY;
+      let moved = false, ghost = null;
+
+      const onMove = (ev) => {
+        const dx = ev.clientX - startX, dy = ev.clientY - startY;
+        if (!moved && Math.hypot(dx, dy) < 6) return;
+        if (!moved) {
+          moved = true;
+          const rect = card.getBoundingClientRect();
+          ghost = document.createElement('div');
+          ghost.className = 'pl-ghost';
+          ghost.innerHTML = card.innerHTML;
+          ghost.style.width = rect.width + 'px';
+          document.body.appendChild(ghost);
+          document.body.classList.add('pl-dragging');
+          card.classList.add('pl-src-active');
+        }
+        ghost.style.left = ev.clientX - 40 + 'px';
+        ghost.style.top = ev.clientY - 26 + 'px';
+        view.querySelectorAll('.pl-cell.over').forEach((c) => c.classList.remove('over'));
+        const cell = cellAt(ev.clientX, ev.clientY);
+        if (cell) cell.classList.add('over');
+      };
+
+      const onUp = async (ev) => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        document.body.classList.remove('pl-dragging');
+        if (ghost) ghost.remove();
+        card.classList.remove('pl-src-active');
+        view.querySelectorAll('.pl-cell.over').forEach((c) => c.classList.remove('over'));
+
+        if (!moved) {
+          if (kind === 'schedule') openForm(SCHEDULE_CFG, (S.data.schedule || []).find((x) => x.id === Number(card.dataset.id)));
+          return;
+        }
+        const cell = cellAt(ev.clientX, ev.clientY);
+        if (!cell) return;
+        const date = cell.dataset.date;
+        const crewLead = cell.dataset.crew || '';
+
+        if (kind === 'project') {
+          const pid = Number(card.dataset.proj);
+          const title = card.dataset.title;
+          try {
+            const created = await api('/schedule', {
+              method: 'POST',
+              body: {
+                title: `Montaža – ${title}`, project_id: pid, type: 'montaza', date,
+                time: '08:00', status: 'planirano', crew: crewLead, notes: '',
+              },
+            });
+            (S.data.schedule = S.data.schedule || []).unshift(created);
+            redraw();
+            toast(`Termin ustvarjen: ${fmtDate(date)} · ${crewLead || 'brez ekipe'}`);
+          } catch (err) {
+            toast(err.message, 'err');
+          }
+          return;
+        }
+
+        const row = (S.data.schedule || []).find((x) => x.id === Number(card.dataset.id));
+        if (!row) return;
+        if (row.date === date && plLead(row.crew) === (crewLead || PL_NO_CREW)) return;
+        const before = { date: row.date, crew: row.crew };
+        const others = plMembers(row.crew).slice(1);
+        row.date = date;
+        row.crew = [crewLead, ...others].filter(Boolean).join(', ');
+        redraw();
+        try {
+          await api(`/schedule/${row.id}`, { method: 'PUT', body: row });
+          toast(`Premaknjeno: ${esc(row.title)} → ${fmtDate(date)}${crewLead ? ' · ' + crewLead : ''}`);
+        } catch (err) {
+          row.date = before.date;
+          row.crew = before.crew;
+          redraw();
+          toast(`Premik ni uspel: ${err.message}`, 'err');
+        }
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    });
+  }
+}
+
+// ── kupci (kartice) ────────────────────────────────────────────────────────
+async function renderClients() {
+  const view = document.getElementById('view');
+  view.innerHTML = skeletonPage();
+  await loadResource('clients');
+  await loadResource('projects');
+  if (!S.ui.clients) S.ui.clients = { q: '' };
+  const ui = S.ui.clients;
+
+  view.innerHTML = `
+    <div class="page-head">
+      <div><h2>Kupci</h2><p>Fizične osebe in podjetja — kontakti, naslovi in zgodovina naročil.</p></div>
+      <div class="actions"><button class="btn btn-primary" id="add-client">${icon('plus', 16)} Nov kupec</button></div>
+    </div>
+    <div class="card" style="margin-bottom:16px">
+      <div class="toolbar" style="border:0">
+        <div class="search">${icon('search')}<input id="client-q" type="search" placeholder="Išči po imenu, kraju, davčni številki …" value="${esc(ui.q)}" /></div>
+        <span class="count-info" id="client-count"></span>
+      </div>
+    </div>
+    <div id="client-grid"></div>`;
+
+  const grid = document.getElementById('client-grid');
+  const countEl = document.getElementById('client-count');
+
+  const draw = () => {
+    const all = S.data.clients || [];
+    const q = ui.q.toLowerCase().trim();
+    const rows = all.filter((c) => !q || CLIENT_CFG.searchFields.some((f) => String(c[f] ?? '').toLowerCase().includes(q)));
+    countEl.textContent = q ? `${rows.length} od ${all.length}` : plural(all.length, 'kupec', 'kupca', 'kupci', 'kupcev');
+
+    if (!all.length) {
+      grid.innerHTML = `<div class="card">${emptyState('users', 'Še ni kupcev', 'Dodajte prvega kupca ali podjetje in mu dodelite naročilo.', 'Nov kupec')}</div>`;
+      grid.querySelector('[data-empty-add]')?.addEventListener('click', () => openForm(CLIENT_CFG));
+      return;
+    }
+    if (!rows.length) {
+      grid.innerHTML = `<div class="card">${emptyState('search', 'Ni zadetkov', 'Poskusite z drugim iskalnim nizom.')}</div>`;
+      return;
+    }
+    grid.innerHTML = `<div class="grid-cards">${rows.map((c) => {
+      const projs = (S.data.projects || []).filter((p) => p.client_id === c.id);
+      const value = projs.reduce((s, p) => s + p.budget, 0);
+      const typeLabel = { fizicna: 'Fizična oseba', podjetje: 'Podjetje', izvajalec: 'Izvajalec' }[c.type] || 'Fizična oseba';
+      return `<div class="client-card">
+        <div class="top">${avatar(c.name, 'avatar')}
+          <div style="min-width:0"><h4>${esc(c.name)}</h4>
+            <div class="loc">${esc(c.city || 'Kraj ni vpisan')} <span class="badge ${c.type === 'fizicna' ? 'b-gray' : 'b-blue'}" style="margin-left:6px">${typeLabel}</span></div>
+          </div>
+        </div>
+        <div class="lines">
+          ${c.email ? `<div>${icon('mail')} ${esc(c.email)}</div>` : ''}
+          ${c.phone ? `<div>${icon('phone')} ${esc(c.phone)}</div>` : ''}
+          ${c.address ? `<div>${icon('pin')} ${esc(c.address)}${c.city ? ', ' + esc(c.city) : ''}</div>` : ''}
+          ${c.tax_no ? `<div>${icon('receipt')} ${esc(c.tax_no)}</div>` : ''}
+        </div>
+        ${c.notes ? `<div style="margin-top:11px;font-size:12.5px;color:var(--muted);border-left:2px solid var(--line);padding-left:9px">${esc(c.notes)}</div>` : ''}
+        <div class="foot">
+          <span class="mini">${plural(projs.length, 'naročilo', 'naročili', 'naročila', 'naročil')} · ${money(value)}</span>
+          <div class="acts">
+            <button class="btn btn-ghost btn-icon" data-edit="${c.id}" title="Uredi">${icon('edit', 14)}</button>
+            <button class="btn btn-ghost btn-icon" data-del="${c.id}" title="Izbriši" style="color:var(--red)">${icon('trash', 14)}</button>
+          </div>
+        </div>
+      </div>`;
+    }).join('')}</div>`;
+
+    grid.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => {
+      const c = (S.data.clients || []).find((x) => x.id === Number(b.dataset.edit));
+      if (c) openForm(CLIENT_CFG, c);
+    }));
+    grid.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => deleteRow(CLIENT_CFG, Number(b.dataset.del))));
+  };
+
+  document.getElementById('add-client').addEventListener('click', () => openForm(CLIENT_CFG));
+  document.getElementById('client-q').addEventListener('input', (e) => { ui.q = e.target.value; draw(); });
+  draw();
+}
+
+// ── obrazec (ustvari / uredi) ────────────────────────────────────────────────
+function fieldHTML(f, row, prefill) {
+  const val = row
+    ? (row[f.name] ?? '')
+    : (prefill && prefill[f.name] !== undefined
+      ? prefill[f.name]
+      : (typeof f.default === 'function' ? f.default() : (f.default ?? '')));
+  const span = f.span === 'full' ? 'full' : '';
+  const req = f.required ? '<span class="req">*</span>' : '';
+  if (f.type === 'textarea') {
+    return `<div class="field ${span}"><label for="f-${f.name}">${esc(f.label)} ${req}</label>
+      <textarea class="input" id="f-${f.name}" name="${f.name}" placeholder="${esc(f.placeholder || '')}">${esc(val)}</textarea></div>`;
+  }
+  if (f.type === 'select') {
+    const opts = f.options ? f.options() : [];
+    return `<div class="field ${span}"><label for="f-${f.name}">${esc(f.label)} ${req}</label>
+      <select class="input" id="f-${f.name}" name="${f.name}">
+        ${f.emptyLabel ? `<option value="">${esc(f.emptyLabel)}</option>` : ''}
+        ${opts.map((o) => `<option value="${esc(o.value)}" ${String(val) === String(o.value) ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}
+      </select></div>`;
+  }
+  if (f.type === 'items') {
+    return `<div class="field full"><label>${esc(f.label)}</label>
+      <div class="items-editor" id="items-editor">
+        <div class="items-head"><span>Opis</span><span>Kol.</span><span>Enota</span><span style="text-align:right">Cena</span><span></span></div>
+        <div id="items-rows"></div>
+        <div class="items-total"><span>Skupaj</span><b id="items-total">0,00 €</b></div>
+        <button type="button" class="add-item" id="add-item">${icon('plus', 14)} Dodaj postavko</button>
+      </div>
+      <div class="hint">Znesek se izračuna samodejno (količina × cena).</div></div>`;
+  }
+  const step = f.step ? `step="${f.step}"` : '';
+  return `<div class="field ${span}"><label for="f-${f.name}">${esc(f.label)} ${req}</label>
+    <input class="input" id="f-${f.name}" name="${f.name}" type="${f.type}" ${step}
+      placeholder="${esc(f.placeholder || '')}" value="${esc(val)}" ${f.required ? 'required' : ''} /></div>`;
+}
+
+function openForm(cfg, row = null, prefill = null) {
+  const isEdit = !!row;
+  const acceptedNote = (cfg.endpoint === 'quotes' && row?.accepted_at) ? `
+      <div class="notice" style="margin-bottom:14px;border-color:#bfe6c9;background:#eefaf1;color:#14532d">
+        ${icon('check', 16)}<div><b>Ponudba je potrjena na spletu</b> — ${esc(row.accepted_by || '')} · ${fmtDate(row.accepted_at)} ob ${esc(String(row.accepted_at).slice(11, 16))}${row.accepted_ip ? ` · IP ${esc(row.accepted_ip)}` : ''}</div>
+      </div>` : '';
+  const body = `
+    <form id="crud-form" novalidate>
+      ${acceptedNote}
+      <div class="form-error" id="form-err"></div>
+      <div class="form-grid">${visibleFor(cfg.fields, (S.user || {}).role).map((f) => fieldHTML(f, row, prefill)).join('')}</div>
+    </form>`;
+  const m = openModal({
+    title: isEdit ? `Uredi ${cfg.singular.toLowerCase()}` : `Nov ${cfg.singular.toLowerCase()}`,
+    subtitle: isEdit ? `#${row.id} · spremembe se shranijo takoj` : 'Izpolnite podatke in shranite.',
+    body,
+    size: cfg.fields.some((f) => f.type === 'items') ? 'wide' : '',
+    footer: `<button class="btn btn-ghost" data-close>Prekliči</button>
+             <button class="btn btn-primary" id="save-btn">${isEdit ? 'Shrani spremembe' : 'Ustvari'}</button>`,
+    onMount: (root) => {
+      const itemsEditor = root.querySelector('#items-editor');
+      if (itemsEditor) initItemsEditor(itemsEditor, row?.items || []);
+      setTimeout(() => root.querySelector('.form-grid input, .form-grid select')?.focus(), 60);
+    },
+  });
+
+  m.querySelector('#crud-form').addEventListener('submit', (e) => e.preventDefault());
+  m.querySelector('#save-btn').addEventListener('click', async () => {
+    const form = m.querySelector('#crud-form');
+    const err = m.querySelector('#form-err');
+    const payload = {};
+    // skrita polja (npr. cena pri monterju) se ne pošiljajo — obstoječa vrednost ostane
+    const hidden = (cfg.fields || []).filter((f) => f.hideFor && f.hideFor.indexOf((S.user || {}).role) >= 0).map((f) => f.name);
+    for (const f of cfg.fields) {
+      if (hidden.indexOf(f.name) >= 0) continue;
+      if (f.type === 'items') {
+        payload.items = collectItems(m.querySelector('#items-editor'));
+      } else {
+        const el = form.querySelector(`[name="${f.name}"]`);
+        payload[f.name] = el ? el.value : '';
+      }
+    }
+    for (const f of cfg.fields) {
+      if (hidden.indexOf(f.name) >= 0) continue;
+      if (f.required && !String(payload[f.name] ?? '').trim()) {
+        err.textContent = `Polje »${f.label}« je obvezno.`;
+        err.classList.add('show');
+        form.querySelector(`[name="${f.name}"]`)?.focus();
+        return;
+      }
+    }
+    const btn = m.querySelector('#save-btn');
+    btn.disabled = true;
+    btn.textContent = 'Shranjujem …';
+    try {
+      if (isEdit) {
+        const updated = await api(`/${cfg.endpoint}/${row.id}`, { method: 'PUT', body: payload });
+        const list = S.data[cfg.endpoint] || [];
+        const i = list.findIndex((x) => x.id === row.id);
+        if (i >= 0) S.data[cfg.endpoint][i] = { ...list[i], ...updated };
+        toast(`${cfg.singular} je posodobljen.`);
+      } else {
+        const created = await api(`/${cfg.endpoint}`, { method: 'POST', body: payload });
+        S.data[cfg.endpoint] = [created, ...(S.data[cfg.endpoint] || [])];
+        toast(`${cfg.singular} je ustvarjen.`);
+      }
+      closeModal();
+      await refreshAfterChange(cfg);
+    } catch (e) {
+      err.textContent = e.message;
+      err.classList.add('show');
+      btn.disabled = false;
+      btn.textContent = isEdit ? 'Shrani spremembe' : 'Ustvari';
+    }
+  });
+}
+
+// urejevalnik postavk
+function initItemsEditor(root, items) {
+  const rows = root.querySelector('#items-rows');
+  const totalEl = root.querySelector('#items-total');
+
+  const recalc = () => {
+    let t = 0;
+    rows.querySelectorAll('.item-row').forEach((r) => {
+      const qty = Number(r.querySelector('[data-k="qty"]').value) || 0;
+      const price = Number(r.querySelector('[data-k="price"]').value) || 0;
+      const amt = qty * price;
+      t += amt;
+      r.querySelector('.amt').textContent = money2(amt);
+    });
+    totalEl.textContent = money2(t);
+  };
+
+  const addRow = (item = {}) => {
+    const row = document.createElement('div');
+    row.className = 'item-row';
+    row.innerHTML = `
+      <input class="input" data-k="desc" placeholder="Opis postavke" value="${esc(item.desc || '')}" />
+      <input class="input" data-k="qty" type="number" step="0.01" min="0" value="${item.qty ?? 1}" />
+      <input class="input" data-k="unit" placeholder="m" value="${esc(item.unit || 'kos')}" />
+      <input class="input" data-k="price" type="number" step="0.01" min="0" value="${item.price ?? 0}" />
+      <button type="button" class="del" title="Odstrani">${icon('trash', 14)}</button>
+      <div class="amt" style="grid-column:1/-1;display:none">0,00 €</div>`;
+    // amount shown inline on desktop via 5th column? keep simple: append after row
+    row.querySelector('.del').addEventListener('click', () => { row.remove(); recalc(); });
+    row.querySelectorAll('input').forEach((i) => i.addEventListener('input', recalc));
+    rows.appendChild(row);
+    recalc();
+  };
+
+  (items.length ? items : [{ desc: '', qty: 1, unit: 'm', price: 0 }]).forEach(addRow);
+  root.querySelector('#add-item').addEventListener('click', () => {
+    addRow();
+    rows.lastElementChild.querySelector('[data-k="desc"]').focus();
+  });
+  recalc();
+}
+function collectItems(root) {
+  if (!root) return [];
+  return [...root.querySelectorAll('.item-row')].map((r) => ({
+    desc: r.querySelector('[data-k="desc"]').value,
+    qty: Number(r.querySelector('[data-k="qty"]').value) || 0,
+    unit: r.querySelector('[data-k="unit"]').value,
+    price: Number(r.querySelector('[data-k="price"]').value) || 0,
+  })).filter((i) => i.desc.trim() || i.price);
+}
+
+// ── brisanje (optimistično) ──────────────────────────────────────────────────
+function deleteRow(cfg, id) {
+  const list = S.data[cfg.endpoint] || [];
+  const row = list.find((r) => r.id === id);
+  if (!row) return;
+  const name = row.title || row.name || row.number || `#${id}`;
+  confirmDialog({
+    title: `Izbriši ${cfg.singular.toLowerCase()}?`,
+    text: `Ali ste prepričani, da želite izbrisati <b>${esc(name)}</b>? Tega dejanja ni mogoče razveljaviti.`,
+    confirmLabel: 'Izbriši',
+    onConfirm: async () => {
+      const backup = [...list];
+      S.data[cfg.endpoint] = list.filter((r) => r.id !== id);
+      redrawList(cfg.endpoint); // optimistično: vrstica izgine takoj
+      try {
+        await api(`/${cfg.endpoint}/${id}`, { method: 'DELETE' });
+        toast(`${cfg.singular} je izbrisan.`);
+        await refreshAfterChange(cfg);
+      } catch (e) {
+        S.data[cfg.endpoint] = backup;
+        redrawList(cfg.endpoint);
+        throw e;
+      }
+    },
+  });
+}
+
+// ── hitre akcije (optimistične) ──────────────────────────────────────────────
+function markPaid(id) {
+  const list = S.data.invoices || [];
+  const row = list.find((r) => r.id === id);
+  if (!row) return;
+  const prev = row.status;
+  row.status = 'placan';
+  redrawList('invoices');
+  toast('Račun označen kot plačan.');
+  api(`/invoices/${id}/pay`, { method: 'POST' })
+    .then(() => loadDashboard(true).catch(() => {}))
+    .catch((e) => {
+      row.status = prev;
+      redrawList('invoices');
+      toast(e.message, 'err');
+    });
+}
+
+function adjustStock(id, delta) {
+  const list = S.data.materials || [];
+  const row = list.find((r) => r.id === id);
+  if (!row) return;
+  const prev = row.stock;
+  row.stock = Math.max(0, Number(row.stock) + delta);
+  redrawList('materials');
+  api(`/materials/${id}/adjust`, { method: 'POST', body: { delta } })
+    .then(() => loadDashboard(true).catch(() => {}))
+    .catch((e) => {
+      row.stock = prev;
+      redrawList('materials');
+      toast(e.message, 'err');
+    });
+}
+
+// termini: najprej prihajajoči (po datumu), nato pretekli
+function sortRows(endpoint, rows) {
+  if (endpoint !== 'schedule') return rows;
+  const today = new Date().toISOString().slice(0, 10);
+  const key = (r) => `${r.date || ''} ${r.time || ''}`;
+  const fut = rows.filter((r) => (r.date || '') >= today).sort((a, b) => key(a).localeCompare(key(b)));
+  const past = rows.filter((r) => (r.date || '') < today).sort((a, b) => key(b).localeCompare(key(a)));
+  return [...fut, ...past];
+}
+
+function redrawList(endpoint) {
+  const cfg = ALL_CFG[endpoint];
+  if (!cfg) return;
+  if (endpoint === 'clients') { if (currentRoute() === 'clients') renderClients(); return; }
+  if (currentRoute() === endpoint) {
+    // ponovno izriši samo tabelo brez skeleta
+    const body = document.getElementById('list-body');
+    if (!body) return;
+    const ui = S.ui[endpoint] || { q: '', filter: '' };
+    const all = S.data[endpoint] || [];
+    const q = ui.q.toLowerCase().trim();
+    let rows = all.filter((r) => {
+      const matchQ = !q || cfg.searchFields.some((f) => String(r[f] ?? '').toLowerCase().includes(q));
+      const matchF = !ui.filter || String(r[cfg.filterKey]) === ui.filter;
+      return matchQ && matchF;
+    });
+    if (!rows.length) { renderListPage(cfg); return; }
+    rows = sortRows(endpoint, rows);
+    body.innerHTML = `<table class="tbl">
+      <thead><tr>${visibleFor(cfg.columns, (S.user || {}).role).map((c) => `<th ${c.cls ? 'style="text-align:right"' : ''}>${esc(c.label)}</th>`).join('')}<th></th></tr></thead>
+      <tbody>${rows.map((r) => `<tr data-row="${r.id}">
+        ${visibleFor(cfg.columns, (S.user || {}).role).map((c) => `<td class="${c.cls || ''}">${c.render(r)}</td>`).join('')}
+        <td class="actions"><div class="row-actions">${rowActions(endpoint, r)}</div></td>
+      </tr>`).join('')}</tbody></table>`;
+    bindRowActions(body, endpoint);
+  }
+}
+
+async function refreshAfterChange(cfg) {
+  const refreshing = loadResource(cfg.endpoint, true).catch(() => {});
+  if (cfg.endpoint === 'clients') {
+    await refreshing;
+    if (currentRoute() === 'clients') await renderClients();
+  } else if (currentRoute() === cfg.endpoint) {
+    await refreshing;
+    await renderListPage(cfg);
+  } else {
+    await refreshing;
+  }
+  loadDashboard(true).catch(() => {});
+}
+
+// ── vidne napake ─────────────────────────────────────────────────────────────
+window.addEventListener('error', (e) => {
+  if (!e.message || /Script error/i.test(e.message)) return;
+  console.error(e.error || e.message);
+  const box = document.getElementById('toasts');
+  if (box) toast('Napaka: ' + e.message, 'err');
+});
+window.addEventListener('unhandledrejection', (e) => {
+  const msg = e.reason && e.reason.message ? e.reason.message : String(e.reason || '');
+  if (!msg) return;
+  console.error(e.reason);
+  const box = document.getElementById('toasts');
+  if (box) toast('Napaka: ' + msg, 'err');
+});
+
+// ── zagon ────────────────────────────────────────────────────────────────────
+(async function start() {
+  if (S.token) {
+    try {
+      await boot();
+      return;
+    } catch {
+      S.token = null;
+      store.del('roksal_token');
+    }
+  }
+  renderLogin();
+})();

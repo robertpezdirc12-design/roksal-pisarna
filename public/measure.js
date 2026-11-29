@@ -1,0 +1,1893 @@
+/* ─── Roksal · Izmere iz fotografije ────────────────────────────────────────
+   Potek: naložite fotografijo → označite znano mero (kalibracija) → označite
+   meritve → aplikacija izračuna mere in nariše tehnično risbo (SVG).          */
+
+const MEASURE_CFG = { endpoint: 'measurements', label: 'izmero' };
+
+const dist2 = (s) => Math.hypot(s.x2 - s.x1, s.y2 - s.y1);
+// ── perspektiva (homografija iz 4 točk) ─────────────────────────────────────
+// Ravnino na fotografiji preslikamo v pravo ravnino v cm. Tako so tudi poševne
+// fotografije merljive — enako kot pri ImageMeter Pro / Bluebeam »calibrate«.
+function gaussSolve(A, b) {
+  const n = b.length;
+  const M = A.map((row, i) => [...row, b[i]]);
+  for (let c = 0; c < n; c++) {
+    let piv = c;
+    for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[piv][c])) piv = r;
+    if (Math.abs(M[piv][c]) < 1e-12) return null;
+    [M[c], M[piv]] = [M[piv], M[c]];
+    for (let r = 0; r < n; r++) {
+      if (r === c) continue;
+      const f = M[r][c] / M[c][c];
+      for (let k = c; k <= n; k++) M[r][k] -= f * M[c][k];
+    }
+  }
+  return M.map((row, i) => row[n] / row[i]);
+}
+
+function solveHomography(src, dst) {
+  const A = [], b = [];
+  for (let i = 0; i < 4; i++) {
+    const { x, y } = src[i], X = dst[i].x, Y = dst[i].y;
+    A.push([x, y, 1, 0, 0, 0, -X * x, -X * y]); b.push(X);
+    A.push([0, 0, 0, x, y, 1, -Y * x, -Y * y]); b.push(Y);
+  }
+  const h = gaussSolve(A, b);
+  return h ? [...h, 1] : null;
+}
+
+function applyH(H, p) {
+  const w = H[6] * p.x + H[7] * p.y + H[8];
+  if (!w || !isFinite(w)) return null;
+  return { x: (H[0] * p.x + H[1] * p.y + H[2]) / w, y: (H[3] * p.x + H[4] * p.y + H[5]) / w };
+}
+
+// ravnina meritve: {H, wCm, hCm} ali null (brez perspektive)
+function planeOf(st) {
+  const pr = st && st.persp;
+  if (!pr || !Array.isArray(pr.quad) || pr.quad.length !== 4) return null;
+  if (!(Number(pr.wCm) > 0) || !(Number(pr.hCm) > 0)) return null;
+  if (st._planeKey !== JSON.stringify(pr)) {
+    const dst = [{ x: 0, y: 0 }, { x: pr.wCm, y: 0 }, { x: pr.wCm, y: pr.hCm }, { x: 0, y: pr.hCm }];
+    const H = solveHomography(pr.quad, dst);
+    st._plane = H ? { H, wCm: Number(pr.wCm), hCm: Number(pr.hCm) } : null;
+    st._planeKey = JSON.stringify(pr);
+  }
+  return st._plane;
+}
+
+// dolžina med dvema slikovnima točkama v cm (perspektiva ali enotno merilo)
+function cmBetween(st, p1, p2) {
+  const pl = planeOf(st);
+  if (pl) {
+    const a = applyH(pl.H, p1), b = applyH(pl.H, p2);
+    if (a && b) return Math.hypot(a.x - b.x, a.y - b.y);
+  }
+  const sc = Number(st && st.scale) || 0;
+  return sc > 0 ? Math.hypot(p2.x - p1.x, p2.y - p1.y) / sc : 0;
+}
+
+// meritev: prednost ima vrednost, izmerjena na terenu (s.cm), sicer izračun iz fotografije
+const cmOf = (s, scale, st) => {
+  if (s && Number(s.cm) > 0) return Number(s.cm);
+  if (st && st.persp) return cmBetween(st, { x: s.x1, y: s.y1 }, { x: s.x2, y: s.y2 });
+  return scale > 0 ? dist2(s) / scale : 0;
+};
+const fotoCmOf = (s, scale) => (scale > 0 ? dist2(s) / scale : 0);
+const fmtCm = (cm) => (cm >= 100 ? `${(cm / 100).toFixed(2).replace('.', ',')} m` : `${Math.round(cm)} cm`);
+
+// ── seznam izmer ────────────────────────────────────────────────────────────
+async function renderMeasure() {
+  const view = document.getElementById('view');
+  view.innerHTML = skeletonPage();
+  await loadResource('measurements');
+  if (!S.data.projects) loadResource('projects').catch(() => {});
+
+  const sheets = S.data.measurements || [];
+
+  view.innerHTML = `
+    <div class="page-head">
+      <div><h2>Izmere iz fotografije</h2><p>Fotografija balkona → mere → tehnična risba za ponudbo.</p></div>
+      <div class="actions"><button class="btn btn-primary" id="add-measure">${icon('plus', 16)} Nova izmera</button></div>
+    </div>
+
+    <div class="notice">
+      ${icon('alert', 16)}
+      <div><b>Kako deluje:</b> naložite fotografijo in označite mero, ki jo poznate (npr. višina ograje 100 cm) —
+      to je kalibracija. Nato z <b>Orisom</b> klikajte po vogalih (ali z <b>Pravokotnikom</b> v dveh klikih) —
+      aplikacija sama sestavi <b>meritveni list A4</b>: tloris s smermi desk in nosilcev, pogled s stebri,
+      prerez konstrukcije, kote in količine za ponudbo. Monterju ni treba ročno skicirati.
+      Fotografirajte čim bolj pravokotno; končne mere preverite na terenu.</div>
+    </div>
+
+    <div id="measure-list"></div>`;
+
+  const list = document.getElementById('measure-list');
+  const draw = () => {
+    const rows = S.data.measurements || [];
+    if (!rows.length) {
+      list.innerHTML = `<div class="card">${emptyState('ruler', 'Še ni izmer', 'Naložite fotografijo balkona in ustvarite prvo tehnično risbo.', 'Nova izmera')}</div>`;
+      list.querySelector('[data-empty-add]')?.addEventListener('click', () => openMeasureEditor());
+      return;
+    }
+    list.innerHTML = `<div class="grid-cards">${rows.map((m) => {
+      const segs = m.segments || [];
+      const geo = measureGeo(m);
+      const maxL = geo ? geo.maxSideCm || geo.widthCm : 0;
+      const kLabel = (MEASURE_KINDS[m.kind] || MEASURE_KINDS.ograja).label;
+      return `<div class="measure-card">
+        <div class="thumb-m" style="background-image:url('${m.image ? 'x' : ''}')">
+          ${m.image ? `<img src="${esc(m.image)}" alt="fotografija balkona" />` : `<span class="muted">brez fotografije</span>`}
+          ${maxL ? `<span class="pill">${fmtCm(maxL)}</span>` : ''}
+          ${geo && geo.areaM2 && (MEASURE_KINDS[m.kind] || {}).area ? `<span class="pill" style="bottom:auto;top:10px">${num(geo.areaM2)} m²</span>` : ''}
+        </div>
+        <div class="mc-body">
+          <h4>${esc(m.title)}</h4>
+          <div class="muted" style="font-size:12.5px">${esc(m.project_title || 'Brez projekta')}</div>
+          <div class="mc-meta">
+            <span>${icon('box', 13)} ${kLabel}</span>
+            <span>${icon('ruler', 13)} ${geo ? fmtCm(maxL) : 'brez orisa'}</span>
+            ${geo && geo.areaM2 && (MEASURE_KINDS[m.kind] || {}).area ? `<span>${icon('layers', 13)} ${num(geo.areaM2)} m²</span>` : ''}
+          </div>
+          <div class="mc-foot">
+            <span class="muted" style="font-size:12px">${fmtDate(m.created_at)}</span>
+            <div style="margin-left:auto;display:flex;gap:5px">
+              <button class="btn btn-ghost btn-sm" data-open="${m.id}">Odpri</button>
+              <button class="btn btn-ghost btn-icon" data-del="${m.id}" style="color:var(--red)">${icon('trash', 14)}</button>
+            </div>
+          </div>
+        </div>
+      </div>`;
+    }).join('')}</div>`;
+
+    list.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => {
+      const m = (S.data.measurements || []).find((x) => x.id === Number(b.dataset.open));
+      if (m) openMeasureEditor(m);
+    }));
+    list.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => {
+      const id = Number(b.dataset.del);
+      const m = (S.data.measurements || []).find((x) => x.id === id);
+      confirmDialog({
+        title: 'Izbriši izmero?',
+        text: `Ali želite izbrisati <b>${esc(m.title)}</b>? Tehnična risba bo izgubljena.`,
+        onConfirm: async () => {
+          S.data.measurements = (S.data.measurements || []).filter((x) => x.id !== id);
+          draw();
+          try {
+            await api(`/measurements/${id}`, { method: 'DELETE' });
+            toast('Izmera je izbrisana.');
+          } catch (e) {
+            await loadResource('measurements', true);
+            draw();
+            throw e;
+          }
+        },
+      });
+    }));
+  };
+
+  document.getElementById('add-measure').addEventListener('click', () => openMeasureEditor());
+  draw();
+}
+
+// ── vrste izdelkov ──────────────────────────────────────────────────────────
+const MEASURE_KINDS = {
+  ograja: {
+    label: 'Ograja', area: false, views: ['pogled', 'tloris'],
+    hLabel: 'Višina ograje (cm)', sLabel: 'Razmik stebrov (cm)',
+    defaultHeight: 100, spacing: 120,
+  },
+  terasa: {
+    label: 'Terasa', area: true, views: ['tloris', 'prerez'],
+    hLabel: 'Višina terase od tal (cm)', sLabel: 'Razmik nosilcev (cm)',
+    defaultHeight: 40, spacing: 40,
+  },
+  fasada: {
+    label: 'Fasada', area: true, views: ['pogled', 'tloris'],
+    hLabel: 'Višina objekta (cm)', sLabel: 'Razmik podkonstrukcije (cm)',
+    defaultHeight: 300, spacing: 50,
+  },
+  pregradna: {
+    label: 'Pregradna stena', area: true, views: ['pogled', 'tloris'],
+    hLabel: 'Višina stene (cm)', sLabel: 'Razmik podkonstrukcije (cm)',
+    defaultHeight: 220, spacing: 50,
+  },
+  napusc: {
+    label: 'Napušč / strop', area: true, views: ['tloris', 'prerez'],
+    hLabel: 'Višina napušča (cm)', sLabel: 'Razmik nosilcev (cm)',
+    defaultHeight: 40, spacing: 40,
+  },
+};
+const kindCfg = (k) => MEASURE_KINDS[k] || MEASURE_KINDS.ograja;
+
+// ── urejevalnik izmere ──────────────────────────────────────────────────────
+function openMeasureEditor(sheet) {
+  const isEdit = !!sheet;
+  const k0 = MEASURE_KINDS[sheet?.kind] ? sheet.kind : 'ograja';
+  const st = {
+    image: sheet?.image || '',
+    scale: Number(sheet?.scale) || 0,
+    segments: (sheet?.segments || []).map((s) => ({ ...s })),
+    outline: (sheet?.outline || []).map((p) => ({ ...p })),
+    kind: k0,
+    height: Number(sheet?.height_cm) || kindCfg(k0).defaultHeight,
+    spacing: Number(sheet?.post_spacing) || kindCfg(k0).spacing,
+    boardDir: sheet?.board_dir || 'vzdolz',
+    refCm: 100,
+    persp: sheet?.persp && Array.isArray(sheet.persp.quad) ? { ...sheet.persp } : null,
+    perspPts: [],
+    mode: 'ref',
+    snap: true,
+    showAll: false,
+    hist: [],
+    redoHist: [],
+    drag: null,
+    suppressClick: false,
+    chain: [],
+    cur: null,
+    nearPoint: false,
+    hoverSeg: null,
+    pending: null,
+    hover: null,
+    thumb: '',
+    imgW: 0,
+    imgH: 0,
+    title: sheet?.title || '',
+    project_id: sheet?.project_id || '',
+    notes: sheet?.notes || '',
+  };
+
+  const body = `
+    <div class="measure-grid">
+      <div>
+        <div class="mode-row">
+          <button class="btn btn-sm btn-ghost" data-mode="ref">1 · Referenca</button>
+          <button class="btn btn-sm btn-ghost" data-mode="outline">2 · Oris</button>
+          <button class="btn btn-sm btn-ghost" data-mode="rect">3 · Pravokotnik</button>
+          <button class="btn btn-sm btn-ghost" data-mode="measure">4 · Meritev</button>
+          <button class="btn btn-sm btn-ghost" data-mode="chain" title="Veriga: klikajte točke po vrsti (npr. stebri) — vsak razmik se izmeri sam">5 · Veriga</button>
+          <button class="btn btn-sm btn-ghost" data-mode="persp" title="Perspektiva: 4 vogali znanega pravokotnika + njegove mere — tudi poševna fotografija postane merljiva">6 · Perspektiva</button>
+        </div>
+        <div class="mode-row sub">
+          <button class="btn btn-sm btn-ghost" data-act="undo" title="Razveljavi (Ctrl+Z)">${icon('arrow', 14)} Razveljavi</button>
+          <button class="btn btn-sm btn-ghost" data-act="redo" title="Ponovi (Ctrl+Shift+Z)">Ponovi</button>
+          <button class="btn btn-sm btn-ghost" data-act="clear">Počisti</button>
+          <label class="snap-toggle" title="Klik se pripne na najbližji rob na fotografiji">
+            <input type="checkbox" id="snap-chk" ${st.snap ? 'checked' : ''} /> pripni na robove
+          </label>
+          <label class="snap-toggle" title="Prikaži oznake vseh meritev (privzeto le ključne, da se ne prekrivajo)">
+            <input type="checkbox" id="all-labels" ${st.showAll ? 'checked' : ''} /> vse oznake
+          </label>
+          <span id="scale-info" class="scale-info"></span>
+        </div>
+        <div class="canvas-wrap" id="canvas-wrap">
+          <canvas id="mcanvas"></canvas>
+          <div id="drop-hint" class="drop-hint ${st.image ? 'hidden' : ''}">
+            ${icon('ruler', 26)}
+            <b>Naložite fotografijo balkona, terase ali fasade</b>
+            <span>kliknite za izbiro datoteke ali jo povlecite sem</span>
+          </div>
+        </div>
+        <input type="file" accept="image/*" id="photo-input" class="hidden" />
+        <div class="mode-hint" id="mode-hint"></div>
+
+        <div class="ref-row hidden" id="persp-row">
+          <label>Znan pravokotnik:</label>
+          <input class="input" id="persp-w" type="number" min="10" step="1" value="408" style="width:84px" />
+          <span class="muted">cm širine ×</span>
+          <input class="input" id="persp-h" type="number" min="10" step="1" value="101" style="width:84px" />
+          <span class="muted">cm višine</span>
+          <span id="persp-state" class="scale-info"></span>
+        </div>
+
+        <div class="ref-row" id="ref-row">
+          <label>Znana mera na fotografiji:</label>
+          <input class="input" id="ref-cm" type="number" min="1" step="1" value="${st.refCm}" style="width:90px" />
+          <span class="muted">cm</span>
+          <button class="btn btn-sm btn-ghost" data-ref="100">višina ograje 100</button>
+          <button class="btn btn-sm btn-ghost" data-ref="80">vrata 80</button>
+          <button class="btn btn-sm btn-ghost" data-ref="300">balkon 300</button>
+        </div>
+      </div>
+
+      <div class="stack">
+        <div class="card">
+          <div class="card-head"><h3>Podatki</h3></div>
+          <div class="card-body">
+            <div class="field"><label>Naziv izmere</label>
+              <input class="input" id="m-title" value="${esc(st.title)}" placeholder="npr. Balkon – hiša Novak" /></div>
+            <div class="field"><label>Naročilo / projekt</label>
+              <select class="input" id="m-project">
+                <option value="">— brez projekta —</option>
+                ${(S.data.projects || []).map((p) => `<option value="${p.id}" ${Number(st.project_id) === p.id ? 'selected' : ''}>${esc(p.title)}</option>`).join('')}
+              </select></div>
+            <div class="field"><label>Vrsta izdelka</label>
+              <select class="input" id="m-kind">
+                ${Object.entries(MEASURE_KINDS).map(([k, v]) => `<option value="${k}" ${k === st.kind ? 'selected' : ''}>${v.label}</option>`).join('')}
+              </select></div>
+            <div class="form-grid">
+              <div class="field"><label id="m-height-label">${kindCfg(st.kind).hLabel}</label>
+                <input class="input" id="m-height" type="number" min="10" step="1" value="${st.height}" /></div>
+              <div class="field"><label id="m-spacing-label">${kindCfg(st.kind).sLabel}</label>
+                <input class="input" id="m-spacing" type="number" min="20" step="5" value="${st.spacing}" /></div>
+            </div>
+            <div class="field" id="m-dir-field"><label>Smer desk</label>
+              <select class="input" id="m-dir">
+                <option value="vzdolz" ${st.boardDir === 'vzdolz' ? 'selected' : ''}>vzdolž daljše stranice</option>
+                <option value="pocnoz" ${st.boardDir === 'pocnoz' ? 'selected' : ''}>prečno na daljšo stranico</option>
+              </select></div>
+            <div class="field" style="margin-bottom:0"><label>Opombe</label>
+              <textarea class="input" id="m-notes" placeholder="Dostop, material, barva …">${esc(st.notes)}</textarea></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h3>Oris in meritve</h3><span class="muted" style="margin-left:auto;font-size:12px" id="segs-count"></span></div>
+          <div class="card-body" style="padding:10px 0">
+            <div id="outline-info"></div>
+            <div id="segs-list"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card drawing-wide">
+        <div class="card-head">
+          <div><h3>Meritveni list</h3><p class="sub">Risba se sestavi samodejno iz orisa — brez ročnega skiciranja.</p></div>
+          <div class="right">
+            <button class="btn btn-ghost btn-sm" id="print-svg">${icon('file', 13)} Natisni / PDF</button>
+            <button class="btn btn-ghost btn-sm" id="export-svg">${icon('arrow', 13)} Prenesi SVG</button>
+          </div>
+        </div>
+        <div class="card-body" id="drawing-box"></div>
+      </div>
+    </div>`;
+
+  const m = openModal({
+    title: isEdit ? 'Uredi izmero' : 'Nova izmera iz fotografije',
+    subtitle: 'Kalibrirajte fotografijo, obrišite obris in meritveni list se nariše sam.',
+    body,
+    size: 'full',
+    footer: `<button class="btn btn-ghost" data-close>Prekliči</button>
+             <button class="btn btn-ghost" id="to-workshop">${icon('layers', 15)} Delavniška risba</button>
+             <button class="btn btn-ghost" id="to-quote">${icon('file', 15)} V ponudbo</button>
+             <button class="btn btn-primary" id="save-measure">${isEdit ? 'Shrani spremembe' : 'Shrani izmero'}</button>`,
+  });
+
+  const canvas = m.querySelector('#mcanvas');
+  const ctx = canvas.getContext('2d');
+  const wrap = m.querySelector('#canvas-wrap');
+  const img = new Image();
+  let ready = false;
+  let edgeMap = null;
+
+  // ── platno
+  function resizeCanvas() {
+    if (!ready) return;
+    const cssW = Math.min(wrap.clientWidth || 640, 900);
+    const cssH = Math.round((img.naturalHeight / img.naturalWidth) * cssW);
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = cssW * dpr;
+    canvas.height = cssH * dpr;
+    canvas.style.width = cssW + 'px';
+    canvas.style.height = cssH + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    paint();
+  }
+
+  function paint() {
+    if (!ready) return;
+    const cssW = canvas.width / (window.devicePixelRatio || 1);
+    const cssH = canvas.height / (window.devicePixelRatio || 1);
+    const k = cssW / img.naturalWidth;
+    ctx.clearRect(0, 0, cssW, cssH);
+    ctx.drawImage(img, 0, 0, cssW, cssH);
+    const placed = []; // zasedeni pravokotniki oznak — prepreči prekrivanje
+
+    // oris (poligon)
+    if (st.outline.length > 1) {
+      ctx.save();
+      ctx.beginPath();
+      st.outline.forEach((p, i) => (i ? ctx.lineTo(p.x * k, p.y * k) : ctx.moveTo(p.x * k, p.y * k)));
+      if (st.outline.length > 2) {
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(245,158,11,.16)';
+        ctx.fill();
+      }
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      // stranice z merami — oznake potisnjene izven obrisa (kot na gradbeni risbi)
+      const n = st.outline.length;
+      const segs = n > 2 ? n : n - 1;
+      const cxAll = st.outline.reduce((a, p) => a + p.x, 0) / n;
+      const cyAll = st.outline.reduce((a, p) => a + p.y, 0) / n;
+      for (let i = 0; i < segs; i++) {
+        const a = st.outline[i], b = st.outline[(i + 1) % n];
+        const cm = st.scale ? Math.hypot(b.x - a.x, b.y - a.y) / st.scale : 0;
+        if (!cm) continue;
+        const mx = ((a.x + b.x) / 2) * k, my = ((a.y + b.y) / 2) * k;
+        const ox = ((a.x + b.x) / 2 - cxAll) * k, oy = ((a.y + b.y) / 2 - cyAll) * k;
+        const on = Math.hypot(ox, oy) || 1;
+        haloText(ctx, fmtCm(cm), mx + (ox / on) * 22, my + (oy / on) * 22, '#b45309', placed);
+      }
+      st.outline.forEach((p) => {
+        ctx.beginPath(); ctx.arc(p.x * k, p.y * k, 5, 0, Math.PI * 2);
+        ctx.fillStyle = '#fff'; ctx.fill(); ctx.strokeStyle = '#b45309'; ctx.lineWidth = 2.5; ctx.stroke();
+      });
+      // predogled naslednje stranice
+      if (st.pending && st.mode === 'outline') {
+        const a = st.pending, b = st.hover || a;
+        ctx.beginPath(); ctx.moveTo(a.x * k, a.y * k); ctx.lineTo(b.x * k, b.y * k);
+        ctx.setLineDash([6, 4]); ctx.strokeStyle = '#b45309'; ctx.lineWidth = 2; ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      ctx.restore();
+    }
+
+    // kalibracijski štirikotnik (perspektiva)
+    const quad = st.perspPts.length ? st.perspPts : (st.persp?.quad || []);
+    if (quad.length) {
+      ctx.save();
+      ctx.beginPath();
+      quad.forEach((p, i) => (i ? ctx.lineTo(p.x * k, p.y * k) : ctx.moveTo(p.x * k, p.y * k)));
+      if (quad.length === 4) ctx.closePath();
+      ctx.setLineDash([6, 4]);
+      ctx.strokeStyle = '#2563eb'; ctx.lineWidth = 1.8; ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = 'rgba(37,99,235,.10)';
+      if (quad.length === 4) ctx.fill();
+      quad.forEach((p, i) => {
+        const x = p.x * k, y = p.y * k;
+        ctx.beginPath(); ctx.arc(x, y, 8, 0, Math.PI * 2);
+        ctx.fillStyle = '#2563eb'; ctx.fill();
+        ctx.fillStyle = '#fff'; ctx.font = '700 10px Inter, system-ui, sans-serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(String(i + 1), x, y);
+      });
+      if (st.persp && quad.length === 4) {
+        const cx = quad.reduce((a, p) => a + p.x, 0) / 4 * k;
+        const cy = quad.reduce((a, p) => a + p.y, 0) / 4 * k;
+        haloText(ctx, `perspektiva ${fmtCm(st.persp.wCm)} × ${fmtCm(st.persp.hCm)}`, cx, cy, '#2563eb', []);
+      }
+      ctx.restore();
+    }
+
+    // meritve — kote z puščicami, oznake po prioriteti (brez prekrivanja)
+    drawSegments(k, placed);
+
+    if (st.pending && st.mode !== 'outline') {
+      const x = st.pending.x * k, y = st.pending.y * k;
+      ctx.save();
+      ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(x, y, 6, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = 'rgba(245,158,11,.25)'; ctx.fill();
+      ctx.restore();
+    }
+
+    // predogled verige (od zadnje točke do kazalca)
+    if (st.mode === 'chain' && st.chain.length && st.hover) {
+      const a = st.chain[st.chain.length - 1];
+      ctx.save();
+      ctx.beginPath(); ctx.moveTo(a.x * k, a.y * k); ctx.lineTo(st.hover.x * k, st.hover.y * k);
+      ctx.setLineDash([5, 4]); ctx.strokeStyle = '#0f766e'; ctx.lineWidth = 1.6; ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#0f766e';
+      ctx.beginPath(); ctx.arc(st.hover.x * k, st.hover.y * k, 4, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+
+    drawLoupe(cssW, cssH, k);
+  }
+
+  // koti v slogu gradbene risbe: puščici na konceh, podaljški, oznaka sredi črte
+  function drawSegments(k, placed) {
+    const real = st.segments.filter((s) => !s.ref);
+    const ref = st.segments.find((s) => s.ref);
+    const info = st.segments.map((s) => {
+      const x1 = s.x1 * k, y1 = s.y1 * k, x2 = s.x2 * k, y2 = s.y2 * k;
+      const dx = x2 - x1, dy = y2 - y1;
+      const cm = cmOf(s, st.scale, st);
+      const horiz = Math.abs(dx) >= Math.abs(dy);
+      const idx = real.indexOf(s);
+      return { s, x1, y1, x2, y2, dx, dy, cm, horiz, idx };
+    });
+
+    // risanje samih kot
+    info.forEach((it) => {
+      const isRef = !!it.s.ref;
+      const color = isRef ? '#2563eb' : '#0f766e';
+      const hot = st.hoverSeg === it.idx && it.idx >= 0;
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = hot ? 3.2 : 1.8;
+      ctx.setLineDash(isRef ? [7, 4] : []);
+      ctx.beginPath(); ctx.moveTo(it.x1, it.y1); ctx.lineTo(it.x2, it.y2); ctx.stroke();
+      ctx.setLineDash([]);
+      // podaljška + puščici
+      const len = Math.hypot(it.dx, it.dy) || 1;
+      const ux = it.dx / len, uy = it.dy / len, nx = -uy, ny = ux;
+      [[it.x1, it.y1, 1], [it.x2, it.y2, -1]].forEach(([x, y, dir]) => {
+        ctx.beginPath();
+        ctx.moveTo(x + nx * 7, y + ny * 7); ctx.lineTo(x - nx * 7, y - ny * 7);
+        ctx.lineWidth = 1.4; ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + (ux * dir) * 9 + nx * 4, y + (uy * dir) * 9 + ny * 4);
+        ctx.lineTo(x + (ux * dir) * 9 - nx * 4, y + (uy * dir) * 9 - ny * 4);
+        ctx.closePath();
+        ctx.fillStyle = color; ctx.fill();
+        ctx.beginPath(); ctx.arc(x, y, hot ? 4.5 : 3.4, 0, Math.PI * 2);
+        ctx.fillStyle = '#fff'; ctx.fill();
+        ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.stroke();
+      });
+      ctx.restore();
+    });
+
+    // prioriteta oznak: hover → referenca → najdaljša vodoravna (širina) → najdaljša navpična (višina) → ostale
+    const sorted = [...info].sort((a, b) => {
+      const rank = (it) => (st.hoverSeg === it.idx && it.idx >= 0 ? 0 : it.s.ref ? 1 : it.horiz ? 2 : 3);
+      return rank(a) - rank(b) || b.cm - a.cm;
+    });
+    sorted.forEach((it) => {
+      const color = it.s.ref ? '#2563eb' : '#0f766e';
+      const text = it.s.ref
+        ? `referenca ${fmtCm(st.refCm)}`
+        : `${(it.s.label || '').trim() || 'meritev'} ${it.cm ? fmtCm(it.cm) : ''}`.trim();
+      const mx = (it.x1 + it.x2) / 2, my = (it.y1 + it.y2) / 2;
+      // kandidatne lege: nad črto, pod črto, višje, nižje, levo/desno — prva prosta zmaga
+      const cands = [[0, -12], [0, 20], [0, -30], [0, 36], [-52, -12], [52, -12], [-52, 20], [52, 20]];
+      for (const [dx, dy] of cands) {
+        if (haloText(ctx, text, mx + dx, my + dy, color, placed)) return;
+      }
+      // ni prostora → oštevilčena značka, vrednost je v seznamu desno
+      if (it.idx >= 0) badge(ctx, String(it.idx + 1), mx, my - 14, color, placed);
+    });
+  }
+
+  function overlap(a, b) {
+    return !(a.x + a.w < b.x || b.x + b.w < a.x || a.y + a.h < b.y || b.y + b.h < a.y);
+  }
+
+  // besedilo z belo obrobo — berljivo na vsaki fotografiji, brez težkih ploščic
+  function haloText(c, text, x, y, color, placed = []) {
+    c.save();
+    c.font = '700 12.5px Inter, system-ui, sans-serif';
+    const w = c.measureText(text).width;
+    const W = canvas.width / (window.devicePixelRatio || 1);
+    x = Math.max(w / 2 + 4, Math.min(W - w / 2 - 4, x));
+    const box = { x: x - w / 2 - 4, y: y - 10, w: w + 8, h: 20 };
+    const free = !placed.some((b) => overlap(b, box));
+    if (!free) { c.restore(); return false; }
+    placed.push(box);
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.lineWidth = 4.5; c.strokeStyle = 'rgba(255,255,255,.92)'; c.lineJoin = 'round';
+    c.strokeText(text, x, y);
+    c.fillStyle = color; c.fillText(text, x, y);
+    c.restore();
+    return true;
+  }
+
+  function badge(c, text, x, y, color, placed) {
+    const box = { x: x - 9, y: y - 9, w: 18, h: 18 };
+    if (placed.some((b) => overlap(b, box))) return;
+    placed.push(box);
+    c.save();
+    c.beginPath(); c.arc(x, y, 8.5, 0, Math.PI * 2);
+    c.fillStyle = color; c.fill();
+    c.strokeStyle = '#fff'; c.lineWidth = 2; c.stroke();
+    c.fillStyle = '#fff'; c.font = '700 10.5px Inter, system-ui, sans-serif';
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(text, x, y);
+    c.restore();
+  }
+
+  // lupa za natančno postavljanje točk (kot Photo Measures)
+  function drawLoupe(cssW, cssH, k) {
+    if (!st.cur) return;
+    if (!st.pending && !st.nearPoint) return;
+    const R = 44, Z = 2.6;
+    // lupa stoji v zgornjem desnem kotu — vedno na istem mestu, ne skače čez fotografijo
+    const cx = cssW - R - 14, cy = R + 14;
+    const src = (2 * R) / Z / k;
+    ctx.save();
+    ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.closePath();
+    ctx.fillStyle = '#fff'; ctx.fill();
+    ctx.clip();
+    try {
+      ctx.drawImage(img, st.cur.x - src / 2, st.cur.y - src / 2, src, src, cx - R, cy - R, 2 * R, 2 * R);
+    } catch (e) { /* ob robu fotografije */ }
+    ctx.strokeStyle = 'rgba(180,83,9,.85)'; ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(cx - R, cy); ctx.lineTo(cx + R, cy);
+    ctx.moveTo(cx, cy - R); ctx.lineTo(cx, cy + R);
+    ctx.stroke();
+    ctx.restore();
+    ctx.save();
+    ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2);
+    ctx.strokeStyle = '#b45309'; ctx.lineWidth = 2.5; ctx.stroke();
+    ctx.beginPath(); ctx.arc(cx, cy, 2, 0, Math.PI * 2);
+    ctx.fillStyle = '#b45309'; ctx.fill();
+    ctx.font = '700 10px Inter, system-ui, sans-serif';
+    ctx.textAlign = 'right'; ctx.textBaseline = 'top';
+    ctx.lineWidth = 3.5; ctx.strokeStyle = 'rgba(255,255,255,.92)';
+    ctx.strokeText('lupa 2,6×', cx + R, cy + R + 6);
+    ctx.fillStyle = '#b45309';
+    ctx.fillText('lupa 2,6×', cx + R, cy + R + 6);
+    ctx.restore();
+  }
+
+  function nearestPointCss(p) {
+    const box = canvas.getBoundingClientRect();
+    if (!box.width) return 999;
+    const k = box.width / img.naturalWidth;
+    const pts = [...st.outline, ...st.segments.flatMap((s) => [{ x: s.x1, y: s.y1 }, { x: s.x2, y: s.y2 }])];
+    let best = 999;
+    pts.forEach((q) => { best = Math.min(best, Math.hypot((q.x - p.x) * k, (q.y - p.y) * k)); });
+    return best;
+  }
+
+  function labelPill(c, text, mx, my, color) {
+    c.font = '600 12px Inter, system-ui, sans-serif';
+    const tw = c.measureText(text).width;
+    const rw = tw + 12, rh = 20, rx = mx - rw / 2, ry = my - 14;
+    c.globalAlpha = .94; c.fillStyle = color;
+    c.beginPath();
+    if (c.roundRect) { c.roundRect(rx, ry, rw, rh, 6); c.fill(); } else c.fillRect(rx, ry, rw, rh);
+    c.globalAlpha = 1; c.fillStyle = '#fff';
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(text, mx, my - 4);
+  }
+
+  function toImageCoords(ev) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: ((ev.clientX - rect.left) / rect.width) * img.naturalWidth,
+      y: ((ev.clientY - rect.top) / rect.height) * img.naturalHeight,
+    };
+  }
+
+  // ── samodejno pripenjanje na robove (Sobel)
+  function buildEdgeMap() {
+    try {
+      const w = Math.min(700, img.naturalWidth);
+      const h = Math.max(2, Math.round((w * img.naturalHeight) / img.naturalWidth));
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const cx = c.getContext('2d');
+      cx.drawImage(img, 0, 0, w, h);
+      const data = cx.getImageData(0, 0, w, h).data;
+      const g = new Float32Array(w * h);
+      for (let i = 0; i < w * h; i++) {
+        const p = i * 4;
+        g[i] = data[p] * 0.299 + data[p + 1] * 0.587 + data[p + 2] * 0.114;
+      }
+      const mag = new Float32Array(w * h);
+      for (let y = 1; y < h - 1; y++) {
+        for (let x = 1; x < w - 1; x++) {
+          const i = y * w + x;
+          const gx = -g[i - w - 1] - 2 * g[i - 1] - g[i + w - 1] + g[i - w + 1] + 2 * g[i + 1] + g[i + w + 1];
+          const gy = -g[i - w - 1] - 2 * g[i - w] - g[i - w + 1] + g[i + w - 1] + 2 * g[i + w] + g[i + w + 1];
+          mag[i] = Math.hypot(gx, gy);
+        }
+      }
+      return { mag, w, h };
+    } catch (e) { return null; }
+  }
+
+  function snapPoint(p) {
+    if (!st.snap) return p;
+    // pripenjanje na obstoječe točke (vogali kalibracijskega pravokotnika in orisa) — kot CAD »endpoint snap«
+    const box = canvas.getBoundingClientRect();
+    const tol = box.width ? 11 * ((st.imgW || img.naturalWidth) / box.width) : 20;
+    const verts = [...(st.persp?.quad || []), ...st.outline];
+    let vBest = null, vd = 1e9;
+    verts.forEach((q) => { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < vd) { vd = d; vBest = q; } });
+    if (vBest && vd <= tol) return { x: vBest.x, y: vBest.y };
+    if (!edgeMap) return p;
+    const k = edgeMap.w / (st.imgW || img.naturalWidth);
+    const cx = p.x * k, cy = p.y * k;
+    const rad = Math.max(5, Math.round(16 * k));
+    let best = null, bv = 0;
+    for (let y = Math.max(1, Math.floor(cy - rad)); y < Math.min(edgeMap.h - 1, cy + rad); y++) {
+      for (let x = Math.max(1, Math.floor(cx - rad)); x < Math.min(edgeMap.w - 1, cx + rad); x++) {
+        const v = edgeMap.mag[y * edgeMap.w + x];
+        if (v > bv) { bv = v; best = { x, y }; }
+      }
+    }
+    if (!best || bv < 55) return p;
+    return { x: best.x / k, y: best.y / k };
+  }
+
+  // ── zgodovina (razveljavi / ponovi)
+  function snapshot() {
+    st.hist.push(JSON.stringify({ outline: st.outline, segments: st.segments }));
+    if (st.hist.length > 50) st.hist.shift();
+    st.redoHist = [];
+  }
+  function applyHistory(json) {
+    const v = JSON.parse(json);
+    st.outline = v.outline; st.segments = v.segments;
+    st.pending = null; st.chain = []; st.hover = null;
+    paint(); renderOutlineInfo(); renderSegments(); renderDrawing(); updateScaleInfo();
+  }
+  function undo() {
+    if (!st.hist.length) return toast('Ni potez za razveljavitev.');
+    st.redoHist.push(JSON.stringify({ outline: st.outline, segments: st.segments }));
+    applyHistory(st.hist.pop());
+  }
+  function redo() {
+    if (!st.redoHist.length) return toast('Ni potez za ponovitev.');
+    st.hist.push(JSON.stringify({ outline: st.outline, segments: st.segments }));
+    applyHistory(st.redoHist.pop());
+  }
+
+  // ── orodja
+  function setMode(mode) {
+    if (mode !== 'chain') st.chain = [];
+    st.mode = mode;
+    st.pending = null;
+    st.hover = null;
+    m.querySelectorAll('[data-mode]').forEach((b) => {
+      const on = b.dataset.mode === mode;
+      b.classList.toggle('btn-primary', on);
+      b.classList.toggle('btn-ghost', !on);
+    });
+    m.querySelector('#persp-row').classList.toggle('hidden', mode !== 'persp');
+    const hints = {
+      persp: `${icon('ruler', 13)} Kliknite <b>štiri vogale</b> znanega pravokotnika (npr. celotno ograjo) in vpišite njegovo širino ter višino — mere se računajo perspektivno.`,
+      ref: `${icon('pin', 13)} Kliknite začetek in konec znane mere (npr. višina ograje 100 cm).`,
+      outline: `${icon('ruler', 13)} Klikajte po vogalih obrisa (balkon, terasa, fasada). Ob koncu pritisnite »Zaključi oris«.`,
+      rect: `${icon('layers', 13)} Dva klika: prvi in nasprotni vogal pravokotnika — oris se sestavi sam.`,
+      measure: `${icon('ruler', 13)} Kliknite dve točki (npr. razmik stebrov). Med drugim klikom držite <b>Shift</b> za vodoravno/navpično črto.`,
+      chain: `${icon('ruler', 13)} Veriga: klikajte po vrsti od prvega do zadnjega stebra — vsak razmik se izmeri sam. Esc zaključi.`,
+    };
+    m.querySelector('#mode-hint').innerHTML = hints[mode] || '';
+    m.querySelector('#outline-close')?.classList.toggle('hidden', mode !== 'outline');
+    paint();
+  }
+
+  canvas.addEventListener('mousedown', (ev) => {
+    if (!ready) return;
+    const hit = hitPoint(toImageCoords(ev));
+    if (!hit) return;
+    snapshot();
+    st.drag = hit;
+    st.dragStart = toImageCoords(ev);
+    st.dragMoved = false;
+  });
+
+  canvas.addEventListener('mousemove', (ev) => {
+    if (!ready) return;
+    const p = toImageCoords(ev);
+    st.cur = p;
+    st.nearPoint = nearestPointCss(p) < 22;
+    if (st.drag) {
+      const q = snapPoint(p);
+      if (st.drag.kind === 'outline') { st.outline[st.drag.i] = { x: q.x, y: q.y }; }
+      else {
+        const sg = st.segments[st.drag.i];
+        if (sg) { sg[st.drag.end === 'x1' ? 'x1' : 'x2'] = q.x; sg[st.drag.end === 'y1' ? 'y1' : 'y2'] = q.y; }
+      }
+      if (Math.hypot(p.x - st.dragStart.x, p.y - st.dragStart.y) > 4) st.dragMoved = true;
+      paint();
+      return;
+    }
+    if ((st.mode === 'outline' || st.mode === 'chain') && (st.pending || st.chain.length)) st.hover = snapPoint(p);
+    if (st.pending || st.nearPoint || st.chain.length) paint();
+  });
+
+  canvas.addEventListener('mouseup', () => {
+    if (!st.drag) return;
+    const moved = st.dragMoved;
+    st.drag = null;
+    st.suppressClick = !!moved;
+    if (moved) { renderOutlineInfo(); renderSegments(); renderDrawing(); }
+  });
+
+  // katera točka je pod kazalcem (za vleko)
+  function hitPoint(p) {
+    const box = canvas.getBoundingClientRect();
+    if (!box.width) return null;
+    const tol = 13 * (img.naturalWidth / box.width);
+    let best = null, bd = 1e9;
+    st.outline.forEach((q, i) => { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < bd) { bd = d; best = { kind: 'outline', i }; } });
+    st.segments.forEach((sg, i) => {
+      [['x1', 'y1'], ['x2', 'y2']].forEach(([kx, ky]) => {
+        const d = Math.hypot(sg[kx] - p.x, sg[ky] - p.y);
+        if (d < bd) { bd = d; best = { kind: 'seg', i, end: kx === 'x1' ? 'x1' : 'x2' }; }
+      });
+    });
+    return bd <= tol ? best : null;
+  }
+  canvas.addEventListener('mouseleave', () => { st.cur = null; st.nearPoint = false; paint(); });
+
+  canvas.addEventListener('click', (ev) => {
+    if (!ready) return;
+    if (st.suppressClick) { st.suppressClick = false; return; }
+    const p = snapPoint(toImageCoords(ev));
+
+    if (st.mode === 'persp') {
+      if (st.perspPts.length >= 4) st.perspPts = [];
+      st.perspPts.push({ x: p.x, y: p.y });
+      if (st.perspPts.length === 4) applyPersp();
+      paint();
+      return;
+    }
+
+    if (st.mode === 'chain') {
+      const last = st.chain[st.chain.length - 1];
+      st.chain.push({ x: p.x, y: p.y });
+      if (last) {
+        const n = st.chain.length - 1;
+        st.segments.push({ label: `Polje ${n}`, chain: true, x1: last.x, y1: last.y, x2: p.x, y2: p.y });
+        renderSegments(); renderDrawing(); updateScaleInfo();
+      }
+      paint();
+      return;
+    }
+
+    if (st.mode === 'outline') {
+      snapshot();
+      st.outline.push({ x: p.x, y: p.y });
+      if (!st.pending) st.pending = p;
+      paint(); renderOutlineInfo(); renderDrawing();
+      return;
+    }
+    if (st.mode === 'rect') {
+      if (!st.pending) { st.pending = p; paint(); return; }
+      const a = st.pending;
+      st.pending = null;
+      if (Math.abs(p.x - a.x) < 6 || Math.abs(p.y - a.y) < 6) return paint();
+      snapshot();
+      st.outline = [
+        { x: a.x, y: a.y }, { x: p.x, y: a.y }, { x: p.x, y: p.y }, { x: a.x, y: p.y },
+      ];
+      toast(st.scale ? `Pravokotnik: ${fmtCm(Math.abs(p.x - a.x) / st.scale)} × ${fmtCm(Math.abs(p.y - a.y) / st.scale)}` : 'Pravokotnik označen — kalibrirajte za mere.');
+      paint(); renderOutlineInfo(); renderDrawing();
+      if (st.scale) revealSheet();
+      return;
+    }
+
+    if (!st.pending) { st.pending = p; paint(); return; }
+    const a = st.pending;
+    st.pending = null;
+    // Shift zaklene kotno črto na vodoravno ali navpično (kot v CAD programih)
+    if (ev.shiftKey) {
+      if (Math.abs(p.x - a.x) >= Math.abs(p.y - a.y)) p.y = a.y; else p.x = a.x;
+    }
+    if (Math.hypot(p.x - a.x, p.y - a.y) < 6) return paint();
+    if (st.mode === 'ref') {
+      snapshot();
+      const px = Math.hypot(p.x - a.x, p.y - a.y);
+      st.scale = px / (Number(m.querySelector('#ref-cm').value) || 100);
+      st.refCm = Number(m.querySelector('#ref-cm').value) || 100;
+      st.segments = st.segments.filter((s) => !s.ref);
+      st.segments.unshift({ label: 'Referenca', ref: true, x1: a.x, y1: a.y, x2: p.x, y2: p.y });
+      toast(`Kalibracija: ${st.scale.toFixed(2)} px/cm`);
+      updateScaleInfo();
+      setMode(st.outline.length ? 'measure' : 'rect');
+    } else {
+      snapshot();
+      const n = st.segments.filter((s) => !s.ref).length + 1;
+      st.segments.push({ label: `M${n}`, x1: a.x, y1: a.y, x2: p.x, y2: p.y });
+      paint(); renderSegments(); renderDrawing(); updateScaleInfo();
+    }
+  });
+
+  canvas.addEventListener('dblclick', () => { if (st.mode === 'outline' && st.outline.length >= 3) closeOutline(); });
+
+  function closeOutline() {
+    st.pending = null;
+    st.hover = null;
+    if (st.outline.length < 3) return toast('Oris potrebuje vsaj tri vogale.', 'err');
+    setMode('measure');
+    renderOutlineInfo();
+    renderDrawing();
+    revealSheet();
+    toast('Oris zaključen — meritveni list je izrisan.');
+  }
+
+  // prikaži meritveni list (uporabniku ni treba iskati)
+  function revealSheet() {
+    setTimeout(() => {
+      const card = m.querySelector('.drawing-wide');
+      if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 140);
+  }
+
+  // ── perspektiva
+  m.querySelector('#persp-w').addEventListener('change', () => { if (st.persp) applyPerspEdit(); });
+  m.querySelector('#persp-h').addEventListener('change', () => { if (st.persp) applyPerspEdit(); });
+  function applyPerspEdit() {
+    if (!st.persp) return;
+    const wCm = Number(m.querySelector('#persp-w').value) || 0;
+    const hCm = Number(m.querySelector('#persp-h').value) || 0;
+    if (wCm <= 0 || hCm <= 0) return;
+    st.persp = { ...st.persp, wCm, hCm };
+    st._plane = null; st._planeKey = null;
+    paint(); renderOutlineInfo(); renderSegments(); renderDrawing(); updateScaleInfo();
+  }
+
+  function applyPersp() {
+    const wCm = Number(m.querySelector('#persp-w').value) || 0;
+    const hCm = Number(m.querySelector('#persp-h').value) || 0;
+    if (st.perspPts.length !== 4 || wCm <= 0 || hCm <= 0) return;
+    snapshot();
+    st.persp = { quad: st.perspPts.map((q) => ({ x: q.x, y: q.y })), wCm, hCm };
+    // referenčno merilo ostane kot rezerva, če je bilo nastavljeno prej
+    st.perspPts = [];
+    st._plane = null; st._planeKey = null;
+    const pl = planeOf(st);
+    if (!pl) {
+      toast('Perspektive ni mogoče izračunati — vogali so premalo razpršeni.', 'err');
+      st.persp = null;
+    } else {
+      toast(`Perspektiva nastavljena: ${fmtCm(wCm)} × ${fmtCm(hCm)} — mere se računajo v ravnini.`);
+    }
+    paint(); renderOutlineInfo(); renderSegments(); renderDrawing(); updateScaleInfo();
+  }
+
+  function clearPersp() {
+    if (!st.persp) return;
+    snapshot();
+    st.persp = null; st.perspPts = [];
+    st._plane = null; st._planeKey = null;
+    paint(); renderOutlineInfo(); renderSegments(); renderDrawing(); updateScaleInfo();
+  }
+
+  // ── seznami
+  function renderOutlineInfo() {
+    const box = m.querySelector('#outline-info');
+    const geo = measureGeo(st);
+    if (!st.outline.length) {
+      box.innerHTML = `<div style="padding:10px 18px;color:var(--muted);font-size:13px">
+        Ni orisa. Izberite <b>Oris</b> in klikajte po vogalih ali <b>Pravokotnik</b> za dva klika.</div>`;
+      return;
+    }
+    const areaTxt = geo && geo.areaM2 ? `${num(geo.areaM2)} m²` : '—';
+    // tlorisna širina/višina iz očrtanega pravokotnika
+    let bw = 0, bh = 0;
+    if (planeOf(st)) {
+      bw = geo ? geo.widthCm : 0;
+      bh = geo ? geo.heightCm : 0;
+    } else if (st.scale) {
+      const xs = st.outline.map((p) => p.x), ys = st.outline.map((p) => p.y);
+      bw = (Math.max(...xs) - Math.min(...xs)) / st.scale;
+      bh = (Math.max(...ys) - Math.min(...ys)) / st.scale;
+    }
+    // meritve: povprečje in razpon; opozorilo le med vzporednimi meritvami (npr. razmiki stebrov)
+    const ms = st.segments.filter((x) => !x.ref && st.scale);
+    const vals = ms.map((x) => cmOf(x, st.scale, st));
+    const avg = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 0;
+    const groups = { h: [], v: [] };
+    ms.forEach((x) => {
+      const dx = Math.abs(x.x2 - x.x1), dy = Math.abs(x.y2 - x.y1);
+      groups[dx >= dy ? 'h' : 'v'].push(cmOf(x, st.scale, st));
+    });
+    const uneven = Object.values(groups).find((g) => g.length >= 3 && Math.max(...g) - Math.min(...g) > 5);
+    box.innerHTML = `<div class="outline-info-row">
+        <div><span>Širina</span><b>${bw ? fmtCm(bw) : '—'}</b></div>
+        <div><span>Višina</span><b>${bh ? fmtCm(bh) : '—'}</b></div>
+        <div><span>Površina</span><b>${areaTxt}</b></div>
+        <div><span>Obseg</span><b>${geo ? `${num(geo.perimCm / 100)} m` : '—'}</b></div>
+      </div>
+      ${vals.length ? `<div class="outline-note">${vals.length} meritev · povprečje ${fmtCm(avg)} · razpon ${fmtCm(Math.min(...vals))}–${fmtCm(Math.max(...vals))}${uneven
+        ? ` · <b class="warn">vzporedne meritve se razlikujejo za ${Math.round(Math.max(...uneven) - Math.min(...uneven))} cm — preveri na terenu</b>`
+        : ''}</div>` : ''}
+      <div class="outline-note dim">${planeOf(st)
+        ? 'Perspektiva popravljena (4 točke) — mere veljajo v ravnini kalibracijskega pravokotnika (±2 cm).'
+        : 'Mere iz fotografije so dobre za ponudbo (±2–3 cm). Pred razrezom preveri z metrom.'}</div>
+      <div style="display:flex;gap:6px;padding:0 18px 8px">
+        <button class="btn btn-sm btn-ghost hidden" id="outline-close">${icon('check', 13)} Zaključi oris</button>
+        <button class="btn btn-sm btn-ghost" id="outline-clear">${icon('trash', 13)} Zbriši oris</button>
+      </div>`;
+    box.querySelector('#outline-close')?.addEventListener('click', closeOutline);
+    box.querySelector('#outline-close')?.classList.toggle('hidden', st.mode !== 'outline');
+    box.querySelector('#outline-clear')?.addEventListener('click', () => {
+      st.outline = []; st.pending = null;
+      paint(); renderOutlineInfo(); renderDrawing();
+    });
+  }
+
+  function renderSegments() {
+    const box = m.querySelector('#segs-list');
+    const real = st.segments.filter((s) => !s.ref);
+    m.querySelector('#segs-count').textContent = real.length ? `${real.length} meritev` : '';
+    if (!real.length) {
+      box.innerHTML = `<div style="padding:10px 18px;color:var(--muted);font-size:13px">
+        Ni dodatnih meritev. Oris zadošča za risbo; meritve dodajte za razmike (npr. stebri, vrata).</div>`;
+      return;
+    }
+    box.innerHTML = real.map((s, i) => {
+      const foto = st.persp ? Math.round(cmBetween(st, { x: s.x1, y: s.y1 }, { x: s.x2, y: s.y2 })) : (st.scale ? Math.round(fotoCmOf(s, st.scale)) : 0);
+      const exact = Number(s.cm) > 0;
+      return `
+      <div class="seg-row" data-seg-row="${i}">
+        <span class="seg-num">${i + 1}</span>
+        <input class="input" data-seg-label="${i}" value="${esc(s.label)}" />
+        <input class="input seg-cm-input" type="number" min="1" step="0.5" data-seg-cm="${i}"
+               value="${Math.round(exact ? Number(s.cm) : foto)}" title="Vnesite točno mero s terena (meter, laser)" />
+        <span class="seg-src ${exact ? 'terrain' : ''}" data-seg-src="${i}"
+              title="${exact ? 'Vrednost s terena — klikni za vrnitev na izračun iz fotografije' : 'Izračun iz fotografije — klikni za vnos s terena'}">
+          ${exact ? 'teren' : 'foto'}</span>
+        <button class="btn btn-ghost btn-icon" data-seg-del="${i}" style="color:var(--red)">${icon('trash', 13)}</button>
+      </div>`; }).join('');
+    box.querySelectorAll('[data-seg-row]').forEach((row) => {
+      row.addEventListener('mouseenter', () => { st.hoverSeg = Number(row.dataset.segRow); paint(); });
+      row.addEventListener('mouseleave', () => { st.hoverSeg = null; paint(); });
+    });
+    box.querySelectorAll('[data-seg-label]').forEach((inp) => inp.addEventListener('input', () => {
+      const idx = Number(inp.dataset.segLabel);
+      real[idx].label = inp.value;
+      paint(); renderDrawing();
+    }));
+    // ročni vnos točne mere s terena — fotografija da postavitev, meter da številko
+    box.querySelectorAll('[data-seg-cm]').forEach((inp) => inp.addEventListener('change', () => { snapshot(); }));
+    box.querySelectorAll('[data-seg-cm]').forEach((inp) => inp.addEventListener('input', () => {
+      const idx = Number(inp.dataset.segCm);
+      const v = Number(inp.value);
+      real[idx].cm = v > 0 ? v : null;
+      const badge = box.querySelector(`[data-seg-src="${idx}"]`);
+      if (badge) {
+        badge.textContent = v > 0 ? 'teren' : 'foto';
+        badge.classList.toggle('terrain', v > 0);
+      }
+      paint(); renderDrawing(); renderOutlineInfo();
+    }));
+    box.querySelectorAll('[data-seg-src]').forEach((b) => b.addEventListener('click', () => {
+      const idx = Number(b.dataset.segSrc);
+      real[idx].cm = Number(real[idx].cm) > 0 ? null : Math.round(st.persp ? cmBetween(st, { x: real[idx].x1, y: real[idx].y1 }, { x: real[idx].x2, y: real[idx].y2 }) : fotoCmOf(real[idx], st.scale));
+      paint(); renderSegments(); renderDrawing(); renderOutlineInfo();
+    }));
+    box.querySelectorAll('[data-seg-del]').forEach((b) => b.addEventListener('click', () => {
+      const idx = Number(b.dataset.segDel);
+      st.segments = st.segments.filter((x) => x !== real[idx]);
+      paint(); renderSegments(); renderDrawing();
+    }));
+  }
+
+  function updateScaleInfo() {
+    const pl = planeOf(st);
+    if (pl) {
+      m.querySelector('#scale-info').textContent = `perspektiva: ${fmtCm(pl.wCm)} × ${fmtCm(pl.hCm)} (4 točke)`;
+      const stEl = m.querySelector('#persp-state');
+      if (stEl) stEl.textContent = `nastavljeno ${fmtCm(pl.wCm)} × ${fmtCm(pl.hCm)} · klikni »Počisti« za ponovno`;
+    } else {
+      m.querySelector('#scale-info').textContent = st.scale
+        ? `kalibracija: ${st.scale.toFixed(2)} px/cm`
+        : 'ni kalibracije — referenca ali perspektiva';
+      const stEl = m.querySelector('#persp-state');
+      if (stEl) stEl.textContent = st.perspPts.length ? `vogali: ${st.perspPts.length}/4` : '';
+    }
+  }
+
+  function renderDrawing() {
+    const box = m.querySelector('#drawing-box');
+    box.innerHTML = buildSheetSvg(st);
+  }
+
+  // ── fotografija
+  function loadImage(src) {
+    if (!src) return;
+    st.image = src;
+    img.onload = () => {
+      ready = true;
+      st.imgW = img.naturalWidth;
+      st.imgH = img.naturalHeight;
+      m.querySelector('#drop-hint').classList.add('hidden');
+      resizeCanvas();
+      edgeMap = buildEdgeMap();
+      makeThumb();
+      renderOutlineInfo(); renderSegments(); renderDrawing(); updateScaleInfo();
+    };
+    img.src = src;
+  }
+
+  function makeThumb() {
+    try {
+      const w = 560;
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = Math.round((img.naturalHeight / img.naturalWidth) * w);
+      const cx = c.getContext('2d');
+      cx.drawImage(img, 0, 0, c.width, c.height);
+      st.thumb = c.toDataURL('image/jpeg', 0.72);
+    } catch (e) { st.thumb = ''; }
+  }
+
+  m.querySelector('#drop-hint').addEventListener('click', () => m.querySelector('#photo-input').click());
+  wrap.addEventListener('click', (e) => { if (!st.image) m.querySelector('#photo-input').click(); });
+  m.querySelector('#photo-input').addEventListener('change', (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const im = new Image();
+      im.onload = () => {
+        const maxW = 1200;
+        const sc = Math.min(1, maxW / im.naturalWidth);
+        const c = document.createElement('canvas');
+        c.width = Math.round(im.naturalWidth * sc);
+        c.height = Math.round(im.naturalHeight * sc);
+        c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+        st.segments = []; st.scale = 0; st.pending = null; st.outline = []; st.thumb = '';
+        loadImage(c.toDataURL('image/jpeg', 0.82));
+        toast('Fotografija naložena — označite znano mero.');
+        setMode('ref');
+        renderOutlineInfo(); renderSegments();
+      };
+      im.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+  wrap.addEventListener('dragover', (e) => { e.preventDefault(); wrap.classList.add('drag'); });
+  wrap.addEventListener('dragleave', () => wrap.classList.remove('drag'));
+  wrap.addEventListener('drop', (e) => {
+    e.preventDefault(); wrap.classList.remove('drag');
+    const file = e.dataTransfer.files?.[0];
+    if (!file) return;
+    const input = m.querySelector('#photo-input');
+    const dt = new DataTransfer(); dt.items.add(file); input.files = dt.files;
+    input.dispatchEvent(new Event('change'));
+  });
+
+  m.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
+  m.querySelectorAll('[data-ref]').forEach((b) => b.addEventListener('click', () => {
+    m.querySelector('#ref-cm').value = b.dataset.ref;
+    setMode('ref');
+  }));
+  m.querySelector('#snap-chk').addEventListener('change', (e) => { st.snap = e.target.checked; });
+  m.querySelector('#all-labels').addEventListener('change', (e) => { st.showAll = e.target.checked; paint(); });
+
+  m.querySelector('[data-act="undo"]').addEventListener('click', undo);
+  m.querySelector('[data-act="redo"]').addEventListener('click', redo);
+  const onKey = (e) => {
+    if (!document.body.contains(canvas)) { document.removeEventListener('keydown', onKey); return; }
+    const typing = /input|textarea|select/i.test(e.target.tagName);
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
+    if (typing) return;
+    if (e.key === 'Escape' && st.mode === 'chain') {
+      e.preventDefault(); e.stopPropagation();
+      st.chain = []; setMode('measure');
+      return;
+    }
+    const map = { 1: 'ref', 2: 'outline', 3: 'rect', 4: 'measure', 5: 'chain', 6: 'persp' };
+    if (map[e.key]) setMode(map[e.key]);
+  };
+  document.addEventListener('keydown', onKey, true); // capture: Esc najprej zaključi verigo, ne zapre okna
+  m.querySelector('[data-act="clear"]').addEventListener('click', () => {
+    snapshot();
+    st.segments = []; st.outline = []; st.scale = 0; st.pending = null;
+    paint(); renderOutlineInfo(); renderSegments(); renderDrawing(); updateScaleInfo();
+  });
+
+  const syncNumbers = () => {
+    st.height = Number(m.querySelector('#m-height').value) || kindCfg(st.kind).defaultHeight;
+    st.spacing = Number(m.querySelector('#m-spacing').value) || kindCfg(st.kind).spacing;
+    renderDrawing();
+  };
+  ['#m-height', '#m-spacing'].forEach((sel) => m.querySelector(sel).addEventListener('input', syncNumbers));
+
+  m.querySelector('#m-kind').addEventListener('change', (e) => {
+    st.kind = e.target.value;
+    const cfg = kindCfg(st.kind);
+    m.querySelector('#m-height-label').textContent = cfg.hLabel;
+    m.querySelector('#m-spacing-label').textContent = cfg.sLabel;
+    m.querySelector('#m-height').value = cfg.defaultHeight;
+    m.querySelector('#m-spacing').value = cfg.spacing;
+    m.querySelector('#m-dir-field').classList.toggle('hidden', !cfg.area);
+    st.height = cfg.defaultHeight; st.spacing = cfg.spacing;
+    renderDrawing();
+  });
+  m.querySelector('#m-dir').addEventListener('change', (e) => { st.boardDir = e.target.value; renderDrawing(); });
+  m.querySelector('#m-title').addEventListener('input', (e) => { st.title = e.target.value; renderDrawing(); });
+
+  m.querySelector('#export-svg').addEventListener('click', () => {
+    try {
+      const svg = buildSheetSvg(st);
+      const blob = new Blob([svg], { type: 'image/svg+xml' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = (st.title || m.querySelector('#m-title').value || 'izmera').replace(/[^\w\-čšžČŠŽ ]+/g, '').trim().replace(/\s+/g, '-') + '.svg';
+      document.body.appendChild(a); a.click(); a.remove();
+      toast('Meritveni list izvožen v SVG.');
+    } catch (e) { toast('Izvoz ni mogoč v tem predogledu — uporabite Natisni.', 'err'); }
+  });
+  m.querySelector('#print-svg').addEventListener('click', () => {
+    const svg = buildSheetSvg(st);
+    const w = window.open('', '_blank');
+    if (!w) return toast('Brskalnik je preprečil odpiranje okna.', 'err');
+    // Dokument sestavimo prek DOM-a, brez gnezdenih oznak v besedilu kode.
+    const doc = w.document;
+    doc.title = m.querySelector('#m-title').value || 'Izmera';
+    doc.documentElement.lang = 'sl';
+    const stEl = doc.createElement('style');
+    stEl.textContent = 'body{margin:0;font-family:Inter,system-ui,sans-serif}' +
+      'svg{width:100%;height:auto}@page{size:A4 landscape;margin:6mm}';
+    doc.head.appendChild(stEl);
+    const holder = doc.createElement('div');
+    holder.innerHTML = svg;
+    doc.body.appendChild(holder);
+    w.focus(); setTimeout(() => w.print(), 350);
+  });
+
+  m.querySelector('#to-workshop').addEventListener('click', () => {
+    const geo = measureGeo(st);
+    const L = geo ? Math.round(geo.maxSideCm || geo.widthCm) : 0;
+    if (!L) return toast('Najprej obrišite obris ali označite mere — brez mer ni risbe za delavnico.', 'err');
+    const payload = {
+      measurement_id: sheet?.id || null,
+      project_id: m.querySelector('#m-project').value || '',
+      title: m.querySelector('#m-title').value || st.title || 'Izmera',
+      system: st.kind,
+      length_cm: L,
+      height_cm: Math.round(Number(st.height) || 0),
+      post_spacing: Math.round(Number(st.spacing) || 0),
+    };
+    closeModal();
+    openWorkshopEditor(null, payload);
+  });
+
+  m.querySelector('#to-quote').addEventListener('click', async () => {
+    const geo = measureGeo(st);
+    if (!geo) return toast('Najprej obrišite obris ali označite referenco in meritve.', 'err');
+    const rows = sheetQuantities(st, geo);
+    if (!rows.length) return toast('Ni količin za ponudbo.', 'err');
+    try {
+      const projectId = m.querySelector('#m-project').value;
+      const proj = (S.data.projects || []).find((p) => p.id === Number(projectId));
+      // številka ponudbe mora upoštevati tudi ponudbe, ki še niso naložene v spomin
+      if (!S.data.quotes) { try { await loadResource('quotes', true); } catch (e) { /* brez veze */ } }
+      const created = await api('/quotes', {
+        method: 'POST',
+        body: {
+          number: nextNumber('quotes', 'PON'),
+          project_id: projectId || null,
+          client_id: proj?.client_id || null,
+          status: 'osnutek',
+          notes: `Izdelano iz meritvenega lista »${m.querySelector('#m-title').value || st.title}« (${kindCfg(st.kind).label.toLowerCase()}). Mere preveriti na terenu.`,
+          items: rows.map((r) => ({ desc: r.desc, qty: r.qty, unit: r.unit, price: r.price })),
+        },
+      });
+      S.data.quotes = null;
+      toast(`Ponudba ${created.number} je ustvarjena.`);
+      closeModal();
+      location.hash = '#/quotes';
+    } catch (e) { toast(e.message, 'err'); }
+  });
+
+  m.querySelector('#save-measure').addEventListener('click', async () => {
+    const title = m.querySelector('#m-title').value.trim();
+    if (!title) return toast('Vnesite naziv izmere.', 'err');
+    const payload = {
+      title,
+      project_id: m.querySelector('#m-project').value || '',
+      image: st.image,
+      scale: st.scale,
+      segments: st.segments.filter((s) => !s.ref),
+      kind: st.kind,
+      outline: st.outline,
+      board_dir: st.boardDir,
+      height_cm: st.height,
+      post_spacing: st.spacing,
+      persp: st.persp || null,
+      notes: m.querySelector('#m-notes').value,
+    };
+    const btn = m.querySelector('#save-measure');
+    btn.disabled = true; btn.textContent = 'Shranjujem …';
+    try {
+      if (isEdit) {
+        const updated = await api(`/measurements/${sheet.id}`, { method: 'PUT', body: payload });
+        const i = (S.data.measurements || []).findIndex((x) => x.id === sheet.id);
+        if (i >= 0) S.data.measurements[i] = { ...S.data.measurements[i], ...updated };
+        toast('Izmera je posodobljena.');
+      } else {
+        await api('/measurements', { method: 'POST', body: payload });
+        S.data.measurements = null;
+        toast('Izmera je shranjena.');
+      }
+      closeModal();
+      if (currentRoute() === 'measure') renderMeasure();
+      else location.hash = '#/measure';
+    } catch (e) {
+      toast(e.message, 'err');
+      btn.disabled = false; btn.textContent = isEdit ? 'Shrani spremembe' : 'Shrani izmero';
+    }
+  });
+
+  // začetno stanje
+  m.querySelector('#m-dir-field').classList.toggle('hidden', !kindCfg(st.kind).area);
+  setMode(st.image ? (st.outline.length ? 'measure' : 'ref') : 'ref');
+  m.querySelector('#ref-cm').value = st.refCm;
+  if (st.persp) {
+    m.querySelector('#persp-w').value = Math.round(st.persp.wCm);
+    m.querySelector('#persp-h').value = Math.round(st.persp.hCm);
+  }
+  if (st.image) loadImage(st.image);
+  else {
+    m.querySelector('#mode-hint').innerHTML = `${icon('pin', 13)} Najprej naložite fotografijo.`;
+    renderOutlineInfo(); renderSegments(); renderDrawing(); updateScaleInfo();
+  }
+  setTimeout(resizeCanvas, 60);
+  const onResize = () => {
+    if (!document.body.contains(canvas)) { window.removeEventListener('resize', onResize); return; }
+    resizeCanvas();
+  };
+  window.addEventListener('resize', onResize);
+}
+
+// ── geometrija iz orisa ─────────────────────────────────────────────────────
+function measureGeo(st) {
+  const scale = Number(st.scale) || 0;
+  const pts = (st.outline || []).filter((p) => p && isFinite(p.x) && isFinite(p.y));
+
+  const pl = planeOf(st);
+  if (pts.length >= 3 && (pl || scale)) {
+    const cm = pl ? pts.map((p) => applyH(pl.H, p)).filter(Boolean) : pts.map((p) => ({ x: p.x / scale, y: p.y / scale }));
+    let area = 0;
+    for (let i = 0; i < cm.length; i++) {
+      const a = cm[i], b = cm[(i + 1) % cm.length];
+      area += a.x * b.y - b.x * a.y;
+    }
+    area = Math.abs(area) / 2;
+    const sides = [];
+    for (let i = 0; i < cm.length; i++) {
+      const a = cm[i], b = cm[(i + 1) % cm.length];
+      sides.push(Math.hypot(b.x - a.x, b.y - a.y));
+    }
+    const xs = cm.map((p) => p.x), ys = cm.map((p) => p.y);
+    const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+    const perimCm = sides.reduce((s, v) => s + v, 0);
+    return {
+      cm, sides, areaCm2: area, areaM2: area / 10000,
+      widthCm: maxX - minX, heightCm: maxY - minY,
+      minX, minY, maxX, maxY, perimCm,
+      maxSideCm: Math.max(...sides),
+      widthCmBbox: maxX - minX, depthCmBbox: maxY - minY,
+      source: 'outline',
+    };
+  }
+
+  // rezerva: meritve (najdaljša vodoravna in navpična)
+  const real = (st.segments || []).filter((s) => !s.ref);
+  const horiz = real.filter((s) => Math.abs(s.x2 - s.x1) >= Math.abs(s.y2 - s.y1));
+  const vert = real.filter((s) => Math.abs(s.y2 - s.y1) > Math.abs(s.x2 - s.x1));
+  if (!horiz.length || (!scale && !pl)) return null;
+  const L = Math.max(...horiz.map((s) => cmOf(s, scale, st)));
+  const D = vert.length ? Math.max(...vert.map((s) => cmOf(s, scale, st))) : Number(st.height) || 0;
+  return {
+    cm: [], sides: [], areaCm2: L * D, areaM2: (L * D) / 10000,
+    widthCm: L, heightCm: D, maxSideCm: L, perimCm: 2 * (L + D),
+    minX: 0, minY: 0, maxX: L, maxY: D, source: 'segments',
+  };
+}
+
+// ── količine in cene ────────────────────────────────────────────────────────
+const KIND_BOQ = {
+  ograja: (g, st) => {
+    const L = g.maxSideCm || g.widthCm;
+    const H = Number(st.height) || 100;
+    const spacing = Number(st.spacing) || 120;
+    const posts = Math.max(2, Math.ceil(L / spacing) + 1);
+    return {
+      posts,
+      rows: [
+        { desc: `WPC ograja DP57, ${Math.round(H)} cm (m)`, qty: L / 100, unit: 'm', price: 132 },
+        { desc: 'Inox stebri 60×60 z nosilci (kos)', qty: posts, unit: 'kos', price: 38 },
+        { desc: 'Pritrditev in pribor (komplet)', qty: 1, unit: 'komplet', price: 145 },
+        { desc: 'Montaža ograje (m)', qty: L / 100, unit: 'm', price: 45 },
+      ],
+    };
+  },
+  terasa: (g, st) => {
+    const A = g.areaM2 || 0;
+    const spacing = (Number(st.spacing) || 40) / 100;
+    const joistM = ((Math.ceil(g.depthCmBbox / (spacing * 100)) + 1) * g.widthCmBbox) / 100;
+    return {
+      rows: [
+        { desc: 'WoodCore deska za teraso 140×25 (m², +8 % rezerve)', qty: A * 1.08, unit: 'm²', price: 98 },
+        { desc: 'Nosilci 50×30 (m)', qty: joistM, unit: 'm', price: 6.2 },
+        { desc: 'Distančniki, vijaki, letve (komplet)', qty: Math.max(1, Math.ceil(A / 6)), unit: 'komplet', price: 39 },
+        { desc: 'Montaža terase (m²)', qty: A, unit: 'm²', price: 25 },
+      ],
+    };
+  },
+  fasada: (g) => {
+    const A = g.areaM2 || 0;
+    return {
+      rows: [
+        { desc: 'Fasadna deska WoodCore (m², +8 % rezerve)', qty: A * 1.08, unit: 'm²', price: 86 },
+        { desc: 'Podkonstrukcija in distančniki (m²)', qty: A, unit: 'm²', price: 24 },
+        { desc: 'Vijaki in zaključni profili (m²)', qty: A, unit: 'm²', price: 7.5 },
+        { desc: 'Montaža fasade (m²)', qty: A, unit: 'm²', price: 28 },
+      ],
+    };
+  },
+  pregradna: (g) => {
+    const A = g.areaM2 || 0;
+    return {
+      rows: [
+        { desc: 'Pregradna deska WoodCore (m², +8 % rezerve)', qty: A * 1.08, unit: 'm²', price: 92 },
+        { desc: 'Alu podkonstrukcija in okvir (m²)', qty: A, unit: 'm²', price: 26 },
+        { desc: 'Montaža pregrade (m²)', qty: A, unit: 'm²', price: 30 },
+      ],
+    };
+  },
+  napusc: (g) => {
+    const A = g.areaM2 || 0;
+    return {
+      rows: [
+        { desc: 'Stropna deska WoodCore (m², +8 % rezerve)', qty: A * 1.08, unit: 'm²', price: 78 },
+        { desc: 'Nosilci in obešala (m²)', qty: A, unit: 'm²', price: 22 },
+        { desc: 'Montaža napušča (m²)', qty: A, unit: 'm²', price: 30 },
+      ],
+    };
+  },
+};
+
+function sheetQuantities(st, geo) {
+  const fn = KIND_BOQ[st.kind] || KIND_BOQ.ograja;
+  const out = fn(geo, st);
+  return (out.rows || []).map((r) => ({
+    ...r,
+    qty: Math.round((Number(r.qty) || 0) * 100) / 100,
+    sum: Math.round((Number(r.qty) || 0) * (Number(r.price) || 0) * 100) / 100,
+  }));
+}
+
+// ── meritveni list (A4 landscape) ───────────────────────────────────────────
+function buildSheetSvg(st) {
+  const W = 1120, H = 792;
+  const INK = '#1c1917', MUT = '#57534e', LINE = '#d6d2cc', ACC = '#b45309';
+  const F = `font-family="Inter, system-ui, sans-serif"`;
+  const cfg = kindCfg(st.kind);
+  const geo = measureGeo(st);
+  let el = '';
+
+  // okvir lista
+  el += `<rect x="0" y="0" width="${W}" height="${H}" fill="#fff"/>`;
+  el += `<rect x="16" y="16" width="${W - 32}" height="${H - 32}" fill="none" stroke="${LINE}" stroke-width="1.5"/>`;
+  el += `<text x="34" y="52" ${F} font-size="17" font-weight="700" fill="${INK}">MERITVENI LIST</text>`;
+  el += `<text x="34" y="70" ${F} font-size="11.5" fill="${MUT}">${esc((st.title || 'Izmera').slice(0, 70))}</text>`;
+  el += `<text x="${W - 34}" y="44" text-anchor="end" ${F} font-size="12.5" font-weight="700" fill="${ACC}">ROKSAL d.o.o. · WPC WOODCORE</text>`;
+  el += `<text x="${W - 34}" y="62" text-anchor="end" ${F} font-size="10" fill="${MUT}">Ljubljanska cesta 24, Kranj · 04 201 55 20 · info@roksal.si</text>`;
+  el += `<line x1="16" y1="80" x2="${W - 16}" y2="80" stroke="${LINE}" stroke-width="1"/>`;
+
+  const area = { x: 30, y: 92, w: 660, h: 380 };
+  const second = { x: 30, y: 496, w: 660, h: 214 };
+  const right = { x: 706, y: 92, w: 384 };
+
+  // ── glavni pogled
+  el += `<rect x="${area.x}" y="${area.y}" width="${area.w}" height="${area.h}" fill="none" stroke="${LINE}"/>`;
+  const mainView = cfg.views[0];
+  let mainSvg = '';
+  if (mainView === 'tloris') {
+    mainSvg = geo && geo.cm.length
+      ? planGroup(st, geo, area.x + 16, area.y + 26, area.w - 32, area.h - 52, true, true)
+      : emptyView(area.x, area.y, area.w, area.h, 'Za tloris obrišite obris (Oris ali Pravokotnik) in kalibrirajte.');
+  } else {
+    const L = geo ? geo.maxSideCm || geo.widthCm : 0;
+    mainSvg = L
+      ? elevationGroup(st, L, Number(st.height) || 100, area.x + 20, area.y + 30, area.w - 40, area.h - 60, true)
+      : emptyView(area.x, area.y, area.w, area.h, 'Za pogled označite oris ali dolžino in kalibrirajte.');
+  }
+  el += `<text x="${area.x + 12}" y="${area.y + 18}" ${F} font-size="10.5" font-weight="700" fill="${MUT}">
+    ${mainView === 'tloris' ? 'TLORIS' : 'POGLED'} · ${cfg.label.toUpperCase()}</text>`;
+  el += mainSvg;
+
+  // ── trak meritev: oznaka · vrednost · vir (foto / teren)
+  const mlist = st.segments.filter((x) => !x.ref);
+  if (mlist.length) {
+    const sy = area.y + area.h - 36;
+    el += `<line x1="${area.x + 8}" y1="${sy - 12}" x2="${area.x + area.w - 8}" y2="${sy - 12}" stroke="${LINE}"/>`;
+    el += `<text x="${area.x + 12}" y="${sy + 2}" ${F} font-size="9" font-weight="700" fill="${MUT}">MERE</text>`;
+    let cx2 = area.x + 52;
+    mlist.slice(0, 8).forEach((m, i) => {
+      const v = st.scale || m.cm || st.persp ? fmtCm(cmOf(m, st.scale, st)) : '—';
+      const terrain = Number(m.cm) > 0;
+      const t = `${i ? '· ' : ''}${i + 1} ${(m.label || '').slice(0, 16)} ${v}${terrain ? ' ✓' : ''}`;
+      if (cx2 > area.x + area.w - 150) return;
+      el += `<text x="${cx2}" y="${sy + 2}" ${F} font-size="8.6" fill="${terrain ? INK : MUT}" font-weight="${terrain ? 700 : 400}">${esc(t)}</text>`;
+      cx2 += 16 + t.length * 4.6;
+    });
+    if (mlist.some((m) => Number(m.cm) > 0)) {
+      el += `<text x="${area.x + 12}" y="${sy + 16}" ${F} font-size="7.6" fill="${ACC}">✓ vrednost izmerjena na terenu (meter/laser) — prednost pred fotografijo</text>`;
+    }
+  }
+
+  // ── drugi pogled
+  el += `<rect x="${second.x}" y="${second.y}" width="${second.w}" height="${second.h}" fill="none" stroke="${LINE}"/>`;
+  const secondView = cfg.views[1];
+  let secSvg = '';
+  if (secondView === 'prerez') secSvg = sectionGroup(st, second.x + 20, second.y + 26, second.w - 40, second.h - 40);
+  else if (secondView === 'tloris') {
+    secSvg = geo && geo.cm.length
+      ? planGroup(st, geo, second.x + 16, second.y + 22, second.w - 32, second.h - 34, false)
+      : emptyView(second.x, second.y, second.w, second.h, 'Tloris ni izrisan.');
+  } else {
+    const L = geo ? geo.maxSideCm || geo.widthCm : 0;
+    secSvg = L ? elevationGroup(st, L, Number(st.height) || 100, second.x + 20, second.y + 30, second.w - 40, second.h - 56, false)
+      : emptyView(second.x, second.y, second.w, second.h, 'Pogled ni izrisan.');
+  }
+  el += `<text x="${second.x + 12}" y="${second.y + 18}" ${F} font-size="10.5" font-weight="700" fill="${MUT}">
+    ${secondView === 'prerez' ? 'PREREZ KONSTRUKCIJE' : secondView === 'tloris' ? 'TLORIS' : 'POGLED'}</text>`;
+  el += secSvg;
+
+  // ── fotografija
+  const ph = { x: right.x, y: right.y, w: right.w, h: 180 };
+  el += `<rect x="${ph.x}" y="${ph.y}" width="${ph.w}" height="${ph.h}" fill="none" stroke="${LINE}"/>`;
+  el += `<text x="${ph.x + 10}" y="${ph.y + 16}" ${F} font-size="10.5" font-weight="700" fill="${MUT}">FOTOGRAFIJA Z MERITVAMI</text>`;
+  if (st.thumb || st.image) {
+    const src = st.thumb || st.image;
+    const iw = ph.w - 12, ih = ph.h - 30;
+    el += `<defs><clipPath id="phclip"><rect x="${ph.x + 6}" y="${ph.y + 22}" width="${iw}" height="${ih}" rx="3"/></clipPath></defs>`;
+    el += `<image x="${ph.x + 6}" y="${ph.y + 22}" width="${iw}" height="${ih}" preserveAspectRatio="xMidYMid slice" href="${src}" clip-path="url(#phclip)"/>`;
+    // meritve čez fotografijo
+    if (st.scale && st.imgW) {
+      const s = Math.max(iw / st.imgW, ih / st.imgH); // slice
+      const ox = ph.x + 6 + (iw - st.imgW * s) / 2;
+      const oy = ph.y + 22 + (ih - st.imgH * s) / 2;
+      const map = (p) => [ox + p.x * s, oy + p.y * s];
+      if (st.outline.length > 1) {
+        const pts = st.outline.map(map).map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+        el += `<polygon points="${pts}" fill="rgba(245,158,11,.18)" stroke="#f59e0b" stroke-width="1.4"/>`;
+      }
+      st.segments.filter((x) => !x.ref).forEach((sg) => {
+        const [x1, y1] = map({ x: sg.x1, y: sg.y1 });
+        const [x2, y2] = map({ x: sg.x2, y: sg.y2 });
+        el += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#0f766e" stroke-width="1.4"/>`;
+      });
+    }
+    el += `<rect x="${ph.x + 6}" y="${ph.y + 22}" width="${iw}" height="${ih}" fill="none" stroke="${LINE}"/>`;
+  } else {
+    el += `<text x="${ph.x + ph.w / 2}" y="${ph.y + ph.h / 2}" text-anchor="middle" ${F} font-size="10.5" fill="#a8a29a">brez fotografije</text>`;
+  }
+
+  // ── količine
+  const rows = geo ? sheetQuantities(st, geo) : [];
+  const qY = ph.y + ph.h + 16;
+  el += `<rect x="${right.x}" y="${qY}" width="${right.w}" height="204" fill="none" stroke="${LINE}"/>`;
+  el += `<text x="${right.x + 10}" y="${qY + 16}" ${F} font-size="10.5" font-weight="700" fill="${MUT}">KOLIČINE ZA PONUDBO</text>`;
+  if (!rows.length) {
+    el += `<text x="${right.x + 10}" y="${qY + 40}" ${F} font-size="10" fill="#a8a29a">Ni podatkov — obrišite obris ali označite mere.</text>`;
+  } else {
+    rows.forEach((r, i) => {
+      const y = qY + 34 + i * 26;
+      el += `<line x1="${right.x + 8}" y1="${y + 8}" x2="${right.x + right.w - 8}" y2="${y + 8}" stroke="#f5f2ee"/>`;
+      el += `<text x="${right.x + 10}" y="${y}" ${F} font-size="10" fill="${INK}">${esc(r.desc.slice(0, 46))}</text>`;
+      el += `<text x="${right.x + right.w - 10}" y="${y}" text-anchor="end" ${F} font-size="10" font-weight="700" fill="${INK}">${num(r.qty)} ${r.unit}</text>`;
+    });
+  }
+  const total = rows.reduce((s, r) => s + (r.sum || 0), 0);
+  const totY = qY + 42 + rows.length * 24;
+  if (total) {
+    el += `<line x1="${right.x + 8}" y1="${totY}" x2="${right.x + right.w - 8}" y2="${totY}" stroke="${LINE}"/>`;
+    el += `<text x="${right.x + 10}" y="${totY + 18}" ${F} font-size="10.5" font-weight="700" fill="${INK}">Ocena vrednosti</text>`;
+    el += `<text x="${right.x + right.w - 10}" y="${totY + 18}" text-anchor="end" ${F} font-size="11.5" font-weight="700" fill="${ACC}">${money(total)}</text>`;
+  }
+
+  // ── opombe / mere
+  const nY = qY + 218;
+  el += `<rect x="${right.x}" y="${nY}" width="${right.w}" height="106" fill="#fcfbf9" stroke="${LINE}"/>`;
+  el += `<text x="${right.x + 10}" y="${nY + 16}" ${F} font-size="10.5" font-weight="700" fill="${MUT}">OPOMBE</text>`;
+  const notes = (st.notes || '').trim() || 'Mere so izmerjene s fotografije in jih je treba potrditi na terenu.';
+  wrapText(notes, 62).slice(0, 4).forEach((line, i) => {
+    el += `<text x="${right.x + 10}" y="${nY + 34 + i * 14}" ${F} font-size="9.5" fill="${MUT}">${esc(line)}</text>`;
+  });
+
+  // ── naslovni blok
+  const tbY = nY + 118;
+  el += `<rect x="${right.x}" y="${tbY}" width="${right.w}" height="${H - 16 - tbY}" fill="none" stroke="${INK}"/>`;
+  const tbRows = [
+    ['Izmera', (st.title || '—').slice(0, 40)],
+    ['Vrsta', cfg.label],
+    ['Površina', geo && geo.areaM2 ? `${num(geo.areaM2)} m²` : '—'],
+    ['Najdaljša stranica', geo ? fmtCm(geo.maxSideCm) : '—'],
+    ['Kalibracija', planeOf(st)
+      ? `perspektiva 4 točke · ${fmtCm(st.persp.wCm)} × ${fmtCm(st.persp.hCm)}`
+      : (st.scale ? `${Number(st.scale).toFixed(2)} px/cm` : '—')],
+    ['Datum', fmtDate(new Date().toISOString())],
+  ];
+  tbRows.forEach(([k, v], i) => {
+    const y = tbY + 20 + i * 17;
+    el += `<text x="${right.x + 10}" y="${y}" ${F} font-size="9.5" fill="${MUT}">${k}</text>`;
+    el += `<text x="${right.x + 118}" y="${y}" ${F} font-size="9.5" font-weight="600" fill="${INK}">${esc(String(v))}</text>`;
+  });
+  el += `<text x="${right.x + 10}" y="${H - 26}" ${F} font-size="8.5" fill="#a8a29a">Mere v cm · risba ni v merilu · izdelano v Roksal prodajni pisarni</text>`;
+
+  return `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Meritveni list ${esc(st.title || '')}">
+    <rect width="${W}" height="${H}" fill="#fff"/>${el}</svg>`;
+}
+
+function emptyView(x, y, w, h, text) {
+  return `<text x="${x + w / 2}" y="${y + h / 2}" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="11" fill="#a8a29a">${esc(text)}</text>`;
+}
+
+function wrapText(text, maxChars) {
+  const words = String(text).split(/\s+/);
+  const lines = [];
+  let cur = '';
+  words.forEach((wd) => {
+    if ((cur + ' ' + wd).trim().length > maxChars) { lines.push(cur.trim()); cur = wd; }
+    else cur += ' ' + wd;
+  });
+  if (cur.trim()) lines.push(cur.trim());
+  return lines;
+}
+
+// ── tloris ─────────────────────────────────────────────────────────────────
+function planGroup(st, geo, x, y, w, h, detailed, withScale) {
+  const F = `font-family="Inter, system-ui, sans-serif"`;
+  const cm = geo.cm;
+  const bw = Math.max(1, geo.maxX - geo.minX), bh = Math.max(1, geo.maxY - geo.minY);
+  const k = Math.min((w - 70) / bw, (h - 70) / bh);
+  const ox = x + (w - bw * k) / 2 - geo.minX * k;
+  const oy = y + (h - bh * k) / 2 - geo.minY * k;
+  const P = (p) => [ox + p.x * k, oy + p.y * k];
+  let el = '';
+
+  // merilo (scale bar) — da je risba berljiva tudi brez računanja
+  const scaleBar = () => {
+    if (!withScale) return '';
+    const barCm = (geo.maxX - geo.minX) > 300 ? 100 : 50;
+    const len = barCm * k;
+    const sx = x + w - len - 24, sy = y + h - 18;
+    let g = `<g stroke="#1c1917" stroke-width="1.1">
+      <line x1="${sx}" y1="${sy}" x2="${(sx + len).toFixed(1)}" y2="${sy}"/>
+      <line x1="${sx}" y1="${(sy - 4)}" x2="${sx}" y2="${(sy + 4)}"/>
+      <line x1="${(sx + len).toFixed(1)}" y1="${(sy - 4)}" x2="${(sx + len).toFixed(1)}" y2="${(sy + 4)}"/>
+      <line x1="${(sx + len / 2).toFixed(1)}" y1="${(sy - 3)}" x2="${(sx + len / 2).toFixed(1)}" y2="${(sy + 3)}" opacity=".6"/>
+    </g>`;
+    g += `<text x="${(sx + len / 2).toFixed(1)}" y="${(sy + 14).toFixed(1)}" text-anchor="middle" ${F} font-size="8.6" fill="#57534e">${barCm} cm</text>`;
+    return g;
+  };
+
+  const pts = cm.map(P).map(([px, py]) => `${px.toFixed(1)},${py.toFixed(1)}`).join(' ');
+  el += `<defs><clipPath id="planclip"><polygon points="${pts}"/></clipPath></defs>`;
+  el += `<polygon points="${pts}" fill="#fdfaf5" stroke="#1c1917" stroke-width="1.6"/>`;
+
+  if (detailed) {
+    // deske
+    const step = 14; // cm
+    const along = st.boardDir !== 'pocnoz';
+    el += `<g clip-path="url(#planclip)" stroke="#d8b98a" stroke-width="0.7">`;
+    if (along) {
+      for (let yy = geo.minY + step; yy < geo.maxY; yy += step) {
+        const [x1, y1] = P({ x: geo.minX - 5, y: yy });
+        const [x2, y2] = P({ x: geo.maxX + 5, y: yy });
+        el += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}"/>`;
+      }
+    } else {
+      for (let xx = geo.minX + step; xx < geo.maxX; xx += step) {
+        const [x1, y1] = P({ x: xx, y: geo.minY - 5 });
+        const [x2, y2] = P({ x: xx, y: geo.maxY + 5 });
+        el += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}"/>`;
+      }
+    }
+    el += `</g>`;
+
+    // nosilci (prečno na deske)
+    const sCm = Math.max(20, Number(st.spacing) || 40);
+    el += `<g clip-path="url(#planclip)" stroke="#8a6a45" stroke-width="1.6" opacity=".75">`;
+    if (along) {
+      for (let xx = geo.minX + sCm; xx < geo.maxX; xx += sCm) {
+        const [x1, y1] = P({ x: xx, y: geo.minY - 5 });
+        const [x2, y2] = P({ x: xx, y: geo.maxY + 5 });
+        el += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}"/>`;
+      }
+    } else {
+      for (let yy = geo.minY + sCm; yy < geo.maxY; yy += sCm) {
+        const [x1, y1] = P({ x: geo.minX - 5, y: yy });
+        const [x2, y2] = P({ x: geo.maxX + 5, y: yy });
+        el += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}"/>`;
+      }
+    }
+    el += `</g>`;
+
+    // stebri pri ograji
+    if (st.kind === 'ograja') {
+      const spacing = Math.max(40, Number(st.spacing) || 120);
+      for (let i = 0; i < cm.length; i++) {
+        const a = cm[i], b = cm[(i + 1) % cm.length];
+        const len = Math.hypot(b.x - a.x, b.y - a.y);
+        if (len < spacing * 0.5) continue;
+        const n = Math.max(1, Math.round(len / spacing));
+        for (let j = 0; j <= n; j++) {
+          const t = j / n;
+          const [px, py] = P({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+          el += `<rect x="${(px - 3.2).toFixed(1)}" y="${(py - 3.2).toFixed(1)}" width="6.4" height="6.4" fill="#6b7280" stroke="#374151" stroke-width="0.6"/>`;
+        }
+      }
+    }
+  }
+
+  // pri ograji poudari linijo ograje (najdaljša stranica)
+  if (st.kind === 'ograja' && cm.length >= 2) {
+    let bi = 0, bl = 0;
+    cm.forEach((a2, i) => {
+      const b2 = cm[(i + 1) % cm.length];
+      const l = Math.hypot(b2.x - a2.x, b2.y - a2.y);
+      if (l > bl) { bl = l; bi = i; }
+    });
+    const a2 = cm[bi], b2 = cm[(bi + 1) % cm.length];
+    const [ax, ay] = P(a2), [bx, by] = P(b2);
+    el += `<line x1="${ax.toFixed(1)}" y1="${ay.toFixed(1)}" x2="${bx.toFixed(1)}" y2="${by.toFixed(1)}" stroke="#b45309" stroke-width="4" stroke-linecap="round"/>`;
+    el += `<text x="${((ax + bx) / 2).toFixed(1)}" y="${(ay - 7).toFixed(1)}" text-anchor="middle" ${F} font-size="8.5" font-weight="700" fill="#b45309">OGRAJA ${Math.round(bl)} cm</text>`;
+  }
+
+  // površina v sredini
+  if (detailed && geo.areaM2) {
+    const [cx, cy] = P({ x: (geo.minX + geo.maxX) / 2, y: (geo.minY + geo.maxY) / 2 });
+    el += `<rect x="${(cx - 78).toFixed(1)}" y="${(cy - 24).toFixed(1)}" width="156" height="38" rx="5" fill="#fff" fill-opacity=".93" stroke="#e9dcc9"/>`;
+    el += `<text x="${cx.toFixed(1)}" y="${(cy - 8).toFixed(1)}" text-anchor="middle" ${F} font-size="15" font-weight="700" fill="#b45309">${num(geo.areaM2)} m²</text>`;
+    el += `<text x="${cx.toFixed(1)}" y="${(cy + 7).toFixed(1)}" text-anchor="middle" ${F} font-size="8.5" fill="#8a6a45">deske ${st.boardDir === 'pocnoz' ? 'prečno' : 'vzdolž'} · nosilci na ${Math.round(Number(st.spacing) || 40)} cm</text>`;
+  }
+
+  // kote po stranicah
+  cm.forEach((a, i) => {
+    const b = cm[(i + 1) % cm.length];
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    if (!len) return;
+    const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    let nx = -(b.y - a.y) / len, ny = (b.x - a.x) / len;
+    // normala naj kaže izven poligona
+    const cxp = (geo.minX + geo.maxX) / 2, cyp = (geo.minY + geo.maxY) / 2;
+    if ((mx - cxp) * nx + (my - cyp) * ny < 0) { nx = -nx; ny = -ny; }
+    const off = 26;
+    const [ax, ay] = P({ x: a.x + nx * (off / k) * 0.6, y: a.y + ny * (off / k) * 0.6 });
+    const [bx2, by2] = P({ x: b.x + nx * (off / k) * 0.6, y: b.y + ny * (off / k) * 0.6 });
+    const [mxp, myp] = P({ x: mx + nx * (off / k), y: my + ny * (off / k) });
+    el += `<g stroke="#57534e" stroke-width="0.7">
+      <line x1="${ax.toFixed(1)}" y1="${ay.toFixed(1)}" x2="${bx2.toFixed(1)}" y2="${by2.toFixed(1)}"/>
+      <line x1="${ax.toFixed(1)}" y1="${(ay - 3).toFixed(1)}" x2="${ax.toFixed(1)}" y2="${(ay + 3).toFixed(1)}"/>
+      <line x1="${bx2.toFixed(1)}" y1="${(by2 - 3).toFixed(1)}" x2="${bx2.toFixed(1)}" y2="${(by2 + 3).toFixed(1)}"/>
+    </g>`;
+    const ang = (Math.atan2(by2 - ay, bx2 - ax) * 180) / Math.PI;
+    const flip = ang > 90 || ang < -90;
+    el += `<text x="${mxp.toFixed(1)}" y="${(myp + 3).toFixed(1)}" text-anchor="middle" ${F} font-size="9.5" font-weight="600" fill="#1c1917"
+      transform="rotate(${(flip ? ang + 180 : ang).toFixed(1)} ${mxp.toFixed(1)} ${myp.toFixed(1)})">${Math.round(len)} cm</text>`;
+  });
+
+  // skupne mere (bounding) — samo pri nepravilnih obrisih, da se ne prekrivajo s kotami
+  if (cm.length <= 4) return el + scaleBar();
+  const [tx1, ty1] = P({ x: geo.minX, y: geo.minY });
+  const [tx2] = P({ x: geo.maxX, y: geo.minY });
+  el += `<g stroke="#a8a29a" stroke-width="0.7" stroke-dasharray="4 3">
+    <line x1="${tx1.toFixed(1)}" y1="${(ty1 - 14).toFixed(1)}" x2="${tx2.toFixed(1)}" y2="${(ty1 - 14).toFixed(1)}"/></g>`;
+  el += `<text x="${((tx1 + tx2) / 2).toFixed(1)}" y="${(ty1 - 18).toFixed(1)}" text-anchor="middle" ${F} font-size="9" fill="#57534e">
+    ${Math.round(geo.maxX - geo.minX)} cm</text>`;
+
+  return el + scaleBar();
+}
+
+// ── pogled (elevacija) ─────────────────────────────────────────────────────
+function elevationGroup(st, Lcm, Hcm, x, y, w, h, detailed) {
+  const F = `font-family="Inter, system-ui, sans-serif"`;
+  const spacing = Math.max(20, Number(st.spacing) || (st.kind === 'ograja' ? 120 : 40));
+  const posts = Math.max(2, Math.ceil(Lcm / spacing) + 1);
+  const panels = Math.max(1, posts - 1);
+  const k = Math.min((w - 60) / Lcm, (h - 70) / Hcm);
+  const drawW = Lcm * k, drawH = Math.max(26, Hcm * k);
+  const x0 = x + (w - drawW) / 2;
+  const yBot = y + (h - drawH) / 2 + drawH;
+  const yTop = yBot - drawH;
+  const postW = Math.max(6, Math.min(12, drawW / (posts * 6)));
+  let el = '';
+  const elevScaleBar = () => {
+    const barCm = Lcm > 300 ? 100 : 50;
+    const len = barCm * k;
+    const sx = x + w - len - 24, sy = y + h - 16;
+    let g = `<g stroke="#1c1917" stroke-width="1.1">
+      <line x1="${sx.toFixed(1)}" y1="${sy}" x2="${(sx + len).toFixed(1)}" y2="${sy}"/>
+      <line x1="${sx.toFixed(1)}" y1="${(sy - 4)}" x2="${sx.toFixed(1)}" y2="${(sy + 4)}"/>
+      <line x1="${(sx + len).toFixed(1)}" y1="${(sy - 4)}" x2="${(sx + len).toFixed(1)}" y2="${(sy + 4)}"/>
+    </g>`;
+    g += `<text x="${(sx + len / 2).toFixed(1)}" y="${(sy + 14).toFixed(1)}" text-anchor="middle" ${F} font-size="8.6" fill="#57534e">${barCm} cm</text>`;
+    return g;
+  };
+
+  // tla
+  el += `<line x1="${(x0 - 22).toFixed(1)}" y1="${yBot.toFixed(1)}" x2="${(x0 + drawW + 22).toFixed(1)}" y2="${yBot.toFixed(1)}" stroke="#b8b1a8" stroke-width="3"/>`;
+
+  // polnila
+  for (let i = 0; i < panels; i++) {
+    const px1 = x0 + (drawW / panels) * i + postW / 2;
+    const px2 = x0 + (drawW / panels) * (i + 1) - postW / 2;
+    if (detailed) {
+      const n = Math.max(3, Math.round((px2 - px1) / 15));
+      for (let s = 1; s < n; s++) {
+        const px = px1 + ((px2 - px1) / n) * s;
+        el += `<line x1="${px.toFixed(1)}" y1="${(yTop + 8).toFixed(1)}" x2="${px.toFixed(1)}" y2="${(yBot - 8).toFixed(1)}" stroke="#c9a06a" stroke-width="1.9" opacity=".85"/>`;
+      }
+    }
+    el += `<rect x="${px1.toFixed(1)}" y="${(yTop + 6).toFixed(1)}" width="${(px2 - px1).toFixed(1)}" height="${(drawH - 12).toFixed(1)}" fill="none" stroke="#d8cdbd" stroke-width="0.8"/>`;
+  }
+  // stebri
+  for (let i = 0; i < posts; i++) {
+    const px = x0 + (drawW / (posts - 1)) * i - postW / 2;
+    el += `<rect x="${px.toFixed(1)}" y="${(yTop - 8).toFixed(1)}" width="${postW.toFixed(1)}" height="${(drawH + 14).toFixed(1)}" rx="1.5" fill="#8a8f96" stroke="#5b6167" stroke-width="0.8"/>`;
+  }
+  // letve
+  el += `<rect x="${(x0 - postW / 2).toFixed(1)}" y="${(yTop - 10).toFixed(1)}" width="${(drawW + postW).toFixed(1)}" height="6" rx="1" fill="#7a5b3a"/>`;
+  el += `<rect x="${(x0 - postW / 2).toFixed(1)}" y="${(yBot - 4).toFixed(1)}" width="${(drawW + postW).toFixed(1)}" height="5" rx="1" fill="#7a5b3a"/>`;
+
+  // kote
+  const yDim = yBot + 28;
+  el += `<g stroke="#1c1917" stroke-width="0.9">
+    <line x1="${x0.toFixed(1)}" y1="${yDim}" x2="${(x0 + drawW).toFixed(1)}" y2="${yDim}"/>
+    <line x1="${x0.toFixed(1)}" y1="${yDim - 5}" x2="${x0.toFixed(1)}" y2="${yDim + 5}"/>
+    <line x1="${(x0 + drawW).toFixed(1)}" y1="${yDim - 5}" x2="${(x0 + drawW).toFixed(1)}" y2="${yDim + 5}"/></g>`;
+  el += `<text x="${(x0 + drawW / 2).toFixed(1)}" y="${(yDim - 5).toFixed(1)}" text-anchor="middle" ${F} font-size="10.5" font-weight="600" fill="#1c1917">
+    ${Math.round(Lcm)} cm (${(Lcm / 100).toFixed(2)} m)</text>`;
+
+  const xDim = x0 - 26;
+  el += `<g stroke="#1c1917" stroke-width="0.9">
+    <line x1="${xDim}" y1="${yTop.toFixed(1)}" x2="${xDim}" y2="${yBot.toFixed(1)}"/>
+    <line x1="${xDim - 5}" y1="${yTop.toFixed(1)}" x2="${xDim + 5}" y2="${yTop.toFixed(1)}"/>
+    <line x1="${xDim - 5}" y1="${yBot.toFixed(1)}" x2="${xDim + 5}" y2="${yBot.toFixed(1)}"/></g>`;
+  el += `<text x="${xDim - 8}" y="${((yTop + yBot) / 2).toFixed(1)}" text-anchor="middle" transform="rotate(-90 ${xDim - 8} ${((yTop + yBot) / 2).toFixed(1)})" ${F} font-size="10" font-weight="600" fill="#1c1917">${Math.round(Hcm)} cm</text>`;
+
+  if (detailed) {
+    for (let i = 0; i < posts - 1; i++) {
+      const a = x0 + (drawW / (posts - 1)) * i;
+      const b = x0 + (drawW / (posts - 1)) * (i + 1);
+      const yy = yBot + 14;
+      el += `<g stroke="#57534e" stroke-width="0.6">
+        <line x1="${a.toFixed(1)}" y1="${yy}" x2="${b.toFixed(1)}" y2="${yy}"/>
+        <line x1="${a.toFixed(1)}" y1="${yy - 3}" x2="${a.toFixed(1)}" y2="${yy + 3}"/>
+        <line x1="${b.toFixed(1)}" y1="${yy - 3}" x2="${b.toFixed(1)}" y2="${yy + 3}"/></g>`;
+      el += `<text x="${((a + b) / 2).toFixed(1)}" y="${yy - 3}" text-anchor="middle" ${F} font-size="8" fill="#57534e">${Math.round(Lcm / (posts - 1))}</text>`;
+    }
+    el += `<text x="${(x0 + drawW / 2).toFixed(1)}" y="${(yTop - 16).toFixed(1)}" text-anchor="middle" ${F} font-size="9" fill="#57534e">
+      ${posts} stebrov · ${panels} polj · razmik ${Math.round(Lcm / (posts - 1))} cm</text>`;
+  }
+  return el + elevScaleBar();
+}
+
+// ── prerez konstrukcije ────────────────────────────────────────────────────
+function sectionGroup(st, x, y, w, h) {
+  const F = `font-family="Inter, system-ui, sans-serif"`;
+  const Hcm = Math.max(20, Number(st.height) || 40);
+  const k = Math.min(1.7, (h - 54) / Hcm);      // 1 cm → k px
+  const left = x + 52, right = x + w - 190;
+  const groundY = y + h - 24;
+  const topY = groundY - Hcm * k;               // zgornji rob deske
+  const tb = Math.max(7, Math.min(13, 2.5 * k * 3));   // deska 25 mm (poudarjeno)
+  const jh = Math.max(9, Math.min(15, 3 * k * 3));      // nosilec 30 mm (poudarjeno)
+  const deckTop = topY;
+  const joistTop = deckTop + tb;
+  const joistBot = joistTop + jh;
+  let el = '';
+
+  // teren
+  el += `<line x1="${left - 26}" y1="${groundY}" x2="${right + 40}" y2="${groundY}" stroke="#b8b1a8" stroke-width="2"/>`;
+  el += `<g stroke="#cfc9c2" stroke-width="0.7">`;
+  for (let xx = left - 26; xx < right + 40; xx += 11) el += `<line x1="${xx}" y1="${groundY + 2}" x2="${xx - 6}" y2="${groundY + 8}"/>`;
+  el += `</g>`;
+
+  // podpore / distančniki
+  for (let xx = left + 20; xx < right; xx += 74) {
+    el += `<rect x="${xx}" y="${joistBot}" width="8" height="${Math.max(2, groundY - joistBot)}" fill="#f1ece5" stroke="#b8b1a8" stroke-width="0.7"/>`;
+  }
+  // nosilec in deska
+  el += `<rect x="${left}" y="${joistTop}" width="${right - left}" height="${jh}" fill="#c8a97a" stroke="#8a6a45" stroke-width="0.9"/>`;
+  el += `<rect x="${left - 8}" y="${deckTop}" width="${(right - left) + 16}" height="${tb}" fill="#e0c49a" stroke="#8a6a45" stroke-width="0.9"/>`;
+
+  // višina
+  el += `<g stroke="#1c1917" stroke-width="0.8">
+    <line x1="${left - 14}" y1="${deckTop}" x2="${left - 14}" y2="${groundY}"/>
+    <line x1="${left - 19}" y1="${deckTop}" x2="${left - 9}" y2="${deckTop}"/>
+    <line x1="${left - 19}" y1="${groundY}" x2="${left - 9}" y2="${groundY}"/></g>`;
+  el += `<text x="${left - 22}" y="${(deckTop + groundY) / 2}" text-anchor="middle" transform="rotate(-90 ${left - 22} ${(deckTop + groundY) / 2})" ${F} font-size="9" font-weight="600" fill="#1c1917">${Math.round(Hcm)} cm</text>`;
+
+  // oznake konstrukcije (ločene, da se ne prekrivajo)
+  const lx = right + 24;
+  const yDeckLbl = deckTop - 12;
+  el += `<line x1="${right - 30}" y1="${deckTop + tb / 2}" x2="${right - 30}" y2="${yDeckLbl + 3}" stroke="#8a6a45" stroke-width="0.6" stroke-dasharray="2 2"/>`;
+  el += `<text x="${right - 26}" y="${yDeckLbl}" ${F} font-size="8.8" fill="#57534e">deska 140×25 mm</text>`;
+  el += `<line x1="${right + 6}" y1="${joistTop + jh - 2}" x2="${lx - 4}" y2="${joistTop + jh - 2}" stroke="#8a6a45" stroke-width="0.7"/>`;
+  el += `<text x="${lx}" y="${joistTop + jh + 1}" ${F} font-size="8.8" fill="#57534e">nosilec 50×30 mm</text>`;
+  el += `<text x="${lx}" y="${joistTop + jh + 13}" ${F} font-size="8.2" fill="#8a6a45">razmik ${Math.round(Number(st.spacing) || 40)} cm</text>`;
+  el += `<text x="${left}" y="${groundY + 18}" ${F} font-size="8.5" fill="#8a8f96">pritrditev v podlago / distančniki</text>`;
+  return el;
+}

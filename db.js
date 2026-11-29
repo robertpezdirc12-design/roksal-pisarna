@@ -1,0 +1,916 @@
+// ─── Roksal · baza SQLite (shema + demo podatki za prodajno pisarno) ────────
+const Database = require('better-sqlite3');
+const bcrypt = require('bcryptjs');
+const path = require('path');
+const fs = require('fs');
+
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
+fs.mkdirSync(DATA_DIR, { recursive: true });
+const DB_PATH = path.join(DATA_DIR, 'roksal.db');
+
+const db = new Database(DB_PATH);
+db.pragma('journal_mode = WAL');
+db.pragma('foreign_keys = ON');
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  email TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'prodaja',
+  color TEXT NOT NULL DEFAULT '#b45309',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS clients (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  type TEXT NOT NULL DEFAULT 'fizicna',
+  tax_no TEXT DEFAULT '',
+  email TEXT DEFAULT '',
+  phone TEXT DEFAULT '',
+  address TEXT DEFAULT '',
+  city TEXT DEFAULT '',
+  notes TEXT DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS projects (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL,
+  title TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'terasa',
+  status TEXT NOT NULL DEFAULT 'povprasevanje',
+  address TEXT DEFAULT '',
+  description TEXT DEFAULT '',
+  start_date TEXT DEFAULT '',
+  end_date TEXT DEFAULT '',
+  budget REAL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS quotes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER REFERENCES projects(id) ON DELETE CASCADE,
+  client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL,
+  number TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'osnutek',
+  items TEXT NOT NULL DEFAULT '[]',
+  notes TEXT DEFAULT '',
+  valid_until TEXT DEFAULT '',
+  group_no TEXT DEFAULT '',
+  rev TEXT DEFAULT 'A',
+  variant TEXT DEFAULT '',
+  parent_id INTEGER,
+  drawing_id INTEGER,
+  accept_token TEXT DEFAULT '',
+  accepted_at TEXT DEFAULT '',
+  accepted_by TEXT DEFAULT '',
+  accepted_ip TEXT DEFAULT '',
+  accepted_sig TEXT DEFAULT '',
+  viewed_at TEXT DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS materials (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  sku TEXT DEFAULT '',
+  category TEXT DEFAULT 'Deske',
+  stock REAL NOT NULL DEFAULT 0,
+  unit TEXT DEFAULT 'm²',
+  price REAL NOT NULL DEFAULT 0,
+  min_stock REAL NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS schedule (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER REFERENCES projects(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  date TEXT NOT NULL,
+  time TEXT DEFAULT '08:00',
+  crew TEXT DEFAULT '',
+  type TEXT NOT NULL DEFAULT 'montaza',
+  notified_at TEXT DEFAULT '',
+  notify_channel TEXT DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'planirano',
+  notes TEXT DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS invoices (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER REFERENCES projects(id) ON DELETE CASCADE,
+  client_id INTEGER REFERENCES clients(id) ON DELETE SET NULL,
+  number TEXT NOT NULL,
+  amount REAL NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'izdan',
+  issued_date TEXT DEFAULT '',
+  due_date TEXT DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS measurements (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
+  title TEXT NOT NULL,
+  image TEXT DEFAULT '',
+  scale REAL DEFAULT 0,
+  segments TEXT NOT NULL DEFAULT '[]',
+  kind TEXT NOT NULL DEFAULT 'ograja',
+  outline TEXT NOT NULL DEFAULT '[]',
+  board_dir TEXT NOT NULL DEFAULT 'vzdolz',
+  height_cm REAL NOT NULL DEFAULT 100,
+  post_spacing REAL NOT NULL DEFAULT 120,
+  persp TEXT DEFAULT '',
+  notes TEXT DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+
+CREATE TABLE IF NOT EXISTS field_reports (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  schedule_id INTEGER REFERENCES schedule(id) ON DELETE CASCADE,
+  project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
+  number TEXT NOT NULL DEFAULT '',
+  crew TEXT DEFAULT '',
+  checklist TEXT NOT NULL DEFAULT '[]',
+  photos_before TEXT NOT NULL DEFAULT '[]',
+  photos_after TEXT NOT NULL DEFAULT '[]',
+  signature TEXT DEFAULT '',
+  signed_by TEXT DEFAULT '',
+  issues TEXT DEFAULT '',
+  notes TEXT DEFAULT '',
+  invoice_id INTEGER REFERENCES invoices(id) ON DELETE SET NULL,
+  finished_at TEXT DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+
+CREATE TABLE IF NOT EXISTS sketches (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
+  title TEXT NOT NULL,
+  elements TEXT NOT NULL DEFAULT '[]',
+  setup TEXT DEFAULT '',
+  system TEXT NOT NULL DEFAULT 'ograja',
+  notes TEXT DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'osnutek',
+  created_by TEXT DEFAULT '',
+  drawing_id INTEGER,
+  quote_id INTEGER,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS drawings (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
+  measurement_id INTEGER REFERENCES measurements(id) ON DELETE SET NULL,
+  title TEXT NOT NULL,
+  system TEXT NOT NULL DEFAULT 'ograja',
+  length_cm REAL NOT NULL DEFAULT 0,
+  height_cm REAL NOT NULL DEFAULT 0,
+  post_spacing REAL NOT NULL DEFAULT 120,
+  post_size REAL NOT NULL DEFAULT 68,
+  board_w REAL NOT NULL DEFAULT 140,
+  board_gap REAL NOT NULL DEFAULT 8,
+  board_dir TEXT NOT NULL DEFAULT 'vzdolz',
+  status TEXT NOT NULL DEFAULT 'osnutek',
+  rev INTEGER NOT NULL DEFAULT 1,
+  rev_note TEXT DEFAULT '',
+  rev_log TEXT NOT NULL DEFAULT '[]',
+  notes TEXT DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS notifications (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  schedule_id INTEGER,
+  project_id INTEGER,
+  client_id INTEGER,
+  channel TEXT NOT NULL DEFAULT 'sms',
+  template TEXT DEFAULT '',
+  recipient TEXT DEFAULT '',
+  subject TEXT DEFAULT '',
+  body TEXT DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'demo',
+  error TEXT DEFAULT '',
+  sent_at TEXT DEFAULT '',
+  sent_by TEXT DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS suppliers (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  contact TEXT DEFAULT '',
+  email TEXT DEFAULT '',
+  phone TEXT DEFAULT '',
+  address TEXT DEFAULT '',
+  city TEXT DEFAULT '',
+  tax_no TEXT DEFAULT '',
+  lead_days INTEGER DEFAULT 5,
+  notes TEXT DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS purchase_orders (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  number TEXT DEFAULT '',
+  supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL,
+  project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
+  drawing_id INTEGER REFERENCES drawings(id) ON DELETE SET NULL,
+  status TEXT NOT NULL DEFAULT 'osnutek',
+  expected_date TEXT DEFAULT '',
+  ordered_at TEXT DEFAULT '',
+  received_at TEXT DEFAULT '',
+  note TEXT DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS purchase_order_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  po_id INTEGER NOT NULL REFERENCES purchase_orders(id) ON DELETE CASCADE,
+  material_id INTEGER REFERENCES materials(id) ON DELETE SET NULL,
+  name TEXT NOT NULL,
+  sku TEXT DEFAULT '',
+  unit TEXT DEFAULT 'kos',
+  qty REAL NOT NULL DEFAULT 0,
+  price REAL NOT NULL DEFAULT 0,
+  received_qty REAL NOT NULL DEFAULT 0,
+  note TEXT DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS time_entries (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  schedule_id INTEGER,
+  project_id INTEGER,
+  crew TEXT DEFAULT '',
+  started_at TEXT NOT NULL,
+  ended_at TEXT DEFAULT '',
+  minutes REAL DEFAULT 0,
+  note TEXT DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS crew_rates (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL UNIQUE,
+  rate REAL NOT NULL DEFAULT 22,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS project_costs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER,
+  kind TEXT NOT NULL DEFAULT 'drugo',
+  label TEXT DEFAULT '',
+  amount REAL NOT NULL DEFAULT 0,
+  date TEXT DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS activity (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_name TEXT DEFAULT '',
+  text TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+`);
+
+// migracije za baze, ustvarjene pred v1.9 (dodajanje stolpcev brez izgube podatkov)
+try {
+  const cols = db.prepare('PRAGMA table_info(measurements)').all().map((c) => c.name);
+  if (!cols.includes('persp')) db.exec("ALTER TABLE measurements ADD COLUMN persp TEXT DEFAULT ''");
+  // v2.9: zajem s terena — sistem, mere, izračun materiala in vijačenja, stanje
+  const add29 = [
+    ['length_cm', 'REAL DEFAULT 0'],
+    ['system', "TEXT DEFAULT 'ograja'"],
+    ['substrate', "TEXT DEFAULT 'beton'"],
+    ['payload', "TEXT DEFAULT '{}'"],
+    ['status', "TEXT DEFAULT 'osnutek'"],
+    ['created_by', "TEXT DEFAULT ''"],
+  ];
+  for (const [name, type] of add29) {
+    if (!cols.includes(name)) db.exec(`ALTER TABLE measurements ADD COLUMN ${name} ${type}`);
+  }
+} catch (e) { console.error('migracija measurements:', e.message); }
+
+// migracija v2.1: spletna potrditev ponudbe (token, podpis, sled)
+try {
+  const qcols = db.prepare('PRAGMA table_info(quotes)').all().map((c) => c.name);
+  const add = [
+    ['accept_token', "TEXT DEFAULT ''"],
+    ['accepted_at', "TEXT DEFAULT ''"],
+    ['accepted_by', "TEXT DEFAULT ''"],
+    ['accepted_ip', "TEXT DEFAULT ''"],
+    ['accepted_sig', "TEXT DEFAULT ''"],
+    ['viewed_at', "TEXT DEFAULT ''"],
+  ];
+  add.forEach(([name, type]) => {
+    if (!qcols.includes(name)) db.exec(`ALTER TABLE quotes ADD COLUMN ${name} ${type}`);
+  });
+} catch (e) { console.error('migracija quotes (potrditev):', e.message); }
+
+// migracija v2.5: obveščanje stranke iz termina
+try {
+  const scols = db.prepare('PRAGMA table_info(schedule)').all().map((c) => c.name);
+  [['notified_at', "TEXT DEFAULT ''"], ['notify_channel', "TEXT DEFAULT ''"]].forEach(([name, type]) => {
+    if (!scols.includes(name)) db.exec(`ALTER TABLE schedule ADD COLUMN ${name} ${type}`);
+  });
+} catch (e) { console.error('migracija schedule (obvestila):', e.message); }
+
+// migracija v2.2: revizije ponudbe A/B/C
+try {
+  const qcols = db.prepare('PRAGMA table_info(quotes)').all().map((c) => c.name);
+  [
+    ['group_no', "TEXT DEFAULT ''"],
+    ['rev', "TEXT DEFAULT 'A'"],
+    ['variant', "TEXT DEFAULT ''"],
+    ['parent_id', 'INTEGER'],
+    ['drawing_id', 'INTEGER'],
+  ].forEach(([name, type]) => {
+    if (!qcols.includes(name)) db.exec(`ALTER TABLE quotes ADD COLUMN ${name} ${type}`);
+  });
+  // vsaka obstoječa ponudba je svoja skupina z različico A
+  db.exec("UPDATE quotes SET group_no = number WHERE group_no IS NULL OR group_no = ''");
+  db.exec("UPDATE quotes SET rev = 'A' WHERE rev IS NULL OR rev = ''");
+} catch (e) { console.error('migracija quotes (revizije):', e.message); }
+
+// v2.7 — naročilnice: dobavitelj, nabavna cena in dolžina palice na materialu
+try {
+  const mcols = db.prepare('PRAGMA table_info(materials)').all().map((c) => c.name);
+  [['supplier_id', 'INTEGER'], ['cost', 'REAL DEFAULT 0'], ['bar_mm', 'REAL DEFAULT 0']].forEach(([name, type]) => {
+    if (!mcols.includes(name)) db.exec(`ALTER TABLE materials ADD COLUMN ${name} ${type}`);
+  });
+} catch (e) { console.error('migracija materials (naročilnice):', e.message); }
+
+// v2.5 — obvestila: stolpca error in sent_by sta dodana tudi na obstoječih bazah
+try {
+  const ncols = db.prepare('PRAGMA table_info(notifications)').all().map((c) => c.name);
+  [['error', "TEXT DEFAULT ''"], ['sent_by', "TEXT DEFAULT ''"], ['subject', "TEXT DEFAULT ''"]].forEach(([name, type]) => {
+    if (!ncols.includes(name)) db.exec(`ALTER TABLE notifications ADD COLUMN ${name} ${type}`);
+  });
+} catch (e) { console.error('migracija notifications:', e.message); }
+
+function seed() {
+  if (db.prepare('SELECT COUNT(*) c FROM users').get().c > 0) return;
+
+  const hash = (pw) => bcrypt.hashSync(pw, 10);
+  const insUser = db.prepare('INSERT INTO users (name,email,password_hash,role,color) VALUES (?,?,?,?,?)');
+  insUser.run('Rok Sal', 'rok@roksal.si', hash('demo123'), 'admin', '#b45309');
+  insUser.run('Nina Zupan', 'nina@roksal.si', hash('demo123'), 'prodaja', '#1d4ed8');
+  insUser.run('Petra Horvat', 'petra@roksal.si', hash('demo123'), 'racunovodja', '#15703a');
+
+  // ── kupci: fizične osebe + podjetja (tudi hrvaški trg) ────────────────────
+  const insClient = db.prepare('INSERT INTO clients (name,type,tax_no,email,phone,address,city,notes) VALUES (?,?,?,?,?,?,?,?)');
+  const clients = [
+    ['Marko Zupan', 'fizicna', '', 'marko.zupan@gmail.com', '041 555 210', 'Ulica herojev 12', 'Kranj', 'Terasa ob hiši, želi barvo hrast.'],
+    ['Ana Kovač', 'fizicna', '', 'ana.kovac@outlook.com', '031 204 887', 'Gorenjska cesta 4', 'Škofja Loka', 'Povpraševanje prišlo s spleta.'],
+    ['Pizzeria Olivia', 'podjetje', 'SI44128763', 'info@pizzeria-olivia.si', '04 201 88 12', 'Glavni trg 8', 'Kranj', 'Letna terasa, montaža izven obratovalnega časa.'],
+    ['Sunrose 7 d.o.o.', 'podjetje', 'SI11820455', 'recepcija@sunrose7.si', '04 572 90 10', 'Ribno 12', 'Bled', 'Hotel — večji projekt, napušč in terasa.'],
+    ['Franci Hočevar', 'fizicna', '', 'franci.hocevar@siol.net', '040 812 340', 'Bled 22', 'Bled', 'Ograja ob jezeru, pogled na otok.'],
+    ['Gradnja Novak d.o.o.', 'podjetje', 'SI88203417', 'narocila@gradnjanovak.si', '041 330 220', 'Poslovna cona 3', 'Kranj', 'B2B izvajalec — naroča material brez montaže.'],
+    ['Vesna Dolinar', 'fizicna', '', 'vesna.dolinar@hotmail.com', '070 441 208', 'Ulica Alojzija Bitenc 18', 'Kranj', ''],
+    ['Ivan Horvat', 'fizicna', '', 'ivan.horvat@gmail.com', '+385 91 555 2210', 'Ilica 42', 'Zagreb', 'Hrvaški trg — dostava v Zagreb.'],
+    ['Hotel Ribno', 'podjetje', 'SI22908741', 'nabava@hotel-ribno.si', '04 578 90 20', 'Izletniška 44', 'Ribno', 'Fasada objekta, 120 m².'],
+    ['Maja Šinkovec', 'fizicna', '', 'maja.sinkovec@gmail.com', '051 330 129', 'Cesta talcev 7', 'Kranj', ''],
+  ];
+  const clientIds = clients.map((c) => insClient.run(...c).lastInsertRowid);
+
+  // ── naročila / projekti po tipu izdelka ──────────────────────────────────
+  const insProject = db.prepare(
+    'INSERT INTO projects (client_id,title,kind,status,address,description,start_date,end_date,budget) VALUES (?,?,?,?,?,?,?,?,?)'
+  );
+  const projects = [
+    [clientIds[0], 'Terasa 34 m² – Zupan', 'terasa', 'narocilo', 'Ulica herojev 12, Kranj', 'WoodCore deska 140×25, hrast, montaža.', '2026-12-07', '2026-12-10', 4890],
+    [clientIds[1], 'Terasa 22 m² – Kovač', 'terasa', 'narocilo', 'Gorenjska cesta 4, Škofja Loka', 'Deska antracit, podkonstrukcija na beton.', '2026-12-14', '2026-12-16', 3120],
+    [clientIds[2], 'Letna terasa 48 m² – Pizzeria Olivia', 'terasa', 'dobava', 'Glavni trg 8, Kranj', 'Montaža v dveh fazah, izven obratovalnega časa.', '2026-11-30', '2026-12-03', 7250],
+    [clientIds[3], 'Napušč in strop 25 m² – Sunrose 7', 'napusc', 'zakljuceno', 'Ribno 12, Bled', 'Zaključne letve, montaža z ekipo.', '2026-10-12', '2026-10-16', 4380],
+    [clientIds[4], 'Ograja 18 m – Hočevar', 'ograja', 'ponudba', 'Bled 22, Bled', 'Prečna ograja DP57, hrast, inox stebri.', '2026-12-18', '2026-12-20', 3960],
+    [clientIds[5], 'Ograja 26 m – Gradnja Novak (dobava)', 'ograja', 'ponudba', 'Poslovna cona 3, Kranj', 'B2B dobava materiala brez montaže.', '', '', 4210],
+    [clientIds[6], 'Ograja 9 m – Dolinar', 'ograja', 'zakljuceno', 'Ulica Alojzija Bitenc 18, Kranj', 'Pokončna ograja, antracit.', '2026-10-20', '2026-10-22', 1980],
+    [clientIds[7], 'Terasa 40 m² – Horvat (Zagreb)', 'terasa', 'povprasevanje', 'Ilica 42, Zagreb', 'Povpraševanje s spleta, dostava v Zagreb.', '', '', 0],
+    [clientIds[8], 'Fasada 120 m² – Hotel Ribno', 'fasada', 'povprasevanje', 'Izletniška 44, Ribno', 'Fasadna deska, potrebna tudi podkonstrukcija.', '', '', 0],
+    [clientIds[9], 'Fasada 60 m² – Šinkovec', 'fasada', 'povprasevanje', 'Cesta talcev 7, Kranj', 'Ogled dogovorjen, čaka na meritve.', '', '', 0],
+    [clientIds[3], 'Pregradna stena 12 m² – Sunrose 7', 'pregradna', 'ponudba', 'Ribno 12, Bled', 'Zapiranje nadstreška.', '', '', 2140],
+  ];
+  const projectIds = projects.map((p) => insProject.run(...p).lastInsertRowid);
+
+  // ── ponudbe (v m² / m) ───────────────────────────────────────────────────
+  const insQuote = db.prepare(
+    'INSERT INTO quotes (project_id,client_id,number,status,items,notes,valid_until) VALUES (?,?,?,?,?,?,?)'
+  );
+  const q = (desc, qty, unit, price) => ({ desc, qty, unit, price });
+  const quoteRows = [
+    [projectIds[0], clientIds[0], 'PON-2026-041', 'sprejeto', [
+      q('WoodCore deska za teraso 140×25 – hrast (m²)', 34, 'm²', 98),
+      q('Podkonstrukcija in distančniki (m²)', 34, 'm²', 22),
+      q('Inox vijaki in pribor (komplet)', 1, 'komplet', 145),
+      q('Montaža (m²)', 34, 'm²', 25),
+    ], 'Garancija 15 let na material. Rok dobave 10 delovnih dni.', '2026-12-20'],
+    [projectIds[1], clientIds[1], 'PON-2026-042', 'sprejeto', [
+      q('WoodCore deska za teraso 140×25 – antracit (m²)', 22, 'm²', 98),
+      q('Podkonstrukcija in distančniki (m²)', 22, 'm²', 22),
+      q('Montaža (m²)', 22, 'm²', 25),
+    ], '', '2026-12-18'],
+    [projectIds[2], clientIds[2], 'PON-2026-038', 'sprejeto', [
+      q('WoodCore deska za teraso 140×25 (m²)', 48, 'm²', 96),
+      q('Podkonstrukcija (m²)', 48, 'm²', 22),
+      q('Montaža v dveh fazah (m²)', 48, 'm²', 30),
+    ], 'Montaža izven obratovalnega časa.', '2026-11-25'],
+    [projectIds[4], clientIds[4], 'PON-2026-043', 'poslano', [
+      q('Ograja DP57 prečna – hrast (m)', 18, 'm', 132),
+      q('Inox stebri 60×60 (kos)', 16, 'kos', 38),
+      q('Montaža (m)', 18, 'm', 45),
+    ], 'Cena velja ob prevzemu do 15. 12.', '2026-12-15'],
+    [projectIds[5], clientIds[5], 'PON-2026-044', 'poslano', [
+      q('Ograja DP57 pokončna – antracit (m)', 26, 'm', 118),
+      q('Stebri in pribor (komplet)', 1, 'komplet', 420),
+    ], 'B2B dobava brez montaže, prevzem v skladišču Kranj.', '2026-12-12'],
+    [projectIds[10], clientIds[3], 'PON-2026-045', 'osnutek', [
+      q('Fasadna deska WoodCore (m²)', 12, 'm²', 86),
+      q('Podkonstrukcija (m²)', 12, 'm²', 24),
+      q('Montaža (m²)', 12, 'm²', 28),
+    ], 'Predračun za zapiranje nadstreška.', '2026-12-22'],
+  ];
+  quoteRows.forEach((row) => {
+    const [pid, cid, num, status, items, notes, valid] = row;
+    insQuote.run(pid, cid, num, status, JSON.stringify(items), notes, valid);
+  });
+
+  // ── skladišče ────────────────────────────────────────────────────────────
+  const insMat = db.prepare('INSERT INTO materials (name,sku,category,stock,unit,price,min_stock) VALUES (?,?,?,?,?,?,?)');
+  [
+    ['WoodCore deska za teraso 140×25 – hrast', 'WC-TER-140-H', 'Deske', 320, 'm²', 38.5, 80],
+    ['WoodCore deska za teraso 140×25 – antracit', 'WC-TER-140-A', 'Deske', 64, 'm²', 38.5, 80],
+    ['WoodCore deska za teraso 140×25 – siva', 'WC-TER-140-S', 'Deske', 180, 'm²', 38.5, 60],
+    ['Ograja DP57 prečna – hrast', 'WC-OGR-DP57-H', 'Profili', 96, 'm', 44, 40],
+    ['Ograja DP57 pokončna – antracit', 'WC-OGR-DP57-A', 'Profili', 31, 'm', 42, 40],
+    ['Fasadna deska WoodCore 155×20', 'WC-FAS-155', 'Deske', 240, 'm²', 34, 100],
+    ['Podkonstrukcija ALU 40×30', 'ALU-POD-4030', 'Podkonstrukcija', 210, 'm', 6.9, 80],
+    ['Distančniki 4 mm (paket 100)', 'DIS-4-100', 'Podkonstrukcija', 12, 'paket', 12.5, 15],
+    ['Inox vijak A2 5×50 (paket 100)', 'VIJ-A2-550', 'Pribor', 26, 'paket', 18.9, 10],
+    ['Inox steber 60×60', 'STB-INOX-60', 'Pribor', 48, 'kos', 38, 20],
+    ['Zaključna letev 20×20 – hrast', 'WC-LET-20-H', 'Profili', 150, 'm', 6.4, 50],
+    ['Čistilo za WPC (1 l)', 'CIS-WPC-1', 'Pribor', 8, 'kos', 14.9, 6],
+  ].forEach((m) => insMat.run(...m));
+
+  // ── dobave in montaže ────────────────────────────────────────────────────
+  const insSch = db.prepare('INSERT INTO schedule (project_id,title,date,time,crew,type,status,notes) VALUES (?,?,?,?,?,?,?,?)');
+  [
+    [projectIds[2], 'Montaža terase – dan 1 (Pizzeria Olivia)', '2026-11-30', '07:00', 'Igor Lozar, Marko Vidmar', 'montaza', 'planirano', 'Začetek pred odprtjem lokala.'],
+    [projectIds[2], 'Montaža terase – dan 2', '2026-12-01', '07:00', 'Igor Lozar, Marko Vidmar', 'montaza', 'planirano', ''],
+    [projectIds[0], 'Dostava materiala – Zupan', '2026-12-07', '08:00', 'Skladišče Kranj', 'dobava', 'planirano', '34 m² desk + podkonstrukcija.'],
+    [projectIds[0], 'Montaža terase – Zupan', '2026-12-08', '08:00', 'Igor Lozar, Tilen Štrukelj', 'montaza', 'planirano', ''],
+    [projectIds[1], 'Dostava materiala – Kovač', '2026-12-14', '08:00', 'Skladišče Kranj', 'dobava', 'planirano', ''],
+    [projectIds[1], 'Montaža terase – Kovač', '2026-12-15', '08:00', 'Marko Vidmar', 'montaza', 'planirano', ''],
+    [projectIds[4], 'Ogled in izmere – Hočevar', '2026-12-02', '10:00', 'Nina Zupan', 'ogled', 'planirano', 'Stranka pošlje fotografijo balkona.'],
+    [projectIds[3], 'Prevzem napušča – Sunrose 7', '2026-11-20', '09:00', 'Igor Lozar', 'ogled', 'opravljeno', 'Stranka zadovoljna, podpisano.'],
+  ].forEach((s) => insSch.run(...s));
+
+  // ── računi ──────────────────────────────────────────────────────────────
+  const insInv = db.prepare('INSERT INTO invoices (project_id,client_id,number,amount,status,issued_date,due_date) VALUES (?,?,?,?,?,?,?)');
+  [
+    [projectIds[3], clientIds[3], 'RAČ-2026-071', 4380, 'placan', '2026-10-16', '2026-10-30'],
+    [projectIds[6], clientIds[6], 'RAČ-2026-064', 1980, 'placan', '2026-10-22', '2026-11-05'],
+    [projectIds[2], clientIds[2], 'RAČ-2026-069', 3600, 'placan', '2026-11-10', '2026-11-24'],
+    [projectIds[0], clientIds[0], 'RAČ-2026-074', 2400, 'izdan', '2026-11-25', '2026-12-09'],
+    [projectIds[5], clientIds[5], 'RAČ-2026-070', 4210, 'zapadel', '2026-11-05', '2026-11-19'],
+    [projectIds[10], clientIds[3], 'RAČ-2026-073', 2140, 'izdan', '2026-11-26', '2026-12-10'],
+  ].forEach((r) => insInv.run(...r));
+
+  // ── izmera iz fotografije (za prodajo) ──────────────────────────────────
+  try {
+    const imgPath = path.join(__dirname, 'seed', 'balcony-dataurl.txt');
+    if (fs.existsSync(imgPath)) {
+      const img = fs.readFileSync(imgPath, 'utf8').trim();
+      const segments = [
+        { label: 'Širina ograje', x1: 205, y1: 424, x2: 1062, y2: 430 },
+        { label: 'Višina ograje', x1: 330, y1: 300, x2: 330, y2: 512 },
+        { label: 'Razmik stebrov', x1: 330, y1: 300, x2: 652, y2: 300 },
+      ];
+      const outline = [
+        { x: 205, y: 300 }, { x: 1062, y: 300 }, { x: 1062, y: 512 }, { x: 205, y: 512 },
+      ];
+      db.prepare(`INSERT INTO measurements (project_id,title,image,scale,segments,kind,outline,board_dir,height_cm,post_spacing,notes)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(
+        projectIds[4], 'Ograja – Hočevar (foto stranke)', img, 2.1, JSON.stringify(segments),
+        'ograja', JSON.stringify(outline), 'vzdolz', 100, 120,
+        'Stranka poslala fotografijo; mere preveriti ob ogledu.'
+      );
+    }
+  } catch (e) { console.warn('demo izmera ni bila dodana:', e.message); }
+
+  // ── v2.9: demo zajem s terena (monterjev tok, brez fotografije) ─────────
+  try {
+    const has = db.prepare("SELECT COUNT(*) c FROM measurements WHERE created_by<>''").get().c;
+    if (!has) {
+      const pl = JSON.stringify({
+        dims: { system: 'ograja', length_cm: 425, height_cm: 110, post_spacing: 120, board_w: 140, board_gap: 8, board_dir: 'vzdolz' },
+        sources: { length_cm: 'rocno', height_cm: 'rocno' },
+        quad: [],
+      });
+      db.prepare(`INSERT INTO measurements (project_id,title,image,scale,segments,kind,outline,board_dir,height_cm,post_spacing,notes,
+        length_cm,system,substrate,payload,status,created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+        projectIds[4], 'Zajem s terena — balkon Hočevar', '', 0, '[]', 'ograja', '[]', 'vzdolz', 110, 120,
+        'Izmerjeno z metrom ob ogledu; deske pokončno po želji stranke.', 425, 'ograja', 'beton', pl, 'oddano', 'Igor Lozar');
+    }
+  } catch (e) { console.warn('demo zajem ni bil dodan:', e.message); }
+
+  // ── poročilo o montaži (zaključen prevzem Sunrose 7) ────────────────────
+  try {
+    const done = db.prepare("SELECT * FROM schedule WHERE status='opravljeno' LIMIT 1").get();
+    if (done) {
+      const checks = [
+        'Podlaga pripravljena in ravna', 'Podkonstrukcija po risbi', 'Razmik nosilcev po risbi',
+        'Distančniki in pritrditev', 'Smer desk po risbi', 'Zaključne letve in profili',
+        'Spoji poravnani, brez špranj', 'Vijačenje po predpisu', 'Varnost: konstrukcija trdna',
+        'Čiščenje in predaja kupcu',
+      ].map((label, i) => ({ key: 'c' + i, label, done: i < 9 }));
+      db.prepare(`INSERT INTO field_reports (schedule_id,project_id,number,crew,checklist,photos_before,photos_after,signature,signed_by,issues,notes,finished_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,datetime('now','-9 days'))`).run(
+        done.id, done.project_id, 'MN-2026-014', done.crew || 'Igor Lozar', JSON.stringify(checks),
+        '[]', '[]', '', 'Recepcija Sunrose 7', '', 'Prevzem opravljen brez pripomb; stranka podpisala zapisnik na papirju.'
+      );
+    }
+  } catch (e) { console.warn('demo poročilo ni bilo dodano:', e.message); }
+
+  // ── aktivnost ───────────────────────────────────────────────────────────
+  const insAct = db.prepare("INSERT INTO activity (user_name,text,created_at) VALUES (?,?,datetime('now',?))");
+  insAct.run('Nina Zupan', 'doda ponudbo PON-2026-045 za Sunrose 7', '-35 minutes');
+  insAct.run('Rok Sal', 'ustvari povpraševanje »Fasada 120 m² – Hotel Ribno«', '-2 hours');
+  insAct.run('Petra Horvat', 'izda račun RAČ-2026-074 za Marka Zupana', '-5 hours');
+  insAct.run('Nina Zupan', 'pošlje ponudbo PON-2026-043 za Francija Hočevarja', '-1 day');
+  insAct.run('Igor Lozar', 'zaključi montažo napušča Sunrose 7', '-2 days');
+
+  console.log('✓ Demo podatki vstavljeni');
+}
+
+// ─── demo delavniški načrti (v2.0) ──────────────────────────────────────────
+// Dodajo se tudi v obstoječe baze, ker niso del začetnega sejanja uporabnikov.
+// ── v3.0: demo ročna skica (monterjev risalni list) ──────────────────────
+function seedSketches() {
+  try {
+    const project = db.prepare('SELECT id FROM projects ORDER BY id LIMIT 1 OFFSET 4').get();
+    const projectId = project ? project.id : null;
+    const hasSk = db.prepare('SELECT COUNT(*) c FROM sketches').get().c;
+    if (!hasSk) {
+      const el = [
+        { type: 'post', x: 90, y: 120 }, { type: 'post', x: 330, y: 120 },
+        { type: 'post', x: 570, y: 120 }, { type: 'post', x: 810, y: 120 },
+        { type: 'board', x1: 90, y1: 160, x2: 810, y2: 160, w: 140 },
+        { type: 'board', x1: 90, y1: 190, x2: 810, y2: 190, w: 140 },
+        { type: 'board', x1: 90, y1: 220, x2: 810, y2: 220, w: 140 },
+        { type: 'dim', x1: 90, y1: 70, x2: 810, y2: 70 },
+        { type: 'dim', x1: 850, y1: 120, x2: 850, y2: 250 },
+        { type: 'text', x: 120, y: 300, text: 'beton, 4 vložki M10 na steber' },
+        { type: 'symbol', x: 760, y: 60, kind: 'zleb' },
+      ];
+      const setup = JSON.stringify({ px_per_m: 60, grid_cm: 25, snap: true, grid: true, canvas_h: 420 });
+      db.prepare(`INSERT INTO sketches (project_id,title,elements,setup,system,notes,status,created_by)
+        VALUES (?,?,?,?,?,?,?,?)`).run(
+        projectId, 'Skica — ograja ob terasi, Žabnica', JSON.stringify(el), setup, 'ograja',
+        'Risano na terenu s prstom; leva stran ob žlebu, stranka želi 5 mm režo.', 'oddano', 'Igor Lozar');
+    }
+  } catch (e) { console.warn('demo skica ni bila dodana:', e.message); }
+
+}
+
+function seedDrawings() {
+  try {
+    const have = db.prepare('SELECT COUNT(*) c FROM drawings').get().c;
+    if (have > 0) return;
+    const proj = (title) => (db.prepare('SELECT id FROM projects WHERE title = ?').get(title) || {}).id || null;
+    const ins = db.prepare(`INSERT INTO drawings
+      (project_id, measurement_id, title, system, length_cm, height_cm, post_spacing, post_size,
+       board_w, board_gap, board_dir, status, rev, rev_note, rev_log, notes)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+    ins.run(proj('Ograja 18 m – Hočevar'), 1, 'Ograja 18 m – Hočevar', 'ograja',
+      1800, 110, 120, 68, 140, 8, 'vzdolz', 'izdan', 2, 'R2 – višina znižana s 120 na 110 cm',
+      JSON.stringify([
+        { rev: 1, at: '2026-11-24', note: 'prva izdaja po meritvi' },
+        { rev: 2, at: '2026-11-26', note: 'R2 – višina znižana s 120 na 110 cm' },
+      ]), 'Pritrditev na betonsko ploščo; barva hrast; inox stebri.');
+    ins.run(proj('Terasa 34 m² – Zupan'), null, 'Terasa 34 m² – Zupan', 'terasa',
+      600, 400, 40, 30, 140, 5, 'vzdolz', 'izdelava', 1, 'prva izdaja',
+      JSON.stringify([{ rev: 1, at: '2026-11-27', note: 'prva izdaja po meritvi' }]),
+      'Deska hrast; podkonstrukcija na beton; odvod vode proti travniku.');
+    ins.run(proj('Fasada 120 m² – Hotel Ribno'), null, 'Fasada 120 m² – Hotel Ribno', 'fasada',
+      1200, 400, 50, 40, 140, 6, 'pokoncno', 'osnutek', 1, 'za predračun',
+      JSON.stringify([{ rev: 1, at: '2026-11-28', note: 'osnutek za ponudbo' }]),
+      'Fasadna deska antracit; podkonstrukcija alu; dostop z odra.');
+    console.log('✓ Demo delavniški načrti vstavljeni');
+  } catch (e) { console.warn('demo načrti niso bili dodani:', e.message); }
+}
+
+// ─── demo: poslana obvestila strankam (v2.5) ──────────────────────────────
+function seedNotifications() {
+  try {
+    const have = db.prepare('SELECT COUNT(*) c FROM notifications').get().c;
+    if (have) return;
+    const rows = db.prepare(`SELECT s.*, p.client_id, p.title AS project_title, p.address AS project_address,
+        c.name AS client_name, c.email AS client_email, c.phone AS client_phone, c.type AS client_type FROM schedule s
+      LEFT JOIN projects p ON p.id = s.project_id LEFT JOIN clients c ON c.id = p.client_id
+      WHERE s.date >= '2026-11-30' ORDER BY s.date LIMIT 2`).all();
+    if (!rows.length) return;
+    const ins = db.prepare(`INSERT INTO notifications (schedule_id, project_id, client_id, channel, template, recipient,
+        subject, body, status, sent_at, sent_by) VALUES (?,?,?,?,?,?,?,?,?,?,?)`);
+    rows.forEach((r, i) => {
+      const channel = i === 0 ? 'sms' : 'email';
+      const when = `${Number(r.date.slice(8, 10))}. ${Number(r.date.slice(5, 7))}. ${r.date.slice(0, 4)}`;
+      const who = r.client_type === 'podjetje' ? (r.client_name || 'stranka') : ((r.client_name || '').split(' ')[0] || 'stranka');
+      const body = channel === 'sms'
+        ? `Roksal: ${who}, ${when} ob ${r.time} prihajamo na ${r.project_address || 'dogovorjeni naslov'}. Ekipa: ${r.crew}. Za spremembo pokličite 04 201 55 20.`
+        : `Spoštovani,\n\npotrjujemo dogovorjeni termin.\n\nTermin: ${r.title}\nDatum: ${when} ob ${r.time}\nNaslov: ${r.project_address || 'po dogovoru'}\nEkipa: ${r.crew}\n\nZa spremembo pokličite 04 201 55 20 ali odgovorite na to sporočilo.\n\nLep dan,\nRoksal d.o.o.`;
+      ins.run(r.id, r.project_id, r.client_id, channel, i === 0 ? 'opomnik' : 'potrditev',
+        channel === 'sms' ? (r.client_phone || '') : (r.client_email || ''),
+        channel === 'sms' ? '' : `Potrditev termina – ${r.title}`, body, 'demo',
+        '2026-11-28 16:20:00', 'Nina Zupan');
+      db.prepare('UPDATE schedule SET notified_at=?, notify_channel=? WHERE id=?').run('2026-11-28 16:20', channel, r.id);
+    });
+    console.log(`✓ Demo obvestila: ${rows.length} (SMS + e-pošta)`);
+  } catch (e) { console.warn('demo obvestila niso bila dodana:', e.message); }
+}
+
+// ─── demo: revizije ponudbe A/B/C (v2.2) ──────────────────────────────────
+function seedQuoteRevisions() {
+  try {
+    const has = db.prepare("SELECT COUNT(*) c FROM quotes WHERE rev <> 'A'").get().c;
+    if (has) return;
+    const base = db.prepare("SELECT * FROM quotes WHERE status = 'poslano' AND number = 'PON-2026-043'").get()
+      || db.prepare("SELECT * FROM quotes WHERE status = 'poslano' ORDER BY id DESC LIMIT 1").get();
+    if (!base) return;
+    const items = JSON.parse(base.items || '[]');
+    const total = items.reduce((s, i) => s + (Number(i.qty) || 0) * (Number(i.price) || 0), 0);
+    const insert = db.prepare(`INSERT INTO quotes (project_id, client_id, number, status, items, notes, valid_until,
+        group_no, rev, variant, parent_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)`);
+
+    // B: alu zaključni profili + skrita pritrditev
+    const itemsB = items.concat([{ desc: 'Alu zaključni profil, skrita pritrditev (m)', qty: 18, unit: 'm', price: 12.5 }]);
+    insert.run(base.project_id, base.client_id, `${base.number}-B`, 'poslano', JSON.stringify(itemsB),
+      (base.notes || '') + '\nRazličica B: alu zaključni profili in skrita pritrditev — brez vidnih vijakov.',
+      base.valid_until, base.group_no || base.number, 'B', 'Alu zaključki, skrita pritrditev', base.id);
+
+    // C: samo dobava, montažo izvede kupec
+    const itemsC = items.filter((i) => !/montaž/i.test(i.desc));
+    insert.run(base.project_id, base.client_id, `${base.number}-C`, 'poslano', JSON.stringify(itemsC),
+      (base.notes || '') + '\nRazličica C: samo dobava materiala, montažo izvede kupec po priloženi risbi.',
+      base.valid_until, base.group_no || base.number, 'C', 'Samo dobava, brez montaže', base.id);
+
+    db.prepare("UPDATE quotes SET group_no=?, variant=? WHERE id=?").run(base.group_no || base.number, 'Osnovna izvedba', base.id);
+    db.prepare('INSERT INTO activity (user_name, text) VALUES (?,?)').run('Rok Sal',
+      `pripravi različice ponudbe ${base.group_no || base.number}: A osnovna, B alu zaključki, C samo dobava`);
+    console.log(`✓ Demo revizije ponudbe ${base.group_no || base.number} (A/B/C) · A ${total.toFixed(2)} €`);
+  } catch (e) { console.warn('demo revizije niso bile dodane:', e.message); }
+}
+
+// ─── demo: poveži ponudbo z delavniško risbo (3D predogled, v2.3) ──────────
+function seedQuoteDrawing() {
+  try {
+    let linked = 0;
+    // 1) skupina PON-2026-043 → risba ograje
+    const d = db.prepare("SELECT * FROM drawings WHERE system = 'ograja' ORDER BY id LIMIT 1").get();
+    if (d) {
+      linked += db.prepare("UPDATE quotes SET drawing_id=? WHERE group_no = 'PON-2026-043' AND drawing_id IS NULL").run(d.id).changes;
+    }
+    // 2) ostale ponudbe: risba istega naročila, če obstaja
+    db.prepare('SELECT * FROM quotes WHERE drawing_id IS NULL AND project_id IS NOT NULL').all().forEach((q) => {
+      const dr = db.prepare('SELECT id FROM drawings WHERE project_id=? ORDER BY id DESC LIMIT 1').get(q.project_id);
+      if (dr) linked += db.prepare('UPDATE quotes SET drawing_id=? WHERE id=?').run(dr.id, q.id).changes;
+    });
+    if (linked) console.log(`✓ Demo 3D: ${linked} ponudb povezanih z delavniškimi risbami`);
+  } catch (e) { console.warn('demo 3D povezava ni bila dodana:', e.message); }
+}
+
+// ─── demo: potrjena ponudba (v2.1) ─────────────────────────────────────────
+function seedQuoteAcceptance() {
+  try {
+    // samo enkrat: če je katera koli ponudba že potrjena, ne dodajaj več
+    const any = db.prepare("SELECT COUNT(*) c FROM quotes WHERE accepted_at IS NOT NULL AND accepted_at <> ''").get().c;
+    if (any) return;
+    const q = db.prepare("SELECT * FROM quotes WHERE status='sprejeto' ORDER BY id LIMIT 1").get();
+    if (!q) return;
+    const token = require('crypto').randomBytes(12).toString('hex');
+    db.prepare(`UPDATE quotes SET accept_token=?, accepted_at=?, accepted_by=?, accepted_ip=?, viewed_at=?
+      WHERE id=?`).run(token, '2026-11-25 09:14:22', 'Recepcija Sunrose 7', '93.103.42.118', '2026-11-25 09:11:05', q.id);
+    console.log('✓ Demo potrditev ponudbe', q.number);
+  } catch (e) { console.warn('demo potrditev ni bila dodana:', e.message); }
+}
+
+// ─── demo: urni postavke ekip (v2.6) ──────────────────────────────────────
+function seedCrewRates() {
+  try {
+    const have = db.prepare('SELECT COUNT(*) c FROM crew_rates').get().c;
+    if (have) return;
+    const names = new Set();
+    db.prepare('SELECT crew FROM schedule').all().forEach((r) => {
+      String(r.crew || '').split(',').map((x) => x.trim()).filter(Boolean).forEach((n) => names.add(n));
+    });
+    const ins = db.prepare('INSERT OR IGNORE INTO crew_rates (name, rate) VALUES (?,?)');
+    const known = { 'Igor Lozar': 24, 'Marko Vidmar': 21, 'Nina Zupan': 25, 'Skaldisce Kranj': 18, 'Skladišče Kranj': 18 };
+    let n = 0;
+    names.forEach((name) => { ins.run(name, known[name] || 22); n++; });
+    if (n) console.log(`✓ Demo urne postavke ekip (${n})`);
+  } catch (e) { console.warn('urne postavke niso bile dodane:', e.message); }
+}
+
+// ─── demo: zabeležen čas in drugi stroški (v2.6) ──────────────────────────
+function seedTimeAndCosts() {
+  try {
+    // nabavna cena postavk (za maržo): material ~58 % prodajne cene, montaža brez nabavne
+    let touched = 0;
+    db.prepare('SELECT id, items FROM quotes').all().forEach((q) => {
+      let items;
+      try { items = JSON.parse(q.items || '[]'); } catch (e) { return; }
+      let changed = false;
+      items.forEach((it) => {
+        if (it.cost !== undefined && it.cost !== null) return;
+        const isWork = /montaž|montaz|delo|vgradnj/i.test(String(it.desc || ''));
+        it.cost = isWork ? 0 : Math.round(Number(it.price || 0) * 0.58 * 100) / 100;
+        changed = true;
+      });
+      if (changed) { db.prepare('UPDATE quotes SET items=? WHERE id=?').run(JSON.stringify(items), q.id); touched++; }
+    });
+    if (touched) console.log(`✓ Demo nabavne cene na ${touched} ponudbah`);
+
+    if (!db.prepare('SELECT COUNT(*) c FROM time_entries').get().c) {
+      const ins = db.prepare(`INSERT INTO time_entries (schedule_id, project_id, crew, started_at, ended_at, minutes, note)
+        VALUES (?,?,?,?,?,?,?)`);
+      // zaključen napušč Sunrose 7 — dve ekipi, dva dni
+      const ev = db.prepare("SELECT * FROM schedule WHERE title LIKE '%Prevzem napušča%' LIMIT 1").get();
+      if (ev) {
+        ins.run(ev.id, ev.project_id, 'Igor Lozar', '2026-11-16 07:05', '2026-11-16 12:35', 330, 'Montaža podkonstrukcije');
+        ins.run(ev.id, ev.project_id, 'Igor Lozar, Marko Vidmar', '2026-11-17 07:10', '2026-11-17 11:40', 270, 'Deske in zaključne letve');
+      }
+      // ograja Dolinar (zaključeno, brez termina v koledarju)
+      const pr = db.prepare("SELECT * FROM projects WHERE title LIKE '%Dolinar%' LIMIT 1").get();
+      if (pr) {
+        ins.run(null, pr.id, 'Marko Vidmar', '2026-10-20 08:00', '2026-10-20 15:30', 450, 'Postavitev stebrov in ograje');
+      }
+      // letna terasa Pizzeria Olivia — priprava in nakladanje pred montažo
+      const pizz = db.prepare("SELECT * FROM projects WHERE title LIKE '%Pizzeria%' LIMIT 1").get();
+      if (pizz) {
+        ins.run(null, pizz.id, 'Igor Lozar, Marko Vidmar', '2026-11-27 07:00', '2026-11-27 12:30', 330, 'Priprava materiala in nakladanje');
+      }
+      // ograja Hočevar — ogled in izmere
+      const hoc = db.prepare("SELECT * FROM projects WHERE title LIKE '%Hočevar%' LIMIT 1").get();
+      if (hoc) {
+        ins.run(null, hoc.id, 'Nina Zupan', '2026-11-26 09:00', '2026-11-26 11:00', 120, 'Ogled in izmere pri stranki');
+      }
+      console.log('✓ Demo zabeležen čas montaž');
+    }
+
+    if (!db.prepare('SELECT COUNT(*) c FROM project_costs').get().c) {
+      const ins = db.prepare('INSERT INTO project_costs (project_id, kind, label, amount, date) VALUES (?,?,?,?,?)');
+      const pid = (needle) => (db.prepare('SELECT id FROM projects WHERE title LIKE ? LIMIT 1').get('%' + needle + '%') || {}).id;
+      const p4 = pid('Sunrose');       // napušč (zaključeno)
+      const p3 = pid('Pizzeria');      // letna terasa
+      const p5 = pid('Hočevar');       // ograja Bled
+      const p7 = pid('Dolinar');
+      if (p4) { ins.run(p4, 'prevoz', 'Prevoz materiala Ribno – 2 vožnji', 84, '2026-11-16'); ins.run(p4, 'najem', 'Najem odra 2 dni', 120, '2026-11-16'); }
+      if (p3) ins.run(p3, 'najem', 'Najem odra in zaščitne mreže', 180, '2026-11-30');
+      if (p5) ins.run(p5, 'prevoz', 'Prevoz materiala Bled', 62, '2026-12-18');
+      if (p7) ins.run(p7, 'drugo', 'Barva in pribor', 46, '2026-10-20');
+      console.log('✓ Demo drugi stroški po naročilih');
+    }
+  } catch (e) { console.warn('demo čas/stroški niso bili dodani:', e.message); }
+}
+
+// ─── demo: dobavitelji, nabavni material in naročilnice (v2.7) ────────────
+function seedSupply() {
+  try {
+    // 1) dobavitelji
+    if (!db.prepare('SELECT COUNT(*) c FROM suppliers').get().c) {
+      const ins = db.prepare(`INSERT INTO suppliers (name, contact, email, phone, address, city, tax_no, lead_days, notes)
+        VALUES (?,?,?,?,?,?,?,?,?)`);
+      ins.run('WoodCore Balkan d.o.o.', 'Miha Kos', 'narocila@woodcore-balkan.si', '01 555 21 40', 'Poslovna cona 8', 'Ljubljana', 'SI33445511', 5, 'Deske in profili, prevoz vsak torek in četrtek.');
+      ins.run('AluTrade SI d.o.o.', 'Sara Vidmar', 'prodaja@alutrade.si', '01 724 88 10', 'Obrtna ulica 3', 'Domžale', 'SI11902384', 7, 'Podkonstrukcija, alu profili; palice 6000 mm.');
+      ins.run('Inox Line d.o.o.', 'Primož Zajc', 'info@inoxline.si', '04 201 92 70', 'Savska cesta 12', 'Kranj', 'SI44205631', 3, 'Inox stebri, vijaki; dostava v Kranju v 2–3 dneh.');
+      ins.run('Pribor Commerce d.o.o.', 'Nina Košir', 'narocila@pribor-commerce.si', '03 891 22 40', 'Šenčurska 21', 'Šenčur', 'SI77120944', 2, 'Sponе, distančniki, pritrdilni kompleti.');
+      console.log('✓ Demo dobavitelji (4)');
+    }
+    const sup = (needle) => (db.prepare('SELECT id FROM suppliers WHERE name LIKE ? LIMIT 1').get('%' + needle + '%') || {}).id;
+
+    // 2) nabavni material po kodah razrezne liste (SKU = koda profila + -BAR / -KOS)
+    const mats = [
+      ['WoodCore deska 140×25 hrast – palica 3 m', 'D140-BAR', 'Deske', 42, 'kos', 41.1, 0, 'WoodCore'],
+      ['WoodCore deska 140×25 antracit – palica 3 m', 'D140A-BAR', 'Deske', 8, 'kos', 41.1, 0, 'WoodCore'],
+      ['WoodCore deska 90×25 – palica 3 m', 'D90-BAR', 'Deske', 15, 'kos', 28.2, 0, 'WoodCore'],
+      ['Zaključna letev 60×25 – palica 4 m', 'L60-BAR', 'Profili', 12, 'kos', 34, 0, 'WoodCore'],
+      ['Inox steber 68×68 – palica 3 m', 'S68-BAR', 'Profili', 6, 'kos', 37.8, 0, 'Inox'],
+      ['Nosilec 50×30 – palica 6 m', 'N50-BAR', 'Podkonstrukcija', 20, 'kos', 37.2, 0, 'AluTrade'],
+      ['Alu profil 40×40 – palica 6 m', 'A40-BAR', 'Podkonstrukcija', 14, 'kos', 56.4, 0, 'AluTrade'],
+      ['Vijak inox A2 5×50 (paket 100)', 'V50-100', 'Pribor', 26, 'paket', 12.9, 0, 'Inox'],
+      ['Spona za desko (kos)', 'SP-KOS', 'Pribor', 2400, 'kos', 0.24, 0, 'Pribor'],
+      ['Pritrdilni komplet za steber (kos)', 'PK-KOS', 'Pribor', 40, 'kos', 6.2, 0, 'Pribor'],
+      ['Distančnik podkonstrukcije (kos)', 'DS-KOS', 'Pribor', 900, 'kos', 0.6, 0, 'Pribor'],
+    ];
+    const insMat = db.prepare(`INSERT INTO materials (name, sku, category, stock, unit, price, min_stock, supplier_id, cost, bar_mm)
+      VALUES (?,?,?,?,?,?,?,?,?,?)`);
+    let added = 0;
+    mats.forEach(([name, sku, cat, stock, unit, cost, minStock, supplier]) => {
+      if (db.prepare('SELECT id FROM materials WHERE sku=?').get(sku)) return;
+      const sell = Math.round(cost * 1.62 * 100) / 100;
+      const bar = /BAR$/.test(sku) ? (Number(String(name).match(/(\d) m$/)?.[1] || 3) * 1000) : 0;
+      insMat.run(name, sku, cat, stock, unit, sell, minStock || 0, sup(supplier), cost, bar);
+      added++;
+    });
+    if (added) console.log(`✓ Demo nabavni materiali (${added})`);
+
+    // 3) obstoječim materialom dobavitelj + nabavna cena, če še nimajo
+    db.prepare("SELECT * FROM materials WHERE supplier_id IS NULL OR supplier_id = 0 OR cost IS NULL OR cost = 0").all().forEach((m) => {
+      const s2 = /desk|fasad/i.test(m.name) ? sup('WoodCore') : /alu|podkonstr/i.test(m.name) ? sup('AluTrade') : /vijak|inox|steber/i.test(m.name) ? sup('Inox') : sup('Pribor');
+      db.prepare('UPDATE materials SET supplier_id=?, cost=? WHERE id=?').run(s2, Math.round(Number(m.price) * 0.62 * 100) / 100, m.id);
+    });
+
+    // 4) demo naročilnice
+    if (!db.prepare('SELECT COUNT(*) c FROM purchase_orders').get().c) {
+      const proj = (needle) => (db.prepare('SELECT * FROM projects WHERE title LIKE ? LIMIT 1').get('%' + needle + '%') || {});
+      const matBy = (sku) => db.prepare('SELECT * FROM materials WHERE sku=?').get(sku) || {};
+      const insPO = db.prepare(`INSERT INTO purchase_orders (number, supplier_id, project_id, drawing_id, status, expected_date, ordered_at, received_at, note)
+        VALUES (?,?,?,?,?,?,?,?,?)`);
+      const insItem = db.prepare(`INSERT INTO purchase_order_items (po_id, material_id, name, sku, unit, qty, price, received_qty, note)
+        VALUES (?,?,?,?,?,?,?,?,?)`);
+
+      // a) poslana naročilnica za ograjo Hočevar (risba R2)
+      const hoc = proj('Hočevar');
+      const dr = db.prepare('SELECT * FROM drawings WHERE project_id=? ORDER BY id LIMIT 1').get(hoc.id) || {};
+      const po1 = insPO.run('NAR-2026-016', sup('WoodCore'), hoc.id || null, dr.id || null, 'poslano',
+        '2026-12-03', '2026-11-27 09:12', '', 'Palice za ograjo 18 m; dostava na Bled.').lastInsertRowid;
+      const d140 = matBy('D140-BAR');
+      const l60 = matBy('L60-BAR');
+      insItem.run(po1, d140.id || null, d140.name || 'WoodCore deska 140×25 hrast – palica 3 m', 'D140-BAR', 'kos', 14, Number(d140.cost || 41.1), 0, 'Razrez po R2');
+      insItem.run(po1, l60.id || null, l60.name || 'Zaključna letev 60×25 – palica 4 m', 'L60-BAR', 'kos', 4, Number(l60.cost || 34), 0, 'Zaključne letve');
+
+      // b) delno prejeta naročilnica pri Inox Line (ograja Hočevar)
+      const s68 = matBy('S68-BAR');
+      const po2 = insPO.run('NAR-2026-017', sup('Inox'), hoc.id || null, dr.id || null, 'delno_prejeto',
+        '2026-11-26', '2026-11-24 08:40', '', 'Stebri – dostava v dveh delih.').lastInsertRowid;
+      insItem.run(po2, s68.id || null, s68.name || 'Inox steber 68×68 – palica 3 m', 'S68-BAR', 'kos', 8, Number(s68.cost || 37.8), 4, 'Prva pošiljka 4 kosi');
+      const pk = matBy('PK-KOS');
+      insItem.run(po2, pk.id || null, pk.name || 'Pritrdilni komplet za steber (kos)', 'PK-KOS', 'kos', 16, Number(pk.cost || 6.2), 16, '');
+
+      // c) zaključena naročilnica za teraso Zupan
+      const zup = proj('Zupan');
+      const po3 = insPO.run('NAR-2026-018', sup('AluTrade'), zup.id || null, null, 'zakljuceno',
+        '2026-11-18', '2026-11-12 10:05', '2026-11-18 14:20', 'Podkonstrukcija za teraso 34 m².').lastInsertRowid;
+      const n50 = matBy('N50-BAR');
+      insItem.run(po3, n50.id || null, n50.name || 'Nosilec 50×30 – palica 6 m', 'N50-BAR', 'kos', 9, Number(n50.cost || 37.2), 9, '');
+      console.log('✓ Demo naročilnice (3)');
+    }
+  } catch (e) { console.warn('demo dobava ni bila dodana:', e.message); }
+}
+
+// ─── demo: uporabniki po vlogah (v2.8) ────────────────────────────────────
+function seedUsers() {
+  try {
+    const ins = db.prepare('INSERT OR IGNORE INTO users (name,email,password_hash,role,color) VALUES (?,?,?,?,?)');
+    const hash = (pw) => bcrypt.hashSync(pw, 10);
+    const have = db.prepare('SELECT COUNT(*) c FROM users').get().c;
+    if (!have) return;
+    if (!db.prepare('SELECT id FROM users WHERE email=?').get('igor@roksal.si')) {
+      ins.run('Igor Lozar', 'igor@roksal.si', hash('demo123'), 'monter', '#0e7490');
+      console.log('✓ Demo uporabnik monter (Igor Lozar)');
+    }
+    // vloge uskladimo z dokumentacijo
+    const roles = { 'rok@roksal.si': 'admin', 'nina@roksal.si': 'prodaja', 'petra@roksal.si': 'racunovodja', 'igor@roksal.si': 'monter' };
+    Object.keys(roles).forEach((email) => {
+      db.prepare('UPDATE users SET role=? WHERE email=? AND role<>?').run(roles[email], email, roles[email]);
+    });
+  } catch (e) { console.warn('demo uporabniki niso bili usklajeni:', e.message); }
+}
+
+seed();
+seedSketches();
+seedDrawings();
+seedQuoteRevisions();
+seedQuoteDrawing();
+seedQuoteAcceptance();
+seedNotifications();
+seedCrewRates();
+seedTimeAndCosts();
+seedSupply();
+seedUsers();
+
+// migracija: povezava skice z risbo in ponudbo (v3.1)
+try {
+  const cols = db.prepare('PRAGMA table_info(sketches)').all().map((c) => c.name);
+  [['drawing_id', 'INTEGER'], ['quote_id', 'INTEGER']].forEach(([name, type]) => {
+    if (!cols.includes(name)) db.exec(`ALTER TABLE sketches ADD COLUMN ${name} ${type}`);
+  });
+} catch (e) { console.warn('migracija sketches:', e.message); }
+
+// migracija v3.2: pošiljanje ponudbe + povezava zajema z risbo in ponudbo
+try {
+  const qc = db.prepare('PRAGMA table_info(quotes)').all().map((c) => c.name);
+  [['sent_at', 'TEXT'], ['sent_to', 'TEXT']].forEach(([n, t]) => { if (!qc.includes(n)) db.exec(`ALTER TABLE quotes ADD COLUMN ${n} ${t}`); });
+  const mc = db.prepare('PRAGMA table_info(measurements)').all().map((c) => c.name);
+  [['drawing_id', 'INTEGER'], ['quote_id', 'INTEGER']].forEach(([n, t]) => { if (!mc.includes(n)) db.exec(`ALTER TABLE measurements ADD COLUMN ${n} ${t}`); });
+} catch (e) { console.warn('migracija quotes + measurements:', e.message); }
+
+module.exports = db;

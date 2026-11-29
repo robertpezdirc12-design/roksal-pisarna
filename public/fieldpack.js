@@ -1,0 +1,764 @@
+/* ─── Roksal · Terenski paket in evidenca montaže ───────────────────────────
+   Terenski paket: A4, ki ga prodajna pisarna natisne za posamezno montažo —
+   meritveni list, pakirna lista, checklista, primopredajni zapisnik + QR.
+   Evidenca montaže: kljukice, fotografije pred/po, podpis kupca; ob zaključku
+   se termin označi kot opravljen, naročilo zaključi in pripravi račun.        */
+
+const FIELD_CHECKS = [
+  'Podlaga pripravljena in ravna',
+  'Podkonstrukcija po risbi',
+  'Razmik nosilcev / stebrov po risbi',
+  'Distančniki in pritrditev',
+  'Smer desk po risbi',
+  'Zaključne letve in profili',
+  'Spoji poravnani, brez špranj',
+  'Vijačenje in pritrditev po predpisu',
+  'Varnost: konstrukcija trdna',
+  'Čiščenje in predaja kupcu',
+];
+
+const fieldPackF = 'font-family="Inter, system-ui, sans-serif"';
+const FP_INK = '#1c1917', FP_MUT = '#57534e', FP_LINE = '#d6d2cc', FP_ACC = '#b45309';
+
+function fpText(x, y, text, size = 10, weight = '400', anchor = 'start', fill = FP_INK, extra = '') {
+  return `<text x="${x}" y="${y}" ${fieldPackF} font-size="${size}" font-weight="${weight}" text-anchor="${anchor}" fill="${fill}" ${extra}>${esc(String(text))}</text>`;
+}
+const fpRect = (x, y, w, h, fill = 'none', stroke = FP_LINE, rx = 0, sw = 1) =>
+  `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`;
+const fpLine = (x1, y1, x2, y2, stroke = FP_LINE, sw = 1, dash = '') =>
+  `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${stroke}" stroke-width="${sw}"${dash ? ` stroke-dasharray="${dash}"` : ''}/>`;
+
+// ── QR koda kot SVG (brez zunanjih knjižnic v ozadju — qrcode-generator) ────
+function qrSvg(text, size = 78, quiet = 2) {
+  try {
+    const q = qrcode(0, 'M');
+    q.addData(text);
+    q.make();
+    const n = q.getModuleCount();
+    const cell = size / (n + quiet * 2);
+    let el = `<g>`;
+    for (let r = 0; r < n; r++) {
+      for (let c = 0; c < n; c++) {
+        if (q.isDark(r, c)) {
+          el += `<rect x="${(c + quiet) * cell}" y="${(r + quiet) * cell}" width="${cell}" height="${cell}" fill="#111"/>`;
+        }
+      }
+    }
+    return { el: el + `</g>`, size };
+  } catch (e) {
+    return { el: fpRect(0, 0, size, size, '#f4f1ec', FP_LINE) + fpText(size / 2, size / 2, 'QR', 9, '600', 'middle', FP_MUT), size };
+  }
+}
+
+// ── pomožno: podatki za eno montažo ─────────────────────────────────────────
+async function loadFieldData() {
+  const need = ['projects', 'clients', 'measurements', 'schedule', 'field_reports', 'quotes', 'invoices'];
+  await Promise.all(need.map((n) => (S.data[n] ? null : loadResource(n).catch(() => {}))));
+}
+
+function fieldContext(projectId, scheduleId) {
+  const project = (S.data.projects || []).find((p) => p.id === Number(projectId)) || null;
+  const pid = project ? project.id : (S.data.schedule || []).find((s) => s.id === Number(scheduleId))?.project_id;
+  let schedule = (S.data.schedule || []).find((s) => s.id === Number(scheduleId)) || null;
+  if (!schedule && pid) {
+    const today = new Date().toISOString().slice(0, 10);
+    const items = (S.data.schedule || []).filter((s) => Number(s.project_id) === Number(pid));
+    const pick = (list) => list.sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`))[0];
+    schedule = pick(items.filter((s) => s.type !== 'ogled' && s.date >= today))
+      || pick(items.filter((s) => s.type !== 'ogled'))
+      || pick(items)
+      || null;
+  }
+  const client = (S.data.clients || []).find((c) => c.id === Number(project?.client_id)) || null;
+  const measures = (S.data.measurements || []).filter((m) => Number(m.project_id) === Number(pid));
+  const measurement = measures.sort((a, b) => b.id - a.id)[0] || null;
+  const report = (S.data.field_reports || []).find((r) => Number(r.schedule_id) === Number(scheduleId)) || null;
+  const quote = (S.data.quotes || [])
+    .filter((q) => Number(q.project_id) === Number(pid))
+    .sort((a, b) => (a.status === 'sprejeto' ? -1 : 1) - (b.status === 'sprejeto' ? -1 : 1) || b.id - a.id)[0] || null;
+  const invoice = report?.invoice_id
+    ? (S.data.invoices || []).find((i) => i.id === Number(report.invoice_id))
+    : null;
+  return { project, schedule, client, measurement, report, quote, invoice, projectId: pid };
+}
+
+function nextMnNumber() {
+  const nums = (S.data.field_reports || [])
+    .map((r) => String(r.number || '').match(/(\d+)$/))
+    .filter(Boolean).map((m) => Number(m[1]));
+  const next = (nums.length ? Math.max(...nums) : 0) + 1;
+  return `MN-${new Date().getFullYear()}-${String(next).padStart(3, '0')}`;
+}
+
+// ── TERENSKI PAKET (A4 pokončno) ────────────────────────────────────────────
+function buildFieldPackSvg(ctx) {
+  const W = 794, H = 1123;
+  const { project, client, schedule, measurement, report } = ctx;
+  const number = report?.number || nextMnNumber();
+  const dateStr = fmtDate(schedule?.date || new Date().toISOString());
+  let e = '';
+
+  e += `<rect width="${W}" height="${H}" fill="#fff"/>`;
+  e += fpRect(16, 16, W - 32, H - 32, 'none', FP_LINE, 0, 1.2);
+
+  // glava
+  e += fpText(34, 52, 'ROKSAL', 20, '700');
+  e += fpText(34, 68, 'WPC WOODCORE · KRANJ', 7.5, '600', 'start', FP_ACC, 'letter-spacing="1.2"');
+  e += fpText(W - 34, 44, 'TERENSKI PAKET', 16, '700', 'end');
+  e += fpText(W - 34, 62, `MONTAŽA · ${number}`, 9, '600', 'end', FP_MUT);
+  e += fpLine(16, 82, W - 16, 82);
+
+  // podatki
+  const y0 = 96;
+  e += fpRect(30, y0, 520, 86, '#fcfbf9');
+  const info = [
+    ['Kupec', client?.name || '—'],
+    ['Naslov', project?.address || client?.address || '—'],
+    ['Telefon', client?.phone || '—'],
+    ['Naročilo', project?.title || '—'],
+    ['Ekipa', schedule?.crew || '—'],
+    ['Termin', `${dateStr}${schedule?.time ? ' · ' + schedule.time : ''}`],
+  ];
+  info.forEach(([k, v], i) => {
+    const cx = 42 + (i % 2) * 262;
+    const cy = y0 + 20 + Math.floor(i / 2) * 24;
+    e += fpText(cx, cy, k, 7.5, '600', 'start', FP_MUT);
+    e += fpText(cx + 68, cy, String(v).slice(0, 34), 9, '600');
+  });
+
+  // QR
+  const qx = 568, qy = y0;
+  e += fpRect(qx, qy, 196, 86);
+  const qr = qrSvg(`ROKSAL|${number}|P${ctx.projectId || 0}|S${schedule?.id || 0}`, 68, 2);
+  e += `<g transform="translate(${qx + 9},${qy + 9})">${qr.el}</g>`;
+  e += fpText(qx + 86, qy + 34, 'Skeniraj za', 7.5, '600', 'start', FP_MUT);
+  e += fpText(qx + 86, qy + 46, 'evidenco montaže', 7.5, '600', 'start', FP_MUT);
+  e += fpText(qx + 86, qy + 64, number, 8.5, '700', 'start', FP_ACC);
+
+  // meritveni list
+  const my = 200, mx = 30, mw = 520, mh = 250;
+  e += fpRect(mx, my, mw, mh);
+  e += fpText(mx + 12, my + 18, 'MERITVENI LIST', 8.5, '700', 'start', FP_MUT);
+  const geo = measurement ? measureGeo(measurement) : null;
+  if (measurement && geo && geo.cm.length >= 3) {
+    e += planGroup(
+      { ...measurement, spacing: measurement.post_spacing },
+      geo, mx + 14, my + 30, mw - 28, mh - 64, true
+    );
+    e += fpText(mx + 12, my + mh - 8, 'Mere iz fotografije — pred montažo preveri nosilce in višino zaključka.', 7.5, '400', 'start', FP_MUT);
+  } else if (measurement && geo) {
+    e += fpText(mx + mw / 2, my + mh / 2, `${fmtCm(geo.maxSideCm)} · ${num(geo.areaM2)} m²`, 13, '700', 'middle', FP_ACC);
+    e += fpText(mx + 12, my + mh - 8, `Izmera »${measurement.title}« — brez orisa, glej prilogo.`, 7.5, '400', 'start', FP_MUT);
+  } else {
+    e += fpText(mx + mw / 2, my + mh / 2 - 6, 'Za to naročilo še ni izmere.', 10, '600', 'middle', FP_MUT);
+    e += fpText(mx + mw / 2, my + mh / 2 + 10, 'Dodaj fotografijo v »Izmere iz fotografije«.', 8, '400', 'middle', '#a8a29a');
+  }
+
+  // pakirna lista
+  const px = 568, py = 200;
+  e += fpRect(px, py, 196, mh);
+  e += fpText(px + 12, py + 18, 'PAKIRNA LISTA', 8.5, '700', 'start', FP_MUT);
+  const rows = measurement && geo ? sheetQuantities(measurement, geo).slice(0, 6) : [];
+  if (rows.length) {
+    rows.forEach((r, i) => {
+      const iy = py + 40 + i * 30;
+      e += fpRect(px + 10, iy - 9, 10, 10, 'none', FP_INK, 1);
+      e += fpText(px + 26, iy, r.desc.replace(/\s*\(.*?\)\s*/g, ' ').trim().slice(0, 30), 7.8);
+      e += fpText(px + 186, iy, `${num(r.qty)} ${r.unit}`, 8.2, '700', 'end');
+    });
+  } else {
+    e += fpText(px + 12, py + 44, 'Količine se izračunajo iz izmere.', 8, '400', 'start', '#a8a29a');
+  }
+  e += fpLine(px + 10, py + 222, px + 186, py + 222);
+  e += fpText(px + 12, py + 238, 'Prevzeto / naloženo:', 7.5, '600', 'start', FP_MUT);
+
+  // checklist
+  const cy0 = 468, cw = 734, ch = 236;
+  e += fpRect(30, cy0, cw, ch);
+  e += fpText(42, cy0 + 18, 'CHECKLIST MONTAŽE', 8.5, '700', 'start', FP_MUT);
+  e += fpText(752, cy0 + 18, 'vsaka točka = fotografija', 7.5, '400', 'end', FP_MUT);
+  FIELD_CHECKS.forEach((label, i) => {
+    const col = Math.floor(i / 5), row = i % 5;
+    const bx = 44 + col * 360, by = cy0 + 48 + row * 36;
+    const item = (report?.checklist || []).find((c) => c.label === label);
+    if (item?.done) {
+      e += fpRect(bx, by - 11, 13, 13, FP_INK, FP_INK, 2);
+      e += `<path d="M${bx + 3} ${by - 4.5} l3 3.2 l4.4 -5" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>`;
+    } else {
+      e += fpRect(bx, by - 11, 13, 13, 'none', FP_INK, 2);
+    }
+    e += fpText(bx + 22, by, label, 9.5);
+    e += fpRect(bx + 22, by + 7, 300, 16, '#faf7f3', FP_LINE, 2);
+    e += fpText(bx + 26, by + 18, item?.photo ? 'fotografija priložena' : 'foto', 7, '400', 'start', '#a8a29a');
+  });
+
+  // primopredajni zapisnik
+  const sy = 720;
+  e += fpRect(30, sy, cw, 250, '#fcfbf9');
+  e += fpText(42, sy + 18, 'PRIMOPREDAJNI ZAPISNIK', 8.5, '700', 'start', FP_MUT);
+  const lines = [
+    ['Opravljeno delo:', 150, report?.notes || ''],
+    ['Ugotovljene pomanjkljivosti:', 200, report?.issues || ''],
+    ['Rok odprave:', 110, ''],
+    ['Porabljen material / odstopanja:', 215, ''],
+  ];
+  lines.forEach(([label, off, val], i) => {
+    const ly = sy + 42 + i * 20;
+    e += fpText(44, ly, label, 8, '600');
+    e += fpLine(44 + off, ly, 742, ly, '#a8a29a', 0.8);
+    if (val) e += fpText(48 + off, ly - 3, String(val).slice(0, 92), 7.5);
+  });
+  e += fpText(44, sy + 128, 'S podpisom kupec potrjuje prevzem del, prejem navodil za vzdrževanje in 15-letno garancijo na material.', 7.5, '400', 'start', FP_MUT);
+
+  [['Monter / ekipa', schedule?.crew || ''], ['Kupec / naročnik', report?.signed_by || ''], ['Roksal d.o.o.', 'Rok Sal']]
+    .forEach(([role, name], i) => {
+      const sx = 44 + i * 242;
+      if (i === 1 && report?.signature) {
+        e += `<image x="${sx}" y="${sy + 140}" width="180" height="52" preserveAspectRatio="xMidYMid meet" href="${report.signature}"/>`;
+      }
+      e += fpLine(sx, sy + 192, sx + 200, sy + 192, '#57534e', 0.9);
+      e += fpText(sx, sy + 206, role, 7.5, '600', 'start', FP_MUT);
+      e += fpText(sx, sy + 220, name ? name.slice(0, 34) : 'ime, datum, podpis', 7, '400', 'start', name ? FP_INK : '#a8a29a');
+    });
+
+  e += fpLine(16, 1010, W - 16, 1010);
+  e += fpText(34, 1030, 'Roksal d.o.o. · Ljubljanska cesta 24, 4000 Kranj · 04 201 55 20 · info@roksal.si', 7, '400', 'start', FP_MUT);
+  e += fpText(W - 34, 1030, `list 1/1 · natisnjeno ${fmtDate(new Date().toISOString())}`, 7, '400', 'end', FP_MUT);
+
+  return `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Terenski paket ${esc(number)}">
+    <rect width="${W}" height="${H}" fill="#fff"/>${e}</svg>`;
+}
+
+// ── POROČILO O MONTAŽI (A4 pokončno, po zaključku) ──────────────────────────
+function buildFieldReportSvg(ctx) {
+  const W = 794, H = 1123;
+  const { project, client, schedule, report, invoice } = ctx;
+  let e = '';
+  e += `<rect width="${W}" height="${H}" fill="#fff"/>`;
+  e += fpRect(16, 16, W - 32, H - 32, 'none', FP_LINE, 0, 1.2);
+  e += fpText(34, 52, 'ROKSAL', 20, '700');
+  e += fpText(34, 68, 'WPC WOODCORE · KRANJ', 7.5, '600', 'start', FP_ACC, 'letter-spacing="1.2"');
+  e += fpText(W - 34, 44, 'POROČILO O MONTAŽI', 16, '700', 'end');
+  e += fpText(W - 34, 62, `${report?.number || '—'} · zaključeno ${fmtDate(report?.finished_at || new Date().toISOString())}`, 9, '600', 'end', FP_MUT);
+  e += fpLine(16, 82, W - 16, 82);
+
+  const rows = [
+    ['Kupec', client?.name || '—'],
+    ['Naslov', project?.address || '—'],
+    ['Naročilo', project?.title || '—'],
+    ['Ekipa', schedule?.crew || report?.crew || '—'],
+    ['Termin', `${fmtDate(schedule?.date || '')} ${schedule?.time || ''}`],
+    ['Račun', invoice ? `${invoice.number} · ${money(invoice.amount)}` : 'ni pripravljen'],
+  ];
+  e += fpRect(30, 96, 734, 86, '#fcfbf9');
+  rows.forEach(([k, v], i) => {
+    const cx = 42 + (i % 3) * 245;
+    const cy = 116 + Math.floor(i / 3) * 24;
+    e += fpText(cx, cy, k, 7.5, '600', 'start', FP_MUT);
+    e += fpText(cx + 54, cy, String(v).slice(0, 32), 9, '600');
+  });
+
+  // checklist
+  const checks = report?.checklist || [];
+  e += fpRect(30, 196, 734, 190);
+  e += fpText(42, 214, 'CHECKLIST MONTAŽE', 8.5, '700', 'start', FP_MUT);
+  checks.forEach((c, i) => {
+    const col = Math.floor(i / 5), row = i % 5;
+    const bx = 44 + col * 360, by = 240 + row * 27;
+    if (c.done) {
+      e += fpRect(bx, by - 9, 11, 11, FP_INK, FP_INK, 2);
+      e += `<path d="M${bx + 2.5} ${by - 3.5} l2.6 2.8 l3.8 -4.4" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>`;
+    } else {
+      e += fpRect(bx, by - 9, 11, 11, 'none', '#b91c1c', 2);
+    }
+    e += fpText(bx + 18, by, c.label, 9, c.done ? '400' : '600', 'start', c.done ? FP_INK : '#b91c1c');
+  });
+
+  // fotografije
+  const before = report?.photos_before || [];
+  const after = report?.photos_after || [];
+  let py = 402;
+  const drawPhotos = (arr, title, startY) => {
+    let out = fpText(42, startY, title, 8.5, '700', 'start', FP_MUT);
+    const n = Math.min(arr.length, 3);
+    for (let i = 0; i < 3; i++) {
+      const bx = 42 + i * 240, by = startY + 10, bw = 224, bh = 150;
+      if (arr[i]) {
+        out += `<image x="${bx}" y="${by}" width="${bw}" height="${bh}" preserveAspectRatio="xMidYMid slice" href="${arr[i]}"/>`;
+      } else {
+        out += fpRect(bx, by, bw, bh, '#faf7f3', FP_LINE, 3);
+        out += fpText(bx + bw / 2, by + bh / 2, 'ni fotografije', 8, '400', 'middle', '#a8a29a');
+      }
+      out += fpRect(bx, by, bw, bh, 'none', FP_LINE, 3);
+    }
+    return { out, next: startY + 10 + 150 + 24, count: n };
+  };
+  const b1 = drawPhotos(before, `FOTOGRAFIJE PRED MONTAŽO (${before.length})`, py);
+  e += b1.out;
+  const b2 = drawPhotos(after, `FOTOGRAFIJE PO MONTAŽI (${after.length})`, b1.next);
+  e += b2.out;
+
+  // opombe
+  const ny = b2.next;
+  e += fpRect(30, ny, 734, 120);
+  e += fpText(42, ny + 20, 'OPRAVLJENO DELO', 8, '700', 'start', FP_MUT);
+  wrapText(report?.notes || '—', 104).slice(0, 2).forEach((l, i) => e += fpText(42, ny + 38 + i * 14, l, 8.5));
+  e += fpText(42, ny + 78, 'POMANJKLJIVOSTI / ODSTOPANJA', 8, '700', 'start', FP_MUT);
+  wrapText(report?.issues || 'brez pomanjkljivosti', 104).slice(0, 2).forEach((l, i) => e += fpText(42, ny + 94 + i * 14, l, 8.5));
+
+  // podpis
+  const sigY = ny + 134;
+  e += fpRect(30, sigY, 734, 130, '#fcfbf9');
+  e += fpText(42, sigY + 20, 'POTRDITEV PREVZEMA', 8, '700', 'start', FP_MUT);
+  if (report?.signature) {
+    e += `<image x="${44}" y="${sigY + 26}" width="200" height="60" preserveAspectRatio="xMidYMid meet" href="${report.signature}"/>`;
+  }
+  e += fpLine(44, sigY + 96, 300, sigY + 96, '#57534e', 0.9);
+  e += fpText(44, sigY + 110, `Kupec / naročnik${report?.signed_by ? ': ' + report.signed_by : ''}`, 8, '600', 'start', FP_MUT);
+  e += fpLine(430, sigY + 96, 742, sigY + 96, '#57534e', 0.9);
+  e += fpText(430, sigY + 110, 'Roksal d.o.o. · monter / ekipa', 8, '600', 'start', FP_MUT);
+  e += fpText(42, sigY + 124, 'Stranka je prejela navodila za vzdrževanje. Garancija na material: 15 let.', 7.5, '400', 'start', FP_MUT);
+
+  e += fpLine(16, 1010, W - 16, 1010);
+  e += fpText(34, 1030, 'Roksal d.o.o. · Ljubljanska cesta 24, 4000 Kranj · 04 201 55 20 · info@roksal.si', 7, '400', 'start', FP_MUT);
+  e += fpText(W - 34, 1030, `poročilo ${report?.number || ''} · list 1/1`, 7, '400', 'end', FP_MUT);
+
+  return `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Poročilo o montaži">
+    <rect width="${W}" height="${H}" fill="#fff"/>${e}</svg>`;
+}
+
+function printSvg(svg, title) {
+  const w = window.open('', '_blank');
+  if (!w) return toast('Brskalnik je preprečil odpiranje okna — uporabite Prenesi SVG.', 'err');
+  // Dokument sestavimo prek DOM-a, brez gnezdenih oznak v besedilu kode,
+  // zato se enotna datoteka ne more zlomiti v predogledih, ki drugače berejo HTML.
+  const doc = w.document;
+  doc.title = title || 'Roksal';
+  doc.documentElement.lang = 'sl';
+  const st = doc.createElement('style');
+  st.textContent = '@page{size:A4 portrait;margin:6mm}' +
+    'body{margin:0;font-family:Inter,system-ui,sans-serif}svg{width:100%;height:auto}';
+  doc.head.appendChild(st);
+  const holder = doc.createElement('div');
+  holder.innerHTML = svg;
+  doc.body.appendChild(holder);
+  w.focus();
+  setTimeout(() => { try { w.print(); } catch (e) {} }, 350);
+}
+
+function downloadSvg(svg, name) {
+  try {
+    const blob = new Blob([svg], { type: 'image/svg+xml' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = (name || 'roksal').replace(/[^\w\-čšžČŠŽ ]+/g, '').trim().replace(/\s+/g, '-') + '.svg';
+    document.body.appendChild(a); a.click(); a.remove();
+    toast('Datoteka je prenesena.');
+  } catch (e) { toast('Prenos ni mogoč v tem predogledu — uporabite Natisni.', 'err'); }
+}
+
+// ── modal: predogled terenskega paketa ──────────────────────────────────────
+async function openFieldPack(projectId, scheduleId) {
+  await loadFieldData();
+  const ctx = fieldContext(projectId, scheduleId);
+  if (!ctx.project && !ctx.schedule) return toast('Ni podatkov za paket.', 'err');
+
+  const svg = buildFieldPackSvg(ctx);
+  const m = openModal({
+    title: 'Terenski paket',
+    subtitle: `${ctx.report?.number || nextMnNumber()} · ${ctx.project?.title || ''}`,
+    size: 'full',
+    body: `<div class="pack-note">${icon('alert', 15)}
+        <div>En list za ekipo: meritveni list, pakirna lista, checklista in primopredajni zapisnik.
+        Natisnite ga ali pošljite ekipi — QR vodi nazaj v evidenco montaže.</div></div>
+      <div class="pack-preview" id="pack-preview">${svg}</div>`,
+    footer: `<button class="btn btn-ghost" data-close>Zapri</button>
+             <button class="btn btn-ghost" id="pack-svg">${icon('arrow', 15)} Prenesi SVG</button>
+             <button class="btn btn-primary" id="pack-print">${icon('file', 15)} Natisni / PDF</button>`,
+  });
+  m.querySelector('#pack-print').addEventListener('click', () => printSvg(svg, `Terenski paket ${ctx.report?.number || ''}`));
+  m.querySelector('#pack-svg').addEventListener('click', () => downloadSvg(svg, `terenski-paket-${ctx.project?.title || 'roksal'}`));
+}
+
+// ── modal: evidenca montaže ─────────────────────────────────────────────────
+async function openFieldReport(scheduleId) {
+  await loadFieldData();
+  const schedule = (S.data.schedule || []).find((s) => s.id === Number(scheduleId));
+  if (!schedule) return toast('Termin ne obstaja.', 'err');
+  const ctx = fieldContext(schedule.project_id, scheduleId);
+  const rep = ctx.report;
+  const st = {
+    checklist: FIELD_CHECKS.map((label, i) => {
+      const found = (rep?.checklist || []).find((c) => c.label === label);
+      return { key: 'c' + i, label, done: !!(found && found.done), photo: found?.photo || '' };
+    }),
+    before: [...(rep?.photos_before || [])],
+    after: [...(rep?.photos_after || [])],
+    signature: rep?.signature || '',
+    signedBy: rep?.signed_by || '',
+    issues: rep?.issues || '',
+    notes: rep?.notes || '',
+    invoice: true,
+  };
+
+  const body = `
+    <div class="fr-grid">
+      <div class="stack">
+        <div class="card">
+          <div class="card-head"><h3>${esc(ctx.project?.title || 'Montaža')}</h3>
+            <span class="badge b-blue" style="margin-left:auto">${esc(schedule.crew || 'brez ekipe')}</span></div>
+          <div class="card-body">
+            <div class="fr-meta">
+              <div><span>Kupec</span><b>${esc(ctx.client?.name || '—')}</b></div>
+              <div><span>Naslov</span><b>${esc(ctx.project?.address || '—')}</b></div>
+              <div><span>Termin</span><b>${fmtDate(schedule.date)} ${esc(schedule.time || '')}</b></div>
+              <div><span>Telefon</span><b>${esc(ctx.client?.phone || '—')}</b></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h3>Checklista</h3>
+            <span class="muted" style="margin-left:auto;font-size:12px" id="fr-check-count"></span></div>
+          <div class="card-body" style="padding:6px 0">
+            <div id="fr-checks"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h3>Fotografije</h3></div>
+          <div class="card-body">
+            <div class="fr-photos-head"><b>Pred montažo</b>
+              <button class="btn btn-ghost btn-sm" data-add-photos="before">${icon('plus', 13)} Dodaj</button></div>
+            <div class="fr-photo-grid" id="fr-before"></div>
+            <div class="fr-photos-head" style="margin-top:14px"><b>Po montaži</b>
+              <button class="btn btn-ghost btn-sm" data-add-photos="after">${icon('plus', 13)} Dodaj</button></div>
+            <div class="fr-photo-grid" id="fr-after"></div>
+            <input type="file" accept="image/*" multiple class="hidden" id="fr-file-before" />
+            <input type="file" accept="image/*" multiple class="hidden" id="fr-file-after" />
+          </div>
+        </div>
+      </div>
+
+      <div class="stack">
+        <div class="card">
+          <div class="card-head"><h3>Podpis kupca</h3>
+            <button class="btn btn-ghost btn-sm" id="sig-clear" style="margin-left:auto">Počisti</button></div>
+          <div class="card-body">
+            <div class="sig-wrap"><canvas id="sig-pad" width="640" height="220"></canvas>
+              <span class="sig-hint" id="sig-hint">podpiši s prstom ali miško</span></div>
+            <div class="field" style="margin-top:10px;margin-bottom:0"><label>Ime podpisnika</label>
+              <input class="input" id="fr-signed-by" value="${esc(st.signedBy)}" placeholder="npr. Marko Zupan" /></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h3>Zaključek</h3></div>
+          <div class="card-body">
+            <div class="field"><label>Opravljeno delo (opombe)</label>
+              <textarea class="input" id="fr-notes" placeholder="Kaj je bilo narejeno …">${esc(st.notes)}</textarea></div>
+            <div class="field"><label>Pomanjkljivosti / odstopanja</label>
+              <textarea class="input" id="fr-issues" placeholder="npr. manjka 1 deska, dokup 2 m">${esc(st.issues)}</textarea></div>
+            <label class="fr-check-row" style="border:0;padding:4px 0">
+              <input type="checkbox" id="fr-invoice" ${st.invoice ? 'checked' : ''} />
+              <span>Ob zaključku pripravi račun iz ponudbe${ctx.quote ? ` (${money(ctx.quote.total)})` : ' (ni sprejete ponudbe)'}</span>
+            </label>
+            <div class="hint" style="margin-top:6px">Zaključek označi termin kot opravljen; če so vse montaže naročila opravljene, se naročilo zaključi.</div>
+          </div>
+        </div>
+      </div>
+    </div>`;
+
+  const m = openModal({
+    title: 'Evidenca montaže',
+    subtitle: `${rep?.number || nextMnNumber()} · ${ctx.project?.title || ''}`,
+    size: 'full',
+    body,
+    footer: `<button class="btn btn-ghost" data-close>Prekliči</button>
+             <button class="btn btn-ghost" id="fr-pack">${icon('file', 15)} Terenski paket</button>
+             <button class="btn btn-ghost" id="fr-save">Shrani osnutek</button>
+             <button class="btn btn-primary" id="fr-finish">${icon('check', 15)} Zaključi montažo</button>`,
+  });
+
+  // ── checklista
+  const checksBox = m.querySelector('#fr-checks');
+  const renderChecks = () => {
+    checksBox.innerHTML = st.checklist.map((c, i) => `
+      <label class="fr-check-row">
+        <input type="checkbox" data-chk="${i}" ${c.done ? 'checked' : ''} />
+        <span>${esc(c.label)}</span>
+        <button class="btn btn-ghost btn-sm" data-chk-photo="${i}" title="Dodaj fotografijo k točki">
+          ${c.photo ? icon('check', 13) + ' foto' : icon('plus', 13)}
+        </button>
+        ${c.photo ? `<img class="fr-mini" src="${c.photo}" alt="" />` : ''}
+      </label>`).join('');
+    const done = st.checklist.filter((c) => c.done).length;
+    m.querySelector('#fr-check-count').textContent = `${done}/${st.checklist.length} opravljeno`;
+    checksBox.querySelectorAll('[data-chk]').forEach((cb) => cb.addEventListener('change', (ev) => {
+      st.checklist[Number(ev.target.dataset.chk)].done = ev.target.checked;
+      const done = st.checklist.filter((c) => c.done).length;
+      m.querySelector('#fr-check-count').textContent = `${done}/${st.checklist.length} opravljeno`;
+    }));
+    checksBox.querySelectorAll('[data-chk-photo]').forEach((b) => b.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      const i = Number(b.dataset.chkPhoto);
+      pickPhoto(false).then((data) => {
+        if (!data) return;
+        st.checklist[i].photo = data;
+        st.checklist[i].done = true;
+        renderChecks();
+      });
+    }));
+  };
+
+  // ── fotografije
+  const renderPhotos = () => {
+    ['before', 'after'].forEach((kind) => {
+      const grid = m.querySelector(kind === 'before' ? '#fr-before' : '#fr-after');
+      const arr = st[kind];
+      grid.innerHTML = arr.length
+        ? arr.map((src, i) => `<div class="fr-photo"><img src="${src}" alt="" />
+            <button data-del-photo="${kind}:${i}" title="Odstrani">${icon('x', 12)}</button></div>`).join('')
+        : `<div class="fr-photo empty">ni fotografije</div>`;
+      grid.querySelectorAll('[data-del-photo]').forEach((b) => b.addEventListener('click', () => {
+        const [k, i] = b.dataset.delPhoto.split(':');
+        st[k].splice(Number(i), 1);
+        renderPhotos();
+      }));
+    });
+  };
+
+  function pickPhoto(single = true) {
+    return new Promise((resolve) => {
+      const inp = document.createElement('input');
+      inp.type = 'file';
+      inp.accept = 'image/*';
+      if (!single) inp.multiple = false;
+      inp.onchange = () => {
+        const file = inp.files?.[0];
+        if (!file) return resolve('');
+        const r = new FileReader();
+        r.onload = () => {
+          const im = new Image();
+          im.onload = () => {
+            const maxW = 760;
+            const sc = Math.min(1, maxW / im.naturalWidth);
+            const c = document.createElement('canvas');
+            c.width = Math.round(im.naturalWidth * sc);
+            c.height = Math.round(im.naturalHeight * sc);
+            c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+            resolve(c.toDataURL('image/jpeg', 0.72));
+          };
+          im.src = r.result;
+        };
+        r.readAsDataURL(file);
+      };
+      inp.click();
+    });
+  }
+
+  async function pickMany(kind) {
+    const inp = m.querySelector(kind === 'before' ? '#fr-file-before' : '#fr-file-after');
+    const files = Array.from(inp.files || []);
+    for (const file of files) {
+      // eslint-disable-next-line no-await-in-loop
+      const data = await new Promise((resolve) => {
+        const r = new FileReader();
+        r.onload = () => {
+          const im = new Image();
+          im.onload = () => {
+            const maxW = 760;
+            const sc = Math.min(1, maxW / im.naturalWidth);
+            const c = document.createElement('canvas');
+            c.width = Math.round(im.naturalWidth * sc);
+            c.height = Math.round(im.naturalHeight * sc);
+            c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+            resolve(c.toDataURL('image/jpeg', 0.72));
+          };
+          im.src = r.result;
+        };
+        r.readAsDataURL(file);
+      });
+      st[kind].push(data);
+    }
+    inp.value = '';
+    renderPhotos();
+  }
+
+  m.querySelectorAll('[data-add-photos]').forEach((b) => b.addEventListener('click', () => {
+    const kind = b.dataset.addPhotos;
+    m.querySelector(kind === 'before' ? '#fr-file-before' : '#fr-file-after').click();
+  }));
+  m.querySelector('#fr-file-before').addEventListener('change', () => pickMany('before'));
+  m.querySelector('#fr-file-after').addEventListener('change', () => pickMany('after'));
+
+  // ── podpis
+  const pad = m.querySelector('#sig-pad');
+  const sctx = pad.getContext('2d');
+  sctx.lineWidth = 2.4;
+  sctx.lineCap = 'round';
+  sctx.strokeStyle = '#1c1917';
+  let drawing = false, hasInk = false, last = null;
+  const hint = m.querySelector('#sig-hint');
+  const padPos = (ev) => {
+    const r = pad.getBoundingClientRect();
+    return { x: ((ev.clientX - r.left) / r.width) * pad.width, y: ((ev.clientY - r.top) / r.height) * pad.height };
+  };
+  const loadSig = () => {
+    if (!st.signature) return;
+    const im = new Image();
+    im.onload = () => {
+      sctx.clearRect(0, 0, pad.width, pad.height);
+      sctx.drawImage(im, 0, 0, pad.width, pad.height);
+      hasInk = true;
+      hint.classList.add('hidden');
+    };
+    im.src = st.signature;
+  };
+  pad.addEventListener('pointerdown', (ev) => {
+    drawing = true;
+    last = padPos(ev);
+    pad.setPointerCapture?.(ev.pointerId);
+    hint.classList.add('hidden');
+  });
+  pad.addEventListener('pointermove', (ev) => {
+    if (!drawing) return;
+    const p = padPos(ev);
+    sctx.beginPath();
+    sctx.moveTo(last.x, last.y);
+    sctx.lineTo(p.x, p.y);
+    sctx.stroke();
+    last = p;
+    hasInk = true;
+  });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach((e) => pad.addEventListener(e, () => { drawing = false; }));
+  m.querySelector('#sig-clear').addEventListener('click', () => {
+    sctx.clearRect(0, 0, pad.width, pad.height);
+    hasInk = false;
+    st.signature = '';
+    hint.classList.remove('hidden');
+  });
+  loadSig();
+
+  // ── shranjevanje
+  const collect = () => ({
+    checklist: st.checklist,
+    photos_before: st.before,
+    photos_after: st.after,
+    signature: hasInk ? pad.toDataURL('image/png') : '',
+    signed_by: m.querySelector('#fr-signed-by').value.trim(),
+    issues: m.querySelector('#fr-issues').value,
+    notes: m.querySelector('#fr-notes').value,
+    crew: schedule.crew || '',
+    schedule_id: schedule.id,
+    project_id: schedule.project_id || '',
+    number: rep?.number || nextMnNumber(),
+  });
+
+  async function saveReport(finish) {
+    const payload = collect();
+    payload.finished_at = finish ? new Date().toISOString().slice(0, 19).replace('T', ' ') : '';
+    let saved;
+    if (rep) saved = await api(`/field_reports/${rep.id}`, { method: 'PUT', body: payload });
+    else saved = await api('/field_reports', { method: 'POST', body: payload });
+    S.data.field_reports = null;
+    return saved;
+  }
+
+  m.querySelector('#fr-save').addEventListener('click', async () => {
+    const btn = m.querySelector('#fr-save');
+    btn.disabled = true;
+    try {
+      await saveReport(false);
+      toast('Osnutek evidence je shranjen.');
+      closeModal();
+      if (currentRoute() === 'schedule') renderListPage(ALL_CFG.schedule);
+    } catch (e) { toast(e.message, 'err'); }
+    btn.disabled = false;
+  });
+
+  m.querySelector('#fr-pack').addEventListener('click', () => {
+    const svg = buildFieldPackSvg(fieldContext(schedule.project_id, schedule.id));
+    printSvg(svg, 'Terenski paket');
+  });
+
+  m.querySelector('#fr-finish').addEventListener('click', async () => {
+    const btn = m.querySelector('#fr-finish');
+    if (!hasInk && !st.signature) return toast('Dodajte podpis kupca (ali shranite kot osnutek).', 'err');
+    if (!m.querySelector('#fr-signed-by').value.trim()) return toast('Vnesite ime podpisnika.', 'err');
+    btn.disabled = true; btn.textContent = 'Zaključujem …';
+    try {
+      const saved = await saveReport(true);
+      // termin → opravljeno
+      await api(`/schedule/${schedule.id}`, { method: 'PUT', body: { ...schedule, status: 'opravljeno' } });
+      S.data.schedule = null;
+
+      // vsi termini montaže tega naročila opravljeni? → naročilo zaključeno
+      await loadResource('schedule', true).catch(() => {});
+      const sc = (S.data.schedule || []).filter((s) => Number(s.project_id) === Number(schedule.project_id));
+      const work = sc.filter((s) => s.type !== 'ogled');
+      const allDone = work.length > 0 && work.every((s) => s.status === 'opravljeno');
+      if (allDone && schedule.project_id) {
+        await api(`/projects/${schedule.project_id}`, { method: 'PUT', body: { ...(ctx.project || {}), status: 'zakljuceno' } });
+        S.data.projects = null;
+      }
+
+      // račun iz sprejete ponudbe
+      let invoice = null;
+      if (m.querySelector('#fr-invoice').checked && ctx.quote && schedule.project_id) {
+        if (!S.data.invoices) await loadResource('invoices').catch(() => {});
+        const nums = (S.data.invoices || []).map((i) => String(i.number || '').match(/(\d+)$/)).filter(Boolean).map((x) => Number(x[1]));
+        const nextN = (nums.length ? Math.max(...nums) : 0) + 1;
+        const due = new Date(Date.now() + 8 * 864e5).toISOString().slice(0, 10);
+        invoice = await api('/invoices', {
+          method: 'POST',
+          body: {
+            project_id: schedule.project_id,
+            client_id: ctx.project?.client_id || '',
+            number: `RAČ-${new Date().getFullYear()}-${String(nextN).padStart(3, '0')}`,
+            amount: Math.round((ctx.quote.total || 0) * 100) / 100,
+            status: 'izdan',
+            issued_date: new Date().toISOString().slice(0, 10),
+            due_date: due,
+          },
+        });
+        S.data.invoices = null;
+        if (saved?.id) {
+          await api(`/field_reports/${saved.id}`, { method: 'PUT', body: { ...saved, invoice_id: invoice.id } });
+          S.data.field_reports = null;
+        }
+      }
+
+      // poročilo za tisk
+      await loadFieldData();
+      const freshCtx = fieldContext(schedule.project_id, schedule.id);
+      const svg = buildFieldReportSvg(freshCtx);
+      closeModal();
+      openModal({
+        title: 'Montaža zaključena',
+        subtitle: `${saved?.number || ''} · ${ctx.project?.title || ''}`,
+        size: 'full',
+        body: `<div class="pack-note">${icon('check', 15)}
+            <div>Termin je označen kot <b>opravljeno</b>.${allDone ? ' Naročilo je <b>zaključeno</b>.' : ''}
+            ${invoice ? ` Pripravljen račun <b>${esc(invoice.number)}</b> (${money(invoice.amount)}).` : ''}</div></div>
+          <div class="pack-preview">${svg}</div>`,
+        footer: `<button class="btn btn-ghost" data-close>Zapri</button>
+                 <button class="btn btn-ghost" id="fr-dl">${icon('arrow', 15)} Prenesi SVG</button>
+                 <button class="btn btn-primary" id="fr-print">${icon('file', 15)} Natisni / PDF</button>`,
+      });
+      const mm = document.getElementById('modal-root');
+      mm.querySelector('#fr-print').addEventListener('click', () => printSvg(svg, 'Poročilo o montaži'));
+      mm.querySelector('#fr-dl').addEventListener('click', () => downloadSvg(svg, `porocilo-${saved?.number || 'montaza'}`));
+      toast('Montaža zaključena.');
+      if (currentRoute() === 'schedule') renderListPage(ALL_CFG.schedule);
+      if (currentRoute() === 'invoices') renderListPage(ALL_CFG.invoices);
+    } catch (e) {
+      toast(e.message, 'err');
+      btn.disabled = false;
+      btn.innerHTML = `${icon('check', 15)} Zaključi montažo`;
+    }
+  });
+
+  renderChecks();
+  renderPhotos();
+}

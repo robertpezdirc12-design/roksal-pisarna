@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  preveri:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Namestitev odvisnosti
+        run: npm ci --no-audit --no-fund
+
+      - name: Sintaksa (server, baza, gradnja)
+        run: |
+          node --check server.js
+          node --check db.js
+          node --check build-local-api.js
+          node --check build-standalone.js
+
+      - name: Sintaksa (odjemalec)
+        run: |
+          for f in public/*.js; do node --check "$f"; done
+
+      - name: Zagon strežnika in preverjanje zdravja
+        run: |
+          node server.js & echo $! > /tmp/roksal.pid
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3000/api/health; then ok=1; break; fi
+            sleep 1
+          done
+          test "${ok:-0}" = 1
+
+      - name: Prenos brskalnika Playwright
+        run: npx playwright install --with-deps chromium
+
+      - name: Celotni tokovi (e2e)
+        run: node e2e.js
+
+      - name: Gradnja samostojne različice
+        run: |
+          node build-local-api.js
+          node build-standalone.js
+          ls -lh public/local-api.js standalone/Roksal-demo.html
+
+      - name: Ustavi strežnik
+        if: always()
+        run: kill "$(cat /tmp/roksal.pid)" 2>/dev/null || true

@@ -63,6 +63,7 @@ jobs:
           node tests/field-write-scope.test.js
           node tests/field-write-demo.test.js
           node tests/offline-ownership.test.js
+          node tests/offline-storage.test.js
           node tests/stock-adjust.test.js
           node tests/stock-adjust-ui.test.js
           node tests/search-scope.test.js

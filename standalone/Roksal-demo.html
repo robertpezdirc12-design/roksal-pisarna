@@ -19544,7 +19544,7 @@ const OQ = (() => {
     if (dbp) return dbp;
     dbp = new Promise((resolve) => {
       try {
-        if (!window.indexedDB) { usingMemory = true; return resolve(null); }
+        if (!window.indexedDB) { usingMemory = true; memory = lsRead(); return resolve(null); }
         const req = indexedDB.open(DB_NAME, 1);
         req.onupgradeneeded = () => {
           const db = req.result;
@@ -19554,10 +19554,10 @@ const OQ = (() => {
           }
         };
         req.onsuccess = () => resolve(req.result);
-        req.onerror = () => { usingMemory = true; resolve(null); };
-        req.onblocked = () => { usingMemory = true; resolve(null); };
+        req.onerror = () => { usingMemory = true; memory = lsRead(); resolve(null); };
+        req.onblocked = () => { usingMemory = true; memory = lsRead(); resolve(null); };
       } catch (e) {
-        usingMemory = true;
+        usingMemory = true; memory = lsRead();
         resolve(null);
       }
     });
@@ -19568,7 +19568,7 @@ const OQ = (() => {
     try { return JSON.parse(localStorage.getItem(LS_KEY) || '[]'); } catch (e) { return []; }
   }
   function lsWrite(rows) {
-    try { localStorage.setItem(LS_KEY, JSON.stringify(rows)); } catch (e) { /* polno/zasebno */ }
+    localStorage.setItem(LS_KEY, JSON.stringify(rows));
   }
 
   function emit() {
@@ -19601,31 +19601,30 @@ const OQ = (() => {
       tries: 0,
       error: '',
     };
-    if (usingMemory) {
+    const fail = () => new Error('Vnosa ni bilo mogoče shraniti v telefon. Ne zapiraj obrazca; preveri prostor in povezavo.');
+    const db = await open();
+    if (!db) {
       row.id = 'm' + Date.now() + Math.random().toString(36).slice(2, 6);
-      memory.push(row); lsWrite(memory); emit();
+      const next = [...memory, row];
+      try { lsWrite(next); } catch (e) { throw fail(); }
+      memory = next; emit();
       return row;
     }
     try {
       const id = await new Promise((resolve, reject) => {
-        const req = open().then((db) => {
-          if (!db) return reject(new Error('no-idb'));
-          const t = db.transaction(STORE, 'readwrite');
-          const r = t.objectStore(STORE).add(row);
-          r.onsuccess = () => resolve(r.result);
-          r.onerror = () => reject(r.error);
-        });
-        req.catch(reject);
+        const t = db.transaction(STORE, 'readwrite');
+        const req = t.objectStore(STORE).add(row);
+        let id;
+        req.onsuccess = () => { id = req.result; };
+        t.oncomplete = () => resolve(id);
+        t.onerror = () => reject(t.error || req.error);
+        t.onabort = () => reject(t.error || req.error);
       });
-      row.id = id;
-      emit();
-      return row;
+      row.id = id; emit(); return row;
     } catch (e) {
-      // IndexedDB ni na voljo (zasebni način, kvota) → vsaj localStorage
-      usingMemory = true;
-      row.id = 'm' + Date.now() + Math.random().toString(36).slice(2, 6);
-      memory.push(row); lsWrite(memory); emit();
-      return row;
+      // Če obstoječa baza odpove (npr. kvota), ne preklopimo na drugo vrsto,
+      // saj bi s tem skrili čakajoče vnose in lahko izgubili podatke.
+      throw fail();
     }
   }
 
@@ -19679,7 +19678,7 @@ const OQ = (() => {
   }
 
   async function clear() {
-    memory = []; lsWrite(memory);
+    memory = []; try { lsWrite(memory); } catch (e) { /* ni rezervne shrambe */ }
     try {
       const db = await open();
       if (db) await new Promise((res) => {

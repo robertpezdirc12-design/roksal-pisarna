@@ -62,6 +62,10 @@ kaj peljem (A4 paket), evidenca in sporočilo v pisarno; veliki gumbi in pošten
 **Skica s terena** — monter riše s prstom po praznem listu, orodja pa vstavljajo stebre, deske, dimenzije
 in simbole; shrani, natisne A4 ali kopira povzetek (glej v3.0).
 
+**Montaža** — monterjev priročnik za objekt: pogoji pred začetkom (temperatura pod +5 °C ni dovoljena,
+padec ≥ 1 cm/m, beton ≥ 6 cm), izračun desk, letev, distančnikov in stebrov po profilih ter opomniki,
+ki jih narekujejo uradna navodila (5° rez, alu cev, 3 cm od roba); rezultat se zapiše v evidenco ali natisne A4 (glej v3.6).
+
 **Meritveni listi** — natisljivi A4 listi za **fasado, ograjo in teraso** za monterja brez telefona:
 mere, skica v mreži 5 mm, kontrolni seznam in podpis; izpolnjen list se vnese v zajem ali skico (glej v3.2).
 

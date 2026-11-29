@@ -5,6 +5,38 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.6.0 — 29. 11. 2026
+
+**Tema:** monter dobi na telefon priročnik za objekt — ali sme začeti, koliko materiala in kaj pri tej meri velja.
+
+### Nove zmogljivosti
+
+* **Stran »Montaža«** (`public/montaza.js`, `#/montaza`) — v meniju monterja za *Meritvenimi listi*,
+  na »Moj dan« med hitrimi gumbi. Deluje tudi brez povezave.
+* **Pogoji pred začetkom** — temperatura (pod **+5 °C** montaža ni dovoljena), padec (**≥ 1 cm/m**),
+  podlaga (beton **≥ 6 cm**, gramoz, ravna plošča), skladiščenje, reža med deskami **5–6 mm**,
+  letve **30–35 cm**, zaključna letev ob zidu. Rezultat: »Pogoji so izpolnjeni« ali seznam, kaj manjka.
+* **Izračun terase** — deske, letve 2,2 m, distančniki, vijaki, zaključna letev in **rezerva za
+  raztezek po tabeli iz navodil** glede na temperaturo ob montaži (−5 °C → 8 mm, 20 °C → 5 mm na 4 m).
+  Opomniki: prečno na padec → rez **5°** in luknje **fi 4,2 mm**; dolžinski spoj → dve deski v nasprotni
+  smeri in alu cev 3 cm daljša.
+* **Izračun ograje** — stebri po profilih (ROMB-67 **145 cm**, POLNA-128 **110 cm**, DESKA-150 **133 cm**),
+  število desk in ročaja; opomniki (alu cev obvezna, predvrtanje +1 mm, vijak 3 cm od roba reza pri spoju).
+* **Fasada** — referenčne kartice: letve 4×6 na 70–80 cm, skupna debelina romba 7,1 cm, polna deska 100,
+  Kubo alu cevi, pravilo »luknja večja od vijaka«.
+* **Zapiši v evidenco** — pogoji in izračun se shranijo kot poročilo s terena (pisarna ga vidi);
+  brez signala gre zapis v čakalno vrsto. **Natisni A4** — en list s pogoji, izračunom in podpisi.
+
+### Popravki
+
+* **Moj dan** je počasno nalaganje lahko prepisalo stran, na katero se je monter že premaknil
+  (zdaj preveri, ali je še na svojem zaslonu).
+* Raztezek in ostala pravila so prepisana iz uradnih navodil Roksala, ne iz splošnih izkušenj.
+
+Podrobnosti: [`MONTAZA-v3.6.md`](MONTAZA-v3.6.md).
+
+---
+
 ## v3.5.0 — 29. 11. 2026
 
 **Tema:** aplikacija se preseli v oblak — ista koda, ista gesla, iste strani.

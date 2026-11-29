@@ -247,6 +247,10 @@ async function renderDay() {
   const dateLabel = new Date().toLocaleDateString('sl-SI', { weekday: 'long', day: 'numeric', month: 'long' });
   const firstName = String((S.user && S.user.name) || '').split(' ')[0];
 
+  // med nalaganjem se je monter morda že premaknil na drugo stran —
+  // takrat tega zaslona ne smemo narisati čez tistega, ki ga gleda
+  if (typeof currentRoute === 'function' && currentRoute() !== 'dan') return;
+
   view.innerHTML = `
     <div class="day-wrap">
       <div class="day-hero">
@@ -268,6 +272,7 @@ async function renderDay() {
           <a class="day-quick-btn" href="#/capture">${icon('camera', 18)}<span>Nov zajem</span></a>
           <a class="day-quick-btn" href="#/sketch">${icon('pen', 18)}<span>Skica</span></a>
           <a class="day-quick-btn" href="#/forms">${icon('clipboard', 18)}<span>Meritveni listi</span></a>
+          <a class="day-quick-btn" href="#/montaza">${icon('wrench', 18)}<span>Pogoji in izračun</span></a>
           <button type="button" class="day-quick-btn" id="day-msg-quick">${icon('mail', 18)}<span>Sporoči</span></button>
         </div>
       </div>

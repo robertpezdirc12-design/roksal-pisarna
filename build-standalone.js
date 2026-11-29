@@ -24,6 +24,7 @@ const accountingjs = read('accounting.js');
 const capturejs = read('capture.js');
 const sketchjs = read('sketch.js');
 const formsjs = read('forms.js');
+const montazajs = read('montaza.js');
 const dayjs = read('day.js');
 const offlineq = read('offline-queue.js');
 
@@ -70,6 +71,7 @@ ${accountingjs}
 ${capturejs}
 ${sketchjs}
 ${formsjs}
+${montazajs}
 ${offlineq}
 ${dayjs}
   </script>

@@ -12,7 +12,7 @@ const store = {
 };
 
 // ── stanje ───────────────────────────────────────────────────────────────────
-const APP_VERSION = 'v3.5';
+const APP_VERSION = 'v3.6';
 
 const S = {
   token: store.get('roksal_token') || null,
@@ -689,6 +689,7 @@ const NAV = [
   { key: 'capture', label: 'Zajem s terena', icon: 'camera' },
   { key: 'sketch', label: 'Skica s terena', icon: 'pen' },
   { key: 'forms', label: 'Meritveni listi', icon: 'clipboard' },
+  { key: 'montaza', label: 'Montaža', icon: 'wrench' },
   { key: 'projects', label: 'Naročila', icon: 'folder' },
   { key: 'clients', label: 'Kupci', icon: 'users' },
   { key: 'quotes', label: 'Ponudbe', icon: 'file' },
@@ -702,7 +703,7 @@ const NAV = [
   { key: 'invoices', label: 'Računi', icon: 'receipt' },
 ];
 const NAV_ROLE = {
-  monter: ['dan', 'capture', 'sketch', 'forms', 'schedule', 'planer', 'materials', 'dashboard'],
+  monter: ['dan', 'capture', 'sketch', 'forms', 'montaza', 'schedule', 'planer', 'materials', 'dashboard'],
   racunovodja: ['dashboard', 'projects', 'clients', 'quotes', 'schedule', 'planer', 'margins', 'materials', 'orders', 'invoices'],
 };
 function navForRole() {
@@ -1267,6 +1268,7 @@ const ROUTE_VIEWS = {
   capture: () => (typeof renderCapture === 'function' ? renderCapture() : missingModule('capture.js')),
   sketch: () => (typeof renderSketch === 'function' ? renderSketch() : missingModule('sketch.js')),
   forms: () => (typeof renderForms === 'function' ? renderForms() : missingModule('forms.js')),
+  montaza: () => (typeof renderMontaza === 'function' ? renderMontaza() : missingModule('montaza.js')),
   projects: () => renderListPage(PROJECT_CFG),
   clients: () => renderClients(),
   quotes: () => renderListPage(QUOTE_CFG),
@@ -1285,6 +1287,7 @@ const CRUMBS = {
   schedule: 'Dobave in montaže', planer: 'Planer — teden in ekipe', margins: 'Čas in marža — ure, stroški, marža', materials: 'Skladišče', orders: 'Naročilnice — dobava materiala', invoices: 'Računi', measure: 'Izmere iz fotografije',
   workshop: 'Delavnica — risbe in razrez',
   sketch: 'Skica s terena — ročno risanje z orodji, ki vstavljajo',
+  montaza: 'Montaža — pogoji, razmiki in izračun za objekt',
 };
 
 function currentRoute() {

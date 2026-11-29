@@ -8250,7 +8250,7 @@ const store = {
 };
 
 // ── stanje ───────────────────────────────────────────────────────────────────
-const APP_VERSION = 'v3.8';
+const APP_VERSION = 'v3.8.1';
 
 const S = {
   token: store.get('roksal_token') || null,
@@ -16569,11 +16569,12 @@ function claimSvg(c, photos) {
   });
 
   e += fpText(34, 214, 'OPIS PRIJAVE', 8.5, '700', 'start', FP_MUT);
-  e += fpRect(30, 224, 734, 92, '#fff');
-  const desc = wrapText(c.description || '—', 104).slice(0, 6);
-  desc.forEach((l, i) => e += fpText(42, 244 + i * 14, l, 9));
+  const descLines = wrapText(c.description || '—', 104).slice(0, 8);
+  const descH = Math.max(64, 26 + descLines.length * 14);
+  e += fpRect(30, 224, 734, descH, '#fff');
+  descLines.forEach((l, i) => e += fpText(42, 244 + i * 14, l, 9));
+  let y = 224 + descH + 30;
 
-  let y = 332;
   const pics = (photos || []).slice(0, 3);
   if (pics.length) {
     e += fpText(34, y, 'FOTOGRAFIJE', 8.5, '700', 'start', FP_MUT);
@@ -16586,15 +16587,19 @@ function claimSvg(c, photos) {
   }
 
   e += fpText(34, y, 'REŠITEV / ODGOVOR STRANKI', 8.5, '700', 'start', FP_MUT);
-  e += fpRect(30, y + 10, 734, 84, '#fff');
-  wrapText(c.resolution || 'v obdelavi', 104).slice(0, 5).forEach((l, i) => e += fpText(42, y + 30 + i * 14, l, 9));
-  if (c.resolved_by) e += fpText(42, y + 84, `${c.resolved_by} · ${fmtDate(c.resolved_at)}`, 8, '400', 'start', FP_MUT);
+  const resLines = wrapText(c.resolution || 'v obdelavi', 104).slice(0, 6);
+  const resH = Math.max(64, 26 + resLines.length * 14);
+  e += fpRect(30, y + 10, 734, resH, '#fff');
+  resLines.forEach((l, i) => e += fpText(42, y + 30 + i * 14, l, 9));
+  if (c.resolved_by) e += fpText(42, y + 22 + resH, `${c.resolved_by} · ${fmtDate(c.resolved_at)}`, 8, '400', 'start', FP_MUT);
+  y += resH + 40;
 
-  const sy = y + 140;
-  e += fpLine(42, sy + 40, 330, sy + 40, FP_MUT, 0.9);
-  e += fpText(42, sy + 54, 'Stranka / naročnik', 8, '600', 'start', FP_MUT);
-  e += fpLine(430, sy + 40, 742, sy + 40, FP_MUT, 0.9);
-  e += fpText(430, sy + 54, 'Roksal d.o.o.', 8, '600', 'start', FP_MUT);
+  e += fpText(34, y, 'Zapisnik je povzetek prijave; garancijski pogoji so na garancijskem listu.', 8, '400', 'start', FP_MUT);
+  const sy = Math.min(Math.max(y + 70, 800), 920);
+  e += fpLine(42, sy, 330, sy, FP_MUT, 0.9);
+  e += fpText(42, sy + 14, 'Stranka / naročnik', 8, '600', 'start', FP_MUT);
+  e += fpLine(430, sy, 742, sy, FP_MUT, 0.9);
+  e += fpText(430, sy + 14, 'Roksal d.o.o.', 8, '600', 'start', FP_MUT);
 
   e += fpLine(16, 1044, W - 16, 1044);
   e += fpText(34, 1062, 'Roksal d.o.o. · Ljubljanska cesta 24, 4000 Kranj · 04 201 55 20 · info@roksal.com', 7, '400', 'start', FP_MUT);

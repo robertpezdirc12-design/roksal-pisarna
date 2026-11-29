@@ -5,6 +5,12 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.8.1 — 29. 11. 2026
+
+**Popravek postavitve.** Zapisnik o garancijski prijavi (A4) je imel preveliki okvir opisa in
+rešitve ter podpisa previsoko — zdaj se višina okvirov prilagodi besedilu, podpisa sta pri dnu
+lista in pod njima je opomba, da so veljavni pogoji na garancijskem listu.
+
 ## v3.8.0 — 29. 11. 2026
 
 **Tema:** kar se zgubi med terenom in pisarno — ostanek materiala, ki ga monter pripelje nazaj,

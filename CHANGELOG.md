@@ -5,6 +5,54 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.21.0 — 30. 11. 2026
+
+Izboljšane tehnične risbe in meritveni listi — več kotov, jasnejše oznake in
+shema »kako meriti«, da se mere na terenu ne zamenjajo.
+
+### Delavniška risba (A4)
+- **Kotna veriga razmikov nosilcev** pod tlorisom: črtice na vsakem nosilcu,
+  mera 400 mm na polju (ko je polje preozko, ena skupna oznaka »razmik × n polj«).
+  Doslej je bila kotirana le skupna dolžina, razmik pa le v opombah.
+- **Nosilci so zdaj vidni čez deske** (prej so bili narisani pod njimi in so v
+  tisku izginili) — črtkana oranžna črta z oznako N1 … N16.
+- **Izvodi (leader črte)** od oznak do detajla: deska, nosilec, reža, ostanek.
+  Prej so oznake lebdele ob risbi brez povezave.
+- **Ostanek globine** (npr. 90 mm pri 4000 mm) je šrafiran in označen — delavnica
+  vidi, koliko je treba obrezati ali zapreti z zaključno desko.
+- **Merilna palica** (0 – 0,5 – 1 m) v merilu risbe + v glavi lista opomba
+  »Mere v mm · tloris shematski«.
+- **Prerez sestave v pravih razmerjih**: debeline 25 mm (deska), 30 mm (nosilec),
+  40 mm (ležalnik) s kotno verigo in skupno višino sestave (npr. »višina sestave
+  95 mm · razmik nosilcev 40 cm«), tla s šrafuro in ležalnik kot trapez.
+- **Pogled fasade/pregrade**: kotna veriga razmika profilov (600 mm) in izvoda za
+  desko in profil.
+- **Naslovni blok**: vrstice so zgostene, žig veljavnosti (»Izdano · R1« oz.
+  »NI IZDANO · R1 — preveri v pisarni«) ima svojo vrstico in se ne prekriva več
+  z vrstico »Izdaja«.
+
+### Meritveni listi (terenski A4)
+- **Shema »Kako meriti«** pri vsakem listu (ograja, terasa, fasada): mala risba
+  pokaže, katera mera je dolžina, katera globina/višina, kje so nosilci oz.
+  profili, kako je z režo ob zidu in kje se meri odprtina.
+- **Nova vrstica »Diagonali (cm) — preveri pravokotnost«** na vseh treh listih
+  (obe diagonali se morata ujemati do ±1 cm).
+- Pod mrežo skice je zapisano merilo: pri 1:50 je 1 kvadratek = 25 cm
+  (debela črta 1 m), list pokrije 4,2 × 3,8 m.
+
+### Skica s terena
+- **Merilna palica je del risbe** (SVG, natis, izvoz) — prej je bila le na
+  zaslonu, zato na papirju ni bilo razmerja. Ob njej piše »mere v cm · mreža X cm«.
+- V glavi natisa je poleg sistema tudi **naročilo/projekt**.
+
+### Preverjeno
+- nov preizkus `tests/risba-oznake.test.js`: kote razmikov, izvode, prerez z
+  debelinami, naslovni blok, shema meritvenega lista.
+- `tests/demo-vloge.test.js` (rok 20/20, nina 20/20, petra 10/10, igor 10/10),
+  `smoke-test.js` — brez napak; `scripts/pg-smoke.js` na Postgresu 83 ✔ / 0 ✘.
+
+---
+
 ## v3.20.2 — 30. 11. 2026
 
 ### Spremenjeno

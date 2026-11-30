@@ -701,6 +701,7 @@ function buildWorkshopSvg(d, model, opt = {}) {
   el.push(`<rect x="${W - 34 - 54}" y="70" width="54" height="0" fill="none"/>`);
   el.push(t(W - 34, 78, `R${rev}`, 13, '700', 'end', INK));
   el.push(t(34, 82, 'Pred razrezom preveri mere in zadnjo izdano revizijo.', 9, '700', 'start', '#b91c1c'));
+  el.push(t(W - 96, 82, 'Mere v mm · tloris shematski · merilna palica pri tlorisu', 8.2, '400', 'end', MUT));
   el.push(`<line x1="16" y1="88" x2="${W - 16}" y2="88" stroke="${LINE}" stroke-width="1"/>`);
 
   // ── razporeditev
@@ -858,25 +859,70 @@ function buildWorkshopSvg(d, model, opt = {}) {
     ['Revizija', `R${rev} · ${fmtDate(d.updated_at || d.created_at || new Date().toISOString())}`],
     ['Izdaja', d.issued_at ? fmtDate(d.issued_at) : '— (osnutek)'],
   ];
+  // v3.21: vrstice naslovnega bloka so zgostene, da se ne prekrivajo z žigom veljavnosti
   tb.forEach(([k, v], i) => {
-    const y = tbBox.y + 16 + i * 19;
+    const y = tbBox.y + 15 + i * 15;
     el.push(t(tbBox.x + 8, y, k, 8.6, '400', 'start', MUT));
     el.push(t(tbBox.x + 78, y, v, 8.8, '600'));
   });
   el.push(`<line x1="${tbBox.x}" y1="${tbBox.y + 108}" x2="${tbBox.x + tbBox.w}" y2="${tbBox.y + 108}" stroke="${INK}"/>`);
   // v3.14: žig veljavnosti — na papirju mora pisati, katera revizija velja
   const validNow = !!d.issued_at && ['izdan', 'izdelava', 'zakljucen'].includes(String(d.status));
+  const stampY = tbBox.y + 103;
+  el.push(`<line x1="${tbBox.x + 6}" y1="${stampY - 11}" x2="${tbBox.x + tbBox.w - 6}" y2="${stampY - 11}" stroke="#e7e2da"/>`);
   if (validNow) {
-    el.push(t(tbBox.x + 8, tbBox.y + 98, `${(WS_STATUS[d.status] || {}).label || 'Izdano'} · R${rev}`, 8.6, '700', 'start', '#166534'));
+    el.push(t(tbBox.x + 8, stampY, `${(WS_STATUS[d.status] || {}).label || 'Izdano'} · R${rev}`, 8.6, '700', 'start', '#166534'));
   } else {
-    el.push(t(tbBox.x + 8, tbBox.y + 98, `NI IZDANO · R${rev} — preveri v pisarni`, 8.6, '700', 'start', ACC));
+    el.push(t(tbBox.x + 8, stampY, `NI IZDANO · R${rev} — preveri v pisarni`, 8.6, '700', 'start', ACC));
   }
   el.push(t(tbBox.x + 8, tbBox.y + 122, `Izdelal: ${(S.user && S.user.name) || 'Roksal'}`, 8.4, '400', 'start', MUT));
   el.push(t(tbBox.x + tbBox.w - 8, tbBox.y + 122, `List 1/1 · ${APP_VERSION}`, 8.4, '400', 'end', MUT));
   el.push(t(tbBox.x + 8, tbBox.y + 138, 'Roksal d.o.o. · WPC WoodCore terase, ograje, fasade', 7.8, '400', 'start', '#a8a29a'));
 
   return `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Delavniška risba ${esc(d.title || '')}">
-    <rect width="${W}" height="${H}" fill="#fff"/>${el.join('')}</svg>`;
+    <defs><pattern id="ws-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="#d6d2cc" stroke-width="1"/></pattern></defs><rect width="${W}" height="${H}" fill="#fff"/>${el.join('')}</svg>`;
+}
+
+
+// ── v3.21: pomožne risarske funkcije (kotne verige, merilna palica) ─────────
+// Veriga kot: črtice na vsaki točki, mere tam kjer je dovolj prostora, sicer ena
+// skupna oznaka (tipično). Uporablja se za razmike nosilcev in sestavo prereza.
+function wsDimChain(pts, y, fmt, opt = {}) {
+  const c = '#57534e', F = 'font-family="Inter, system-ui, sans-serif"';
+  if (!Array.isArray(pts) || pts.length < 2) return '';
+  const minGap = opt.minGap || 26;
+  let g = `<line x1="${pts[0]}" y1="${y}" x2="${pts[pts.length - 1]}" y2="${y}" stroke="${c}" stroke-width="0.7"/>`;
+  pts.forEach((p) => { g += `<line x1="${p.toFixed(2)}" y1="${y - 3}" x2="${p.toFixed(2)}" y2="${y + 3}" stroke="${c}" stroke-width="0.7"/>`; });
+  let skipped = 0;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const wpx = pts[i + 1] - pts[i];
+    const mid = (pts[i] + pts[i + 1]) / 2;
+    if (wpx < minGap) { skipped++; continue; }
+    g += `<text x="${mid.toFixed(2)}" y="${y - 4}" ${F} font-size="6.6" font-weight="600" text-anchor="middle" fill="#1c1917">${esc(fmt(i, wpx))}</text>`;
+  }
+  if (skipped && opt.note) {
+    g += `<text x="${((pts[0] + pts[pts.length - 1]) / 2).toFixed(2)}" y="${y + 10}" ${F} font-size="6.4" font-weight="600" text-anchor="middle" fill="#8a827b">${esc(opt.note)}</text>`;
+  }
+  return g;
+}
+
+// Grafična merilna palica (0 – m) v istem merilu kot risba
+function wsScaleBar(x, y, widthPx, meters) {
+  const half = widthPx / 2;
+  const lbl = (m) => (Math.round(m * 100) / 100).toString().replace('.', ',') + ' m';
+  return `<g>
+    <rect x="${x}" y="${y}" width="${half}" height="4.5" fill="#1c1917" stroke="#1c1917" stroke-width="0.5"/>
+    <rect x="${x + half}" y="${y}" width="${half}" height="4.5" fill="#fff" stroke="#1c1917" stroke-width="0.5"/>
+    <text x="${x}" y="${y + 13}" font-family="Inter, system-ui, sans-serif" font-size="6.4" text-anchor="middle" fill="#57534e">0</text>
+    <text x="${x + half}" y="${y + 13}" font-family="Inter, system-ui, sans-serif" font-size="6.4" text-anchor="middle" fill="#57534e">${esc(lbl(meters / 2))}</text>
+    <text x="${x + widthPx}" y="${y + 13}" font-family="Inter, system-ui, sans-serif" font-size="6.4" text-anchor="middle" fill="#57534e">${esc(lbl(meters))}</text>
+  </g>`;
+}
+
+// Vodilna črtica od oznake do detajla na risbi (kot v delavniških risbah)
+function wsLeader(tx, ty, ax, ay) {
+  return `<polyline points="${tx},${ty} ${tx - 7},${ty} ${(ax).toFixed(2)},${(ay).toFixed(2)}" fill="none" stroke="#c3bdb4" stroke-width="0.6"/>` +
+    `<circle cx="${(ax).toFixed(2)}" cy="${(ay).toFixed(2)}" r="1.5" fill="#57534e"/>`;
 }
 
 // ── risanje: ograja (pogled) ────────────────────────────────────────────────
@@ -944,43 +990,80 @@ function wsDrawFence(x, y, w, h, m, detail = 1) {
 
 // ── risanje: terasa / napušč (tloris) ───────────────────────────────────────
 function wsDrawDeck(x, y, w, h, m) {
-  const padL = 46, padT = 12, padR = 84, padB = 30;
+  const padL = 46, padT = 12, padR = 118, padB = 62;
   const availW = w - padL - padR, availH = h - padT - padB;
   const s = Math.min(availW / m.Wmm, availH / m.Dmm);
   const ox = x + padL, oy = y + padT;
   const X = (mm) => ox + mm * s, Y = (mm) => oy + mm * s;
+  const F = 'font-family="Inter, system-ui, sans-serif"';
   let g = '';
 
   g += `<rect x="${X(0)}" y="${Y(0)}" width="${m.Wmm * s}" height="${m.Dmm * s}" fill="#faf7f2" stroke="#1c1917" stroke-width="0.9"/>`;
-  // nosilci (dashed) — navpično čez globino
-  m.joists.forEach((j, i) => {
-    g += `<line x1="${X(j.x)}" y1="${Y(0)}" x2="${X(j.x)}" y2="${Y(m.Dmm)}" stroke="#b45309" stroke-width="0.8" stroke-dasharray="5 3"/>`;
-    if (i < m.joists.length) {
-      g += `<text x="${X(j.x)}" y="${Y(m.Dmm) + 11}" font-family="Inter, system-ui, sans-serif" font-size="6.4" text-anchor="middle" fill="#b45309">N${i + 1}</text>`;
-    }
-  });
   // deske — vodoravne
   m.boards.forEach((b) => {
     g += `<rect x="${X(0)}" y="${Y(b.y)}" width="${m.Wmm * s}" height="${Math.max(1, b.h * s)}" fill="#f0e0c4" stroke="#a98c62" stroke-width="0.35"/>`;
   });
-  g += wsDimH(X(0), X(m.Wmm), Y(m.Dmm) + 22, `${Math.round(m.Wmm)} mm (${(m.Wmm / 1000).toFixed(2).replace('.', ',')} m)`);
+  // nosilci (prečno na deske) — črtkano ČEZ deske, da so vidni (v3.21: prej so bili pod njimi)
+  m.joists.forEach((j, i) => {
+    g += `<line x1="${X(j.x)}" y1="${Y(0)}" x2="${X(j.x)}" y2="${Y(m.Dmm)}" stroke="#b45309" stroke-width="0.7" stroke-dasharray="6 3" opacity="0.75"/>`;
+    g += `<text x="${X(j.x)}" y="${Y(m.Dmm) + 11}" ${F} font-size="5.6" text-anchor="middle" fill="#b45309">N${i + 1}</text>`;
+  });
+
+  // v3.21: ostanek globine (zadnja deska se po potrebi obreže) — šrafirano in kotirano
+  const restMm = Math.round(m.Dmm - m.usedD);
+  if (restMm >= 5) {
+    const ry = Y(m.usedD);
+    g += `<rect x="${X(0)}" y="${ry}" width="${m.Wmm * s}" height="${Math.max(2, restMm * s)}" fill="url(#ws-hatch)" stroke="#a8a29a" stroke-width="0.5" stroke-dasharray="3 2"/>`;
+  }
+
+  // kotna veriga razmikov nosilcev (v mm), pod tlorisom
+  const jx = m.joists.map((j) => X(j.x));
+  const spacing = Math.round(m.Wmm / Math.max(1, m.joistCount - 1));
+  g += wsDimH(X(0), X(m.Wmm), Y(m.Dmm) + 24, `${Math.round(m.Wmm)} mm (${(m.Wmm / 1000).toFixed(2).replace('.', ',')} m)`);
+  g += wsDimChain(jx, Y(m.Dmm) + 40, () => String(spacing), { minGap: 24, note: `razmik ${spacing} mm × ${Math.max(1, m.joistCount - 1)} polj (tipično)` });
+
+  // globina (levo, navpično)
   g += `<line x1="${X(0) - 26}" y1="${Y(0)}" x2="${X(0) - 26}" y2="${Y(m.Dmm)}" stroke="#57534e" stroke-width="0.7"/>`;
-  g += `<text x="${X(0) - 30}" y="${Y(m.Dmm / 2)}" transform="rotate(-90 ${X(0) - 30} ${Y(m.Dmm / 2)})" font-family="Inter, system-ui, sans-serif" font-size="8.4" font-weight="600" text-anchor="middle" fill="#1c1917">${Math.round(m.Dmm)}</text>`;
-  // legenda
-  g += `<text x="${X(m.Wmm) + 8}" y="${Y(0) + 12}" font-family="Inter, system-ui, sans-serif" font-size="7.2" fill="#57534e">deska ${m.bw}×25</text>`;
-  g += `<text x="${X(m.Wmm) + 8}" y="${Y(0) + 24}" font-family="Inter, system-ui, sans-serif" font-size="7.2" fill="#b45309">nosilec − − −</text>`;
-  g += `<text x="${X(m.Wmm) + 8}" y="${Y(0) + 36}" font-family="Inter, system-ui, sans-serif" font-size="7.2" fill="#57534e">reža ${m.gap} mm</text>`;
+  g += `<line x1="${X(0) - 29}" y1="${Y(0)}" x2="${X(0) - 23}" y2="${Y(0)}" stroke="#57534e" stroke-width="0.7"/>`;
+  g += `<line x1="${X(0) - 29}" y1="${Y(m.Dmm)}" x2="${X(0) - 23}" y2="${Y(m.Dmm)}" stroke="#57534e" stroke-width="0.7"/>`;
+  g += `<text x="${X(0) - 30}" y="${Y(m.Dmm / 2)}" transform="rotate(-90 ${X(0) - 30} ${Y(m.Dmm / 2)})" ${F} font-size="8.4" font-weight="600" text-anchor="middle" fill="#1c1917">${Math.round(m.Dmm)}</text>`;
+
+  // legenda z izvodi (vsaka oznaka pokaže na svoj detajl)
+  const lx = X(m.Wmm) + 16;
+  const bMid = m.boards[Math.floor(m.boards.length / 2)] || { y: 0, h: m.bw };
+  const jMid = m.joists[Math.max(1, Math.floor(m.joists.length / 3))] || { x: 0 };
+  const row1 = m.boards[Math.min(m.boards.length - 1, 3)] || bMid;
+  const row2 = m.boards[Math.min(m.boards.length - 1, 4)] || bMid;
+  const rows = [
+    { label: `deska ${m.bw}×25 (vodoravno)`, color: '#57534e', ax: X(m.Wmm * 0.94), ay: Y(row1.y + row1.h / 2) },
+    { label: 'nosilec 50×30 (prečno)', color: '#b45309', ax: X(m.joists[m.joists.length - 2] ? m.joists[m.joists.length - 2].x : m.Wmm), ay: Y(m.Dmm * 0.5) },
+    { label: `reža ${m.gap} mm`, color: '#8a827b', ax: X(m.Wmm * 0.94), ay: Y(row2.y - m.gap / 2) },
+  ];
+  // ostanek globine (če ostane) dobi oznako z izvodom, ne besedila čez tloris
+  if (restMm >= 5) rows.push({ label: `ostanek ${restMm} mm (obrez)`, color: '#8a827b', ax: X(m.Wmm * 0.94), ay: Y(m.usedD + restMm / 2) });
+  rows.forEach((r, i) => {
+    const ty = Y(0) + 14 + i * 15;
+    g += `<text x="${lx}" y="${ty}" ${F} font-size="7" fill="${r.color}">${esc(r.label)}</text>`;
+    g += wsLeader(lx - 2, ty - 2, r.ax, r.ay);
+  });
+
+  // merilna palica (v merilu te risbe)
+  const pxPerM = 1000 * s;
+  const barM = [0.25, 0.5, 1, 2, 5].find((v) => v * pxPerM >= 55) || 5;
+  g += wsScaleBar(X(0), Y(m.Dmm) + 52, pxPerM * barM, barM);
   return g;
 }
 
 // ── risanje: fasada / pregradna (pogled) ────────────────────────────────────
 function wsDrawWall(x, y, w, h, m) {
-  const padL = 46, padT = 12, padB = 28;
-  const availW = w - padL - 16, availH = h - padT - padB;
+  const padL = 46, padT = 12, padB = 56, padR = 104;
+  const availW = w - padL - padR, availH = h - padT - padB;
   const s = Math.min(availW / m.Wmm, availH / m.Hmm);
   const ox = x + padL, oy = y + padT + availH - m.Hmm * s;
   const X = (mm) => ox + mm * s, Y = (mm) => oy + (m.Hmm - mm) * s;
+  const F = 'font-family="Inter, system-ui, sans-serif"';
   let g = '';
+
   g += `<rect x="${X(0)}" y="${Y(m.Hmm)}" width="${m.Wmm * s}" height="${m.Hmm * s}" fill="#faf7f2" stroke="#1c1917" stroke-width="0.9"/>`;
   if (m.vertical) {
     m.boards.forEach((b) => {
@@ -991,62 +1074,140 @@ function wsDrawWall(x, y, w, h, m) {
       g += `<rect x="${X(0)}" y="${Y(b.y + b.h)}" width="${m.Wmm * s}" height="${Math.max(1, b.h * s)}" fill="#f0e0c4" stroke="#a98c62" stroke-width="0.35"/>`;
     });
   }
-  g += wsDimH(X(0), X(m.Wmm), Y(0) + 20, `${Math.round(m.Wmm)} mm`);
+  // tla
+  g += `<line x1="${X(0) - 10}" y1="${Y(0)}" x2="${X(m.Wmm) + 10}" y2="${Y(0)}" stroke="#1c1917" stroke-width="1"/>`;
+  // kote
+  g += wsDimH(X(0), X(m.Wmm), Y(0) + 20, `${Math.round(m.Wmm)} mm (${(m.Wmm / 1000).toFixed(2).replace('.', ',')} m)`);
   g += `<line x1="${X(0) - 26}" y1="${Y(0)}" x2="${X(0) - 26}" y2="${Y(m.Hmm)}" stroke="#57534e" stroke-width="0.7"/>`;
-  g += `<text x="${X(0) - 30}" y="${Y(m.Hmm / 2)}" transform="rotate(-90 ${X(0) - 30} ${Y(m.Hmm / 2)})" font-family="Inter, system-ui, sans-serif" font-size="8.4" font-weight="600" text-anchor="middle" fill="#1c1917">${Math.round(m.Hmm)}</text>`;
+  g += `<line x1="${X(0) - 29}" y1="${Y(0)}" x2="${X(0) - 23}" y2="${Y(0)}" stroke="#57534e" stroke-width="0.7"/>`;
+  g += `<line x1="${X(0) - 29}" y1="${Y(m.Hmm)}" x2="${X(0) - 23}" y2="${Y(m.Hmm)}" stroke="#57534e" stroke-width="0.7"/>`;
+  g += `<text x="${X(0) - 30}" y="${Y(m.Hmm / 2)}" transform="rotate(-90 ${X(0) - 30} ${Y(m.Hmm / 2)})" ${F} font-size="8.4" font-weight="600" text-anchor="middle" fill="#1c1917">${Math.round(m.Hmm)}</text>`;
+
+  // v3.21: kotna veriga razmika profilov (podkonstrukcija) pod pogledom
+  const sMm = Math.round(Number(m.__s || 60) * 10);
+  const nProf = Math.max(2, Math.min(40, Math.round(m.Wmm / Math.max(50, sMm)) + 1));
+  const pts = [];
+  for (let i = 0; i < nProf; i++) pts.push(X(Math.min(m.Wmm, (i * m.Wmm) / (nProf - 1))));
+  g += wsDimChain(pts, Y(0) + 36, () => String(sMm), { minGap: 26, note: `razmik profilov ${sMm} mm × ${nProf - 1} polj (tipično)` });
+
+  // izvoda: deska in profil
+  const bMid = m.boards[Math.floor(m.boards.length / 2)] || { x: 0, w: 200, y: 0, h: 200 };
+  const lx = X(m.Wmm) + 14;
+  const axBoard = m.vertical ? X(bMid.x + (bMid.w || 200) / 2) : X(m.Wmm * 0.93);
+  const ayBoard = m.vertical ? Y(m.Hmm * 0.55) : Y(bMid.y + bMid.h / 2);
+  g += `<text x="${lx}" y="${Y(m.Hmm) + 16}" ${F} font-size="7" fill="#57534e">deska ${m.bw} (${m.vertical ? 'pokončno' : 'vodoravno'})</text>`;
+  g += wsLeader(lx - 2, Y(m.Hmm) + 14, axBoard, ayBoard);
+  g += `<text x="${lx}" y="${Y(m.Hmm) + 31}" ${F} font-size="7" fill="#b45309">profil ${m.post} · razmik ${Math.round(sMm / 10)} cm</text>`;
+  g += wsLeader(lx - 2, Y(m.Hmm) + 29, X(m.Wmm * 0.97), Y(m.Hmm * 0.66));
+
+  // merilna palica
+  const pxPerM = 1000 * s;
+  const barM = [0.25, 0.5, 1, 2, 5].find((v) => v * pxPerM >= 55) || 5;
+  g += wsScaleBar(X(0), Y(0) + 50, pxPerM * barM, barM);
   return g;
 }
 
 // ── risanje: prerez ─────────────────────────────────────────────────────────
+// v3.21: sestava je narisana v pravih razmerjih (deska 25, nosilec 30, ležalnik),
+// s tlemi in kotno verigo debelin — delavnica iz prereza razbere višino sestave.
 function wsDrawSection(x, y, w, h, m) {
   const F = 'font-family="Inter, system-ui, sans-serif"';
-  const boxH = Math.max(96, Math.min(h - 4, 124));
+  const boxH = Math.max(110, Math.min(h - 4, 132));
   const gapBetween = 14;
   const boxW = Math.floor((w - gapBetween) / 2);
   const gapMm = Number(m.gap) || 0;
   let g = '';
 
-  // levo: prerez skozi deske
+  // ── levo: prerez skozi deske (vrstni red desk in reže)
   const A = { x, y, w: boxW, h: boxH };
   g += `<rect x="${A.x}" y="${A.y}" width="${A.w}" height="${A.h}" fill="#fcfbf9" stroke="#d6d2cc"/>`;
   g += `<text x="${A.x + 8}" y="${A.y + 13}" ${F} font-size="7.6" font-weight="700" fill="#57534e">PREREZ DESK</text>`;
-  const stack = Math.min(5, Math.max(3, Math.round((A.h - 42) / 22)));
-  const bh = Math.min(13, (A.h - 46) / (stack * 2 - 1));
-  let by = A.y + A.h - 20 - bh;
+  const stack = Math.min(5, Math.max(3, Math.round((A.h - 46) / 22)));
+  const bh = Math.min(13, (A.h - 50) / (stack * 2 - 1));
+  let by = A.y + A.h - 18 - bh;
+  const bottomBoardY = by;
   for (let i = 0; i < stack; i++) {
     g += `<rect x="${A.x + 40}" y="${by}" width="96" height="${bh}" fill="#f0e0c4" stroke="#a98c62" stroke-width="0.6"/>`;
-    by -= bh * 2;
+    // reža med deskama je vidna kot tanka vrzel
+    if (i < stack - 1) g += `<line x1="${A.x + 40}" y1="${by - bh + bh}" x2="${A.x + 136}" y2="${by - bh + bh}" stroke="#fff" stroke-width="0.8"/>`;
+    by -= bh + Math.max(2, bh * 0.22);   // v3.21: reža je tanka, ne enaka debelini
   }
-  const botY = A.y + A.h - 20 - bh;
-  const topY = botY - (stack - 1) * bh * 2;
-  g += `<line x1="${A.x + 146}" y1="${botY}" x2="${A.x + 146}" y2="${topY + bh}" stroke="#b45309" stroke-width="0.6"/>`;
-  g += `<line x1="${A.x + 143}" y1="${botY}" x2="${A.x + 149}" y2="${botY}" stroke="#b45309" stroke-width="0.6"/>`;
-  g += `<line x1="${A.x + 143}" y1="${topY + bh}" x2="${A.x + 149}" y2="${topY + bh}" stroke="#b45309" stroke-width="0.6"/>`;
-  g += `<text x="${A.x + 152}" y="${botY + 4}" ${F} font-size="7" fill="#b45309">${stack}× ${m.bw}</text>`;
-  g += `<text x="${A.x + 152}" y="${botY - bh + 4}" ${F} font-size="7" fill="#b45309">reža ${gapMm}</text>`;
-  g += `<text x="${A.x + 8}" y="${A.y + A.h - 6}" ${F} font-size="7.2" fill="#57534e">deska ${m.bw} × 25 mm · reža ${gapMm} mm</text>`;
+  const topBoardY = by + bh + Math.max(2, bh * 0.22);
+  g += `<line x1="${A.x + 146}" y1="${bottomBoardY + bh}" x2="${A.x + 146}" y2="${topBoardY}" stroke="#b45309" stroke-width="0.6"/>`;
+  [[bottomBoardY + bh], [topBoardY]].forEach(([yy]) => {
+    g += `<line x1="${A.x + 143}" y1="${yy}" x2="${A.x + 149}" y2="${yy}" stroke="#b45309" stroke-width="0.6"/>`;
+  });
+  g += `<text x="${A.x + 152}" y="${bottomBoardY + 3}" ${F} font-size="7" fill="#b45309">${stack}× ${m.bw}</text>`;
+  g += `<text x="${A.x + 152}" y="${topBoardY + 8}" ${F} font-size="7" fill="#b45309">reža ${gapMm}</text>`;
+  // tla / podkonstrukcija pod deskami
+  const gy = bottomBoardY + bh + 12;
+  g += `<line x1="${A.x + 24}" y1="${gy}" x2="${A.x + Math.min(150, A.w - 14)}" y2="${gy}" stroke="#1c1917" stroke-width="1"/>`;
+  for (let i = 0; i < 9; i++) {
+    const hx = A.x + 28 + i * 12;
+    if (hx > A.x + Math.min(146, A.w - 18)) break;
+    g += `<line x1="${hx}" y1="${gy + 5}" x2="${hx + 5}" y2="${gy}" stroke="#c3bdb4" stroke-width="0.7"/>`;
+  }
+  g += `<text x="${A.x + 8}" y="${A.y + 26}" ${F} font-size="6.8" fill="#57534e">deska ${m.bw}×25 · reža ${gapMm} mm</text>`;
 
-  // desno: pritrditev
+  // ── desno: sestava tlakovanja v pravih razmerjih
   const B = { x: x + boxW + gapBetween, y, w: boxW, h: boxH };
   g += `<rect x="${B.x}" y="${B.y}" width="${B.w}" height="${B.h}" fill="#fcfbf9" stroke="#d6d2cc"/>`;
   g += `<text x="${B.x + 8}" y="${B.y + 13}" ${F} font-size="7.6" font-weight="700" fill="#57534e">${m.kind === 'deck' ? 'SESTAVA TLAKOVANJA' : 'PODPORA IN PRITRDITEV'}</text>`;
-  const ix = B.x + 30;
+  const ix = B.x + 26;
   if (m.kind === 'deck') {
-    g += `<rect x="${ix}" y="${B.y + 30}" width="120" height="9" fill="#f0e0c4" stroke="#a98c62" stroke-width="0.6"/>`;
-    g += `<rect x="${ix}" y="${B.y + 39}" width="120" height="16" fill="#e7e2da" stroke="#1c1917" stroke-width="0.6"/>`;
-    g += `<rect x="${ix}" y="${B.y + 55}" width="120" height="7" fill="#efeae2" stroke="#a8a29a" stroke-width="0.6"/>`;
-    g += `<text x="${ix + 126}" y="${B.y + 37}" ${F} font-size="7" fill="#57534e">deska 140×25</text>`;
-    g += `<text x="${ix + 126}" y="${B.y + 51}" ${F} font-size="7" fill="#57534e">nosilec 50×30</text>`;
-    g += `<text x="${ix + 126}" y="${B.y + 62}" ${F} font-size="7" fill="#57534e">distančnik</text>`;
-    g += `<text x="${B.x + 8}" y="${B.y + B.h - 6}" ${F} font-size="7.2" fill="#57534e">razmik nosilcev ${Math.round(Number(m.__s || 40))} cm</text>`;
+    const tBoard = 25, tJoist = 30, tFoot = 40;              // mm
+    const totalMm = tBoard + tJoist + tFoot;
+    const k = Math.min(1.05, (B.h - 62) / totalMm);           // px na mm
+    const wBoard = 118, wJoist = wBoard * (50 / 140), wFoot = wBoard * (60 / 140);
+    const groundY = B.y + B.h - 26;
+    const footTop = groundY - tFoot * k;
+    const joistTop = footTop - tJoist * k;
+    const boardTop = joistTop - tBoard * k;
+    const cx = ix + wBoard / 2;
+    // tla
+    g += `<line x1="${ix - 6}" y1="${groundY}" x2="${ix + wBoard + 30}" y2="${groundY}" stroke="#1c1917" stroke-width="1"/>`;
+    for (let i = 0; i < 12; i++) {
+      const hx = ix - 2 + i * 14;
+      if (hx > ix + wBoard + 26) break;
+      g += `<line x1="${hx}" y1="${groundY + 5}" x2="${hx + 5}" y2="${groundY}" stroke="#c3bdb4" stroke-width="0.7"/>`;
+    }
+    // ležalnik / distančnik
+    g += `<polygon points="${cx - wFoot / 2},${groundY} ${cx + wFoot / 2},${groundY} ${cx + wFoot / 2 - 4},${footTop} ${cx - wFoot / 2 + 4},${footTop}" fill="#efeae2" stroke="#a8a29a" stroke-width="0.6"/>`;
+    // nosilec
+    g += `<rect x="${cx - wJoist / 2}" y="${joistTop}" width="${wJoist}" height="${tJoist * k}" fill="#e7e2da" stroke="#1c1917" stroke-width="0.6"/>`;
+    // deska (z režo nakazano z navpično črto)
+    g += `<rect x="${ix}" y="${boardTop}" width="${wBoard}" height="${tBoard * k}" fill="#f0e0c4" stroke="#a98c62" stroke-width="0.6"/>`;
+    g += `<line x1="${ix + wBoard * 0.62}" y1="${boardTop}" x2="${ix + wBoard * 0.62}" y2="${boardTop + tBoard * k}" stroke="#a98c62" stroke-width="0.4" stroke-dasharray="2 2"/>`;
+    // kotna veriga debelin (desno od sestave)
+    const dx = ix + wBoard + 14;
+    const dimSeg = (y1, y2, label) => `<g stroke="#57534e" stroke-width="0.6" fill="none">
+        <line x1="${dx}" y1="${y1}" x2="${dx}" y2="${y2}"/>
+        <line x1="${dx - 3}" y1="${y1}" x2="${dx + 3}" y2="${y1}"/>
+        <line x1="${dx - 3}" y1="${y2}" x2="${dx + 3}" y2="${y2}"/></g>
+      <text x="${dx + 5}" y="${(y1 + y2) / 2 + 2.5}" ${F} font-size="6.6" font-weight="600" fill="#1c1917">${esc(label)}</text>`;
+    g += dimSeg(boardTop, joistTop, '25');
+    g += dimSeg(joistTop, footTop, '30');
+    g += dimSeg(footTop, groundY, String(tFoot));
+    // oznake z izvodi
+    g += `<text x="${dx + 22}" y="${boardTop + 3}" ${F} font-size="7" fill="#57534e">deska 140×25</text>`;
+    g += `<text x="${dx + 22}" y="${joistTop + 8}" ${F} font-size="7" fill="#57534e">nosilec 50×30</text>`;
+    g += `<text x="${dx + 22}" y="${footTop + 10}" ${F} font-size="7" fill="#57534e">ležalnik</text>`;
+    g += `<text x="${B.x + 8}" y="${B.y + B.h - 5}" ${F} font-size="7.2" fill="#57534e">višina sestave ${totalMm} mm · razmik nosilcev ${Math.round(Number(m.__s || 40))} cm</text>`;
   } else {
     const pw = 34;
     g += `<rect x="${ix}" y="${B.y + 26}" width="${pw}" height="${B.h - 52}" fill="#e7e2da" stroke="#1c1917" stroke-width="0.7"/>`;
     g += `<rect x="${ix + pw + 8}" y="${B.y + 26}" width="9" height="${B.h - 52}" fill="#f0e0c4" stroke="#a98c62" stroke-width="0.6"/>`;
     g += `<line x1="${ix}" y1="${B.y + 26 + (B.h - 52) / 2}" x2="${ix + pw}" y2="${B.y + 26 + (B.h - 52) / 2}" stroke="#b45309" stroke-width="0.5" stroke-dasharray="3 2"/>`;
+    g += `<line x1="${ix + pw + 8}" y1="${B.y + 26}" x2="${ix + pw + 8}" y2="${B.y + B.h - 26}" stroke="#a98c62" stroke-width="0.4" stroke-dasharray="2 3"/>`;
     g += `<text x="${ix + pw + 24}" y="${B.y + 36}" ${F} font-size="7" fill="#57534e">${m.kind === 'fence' ? 'steber' : 'profil'} ${m.post} mm</text>`;
     g += `<text x="${ix + pw + 24}" y="${B.y + 48}" ${F} font-size="7" fill="#57534e">deska ${m.bw} mm</text>`;
-    g += `<text x="${B.x + 8}" y="${B.y + B.h - 6}" ${F} font-size="7.2" fill="#57534e">pritrditev: 2× vijak + komplet, sidranje v podlago</text>`;
+    g += `<line x1="${ix - 6}" y1="${B.y + B.h - 26}" x2="${ix + pw + 40}" y2="${B.y + B.h - 26}" stroke="#1c1917" stroke-width="1"/>`;
+    for (let i = 0; i < 8; i++) {
+      const hx = ix - 2 + i * 12;
+      if (hx > ix + pw + 36) break;
+      g += `<line x1="${hx}" y1="${B.y + B.h - 21}" x2="${hx + 5}" y2="${B.y + B.h - 26}" stroke="#c3bdb4" stroke-width="0.7"/>`;
+    }
+    g += `<text x="${B.x + 8}" y="${B.y + B.h - 5}" ${F} font-size="7.2" fill="#57534e">pritrditev: 2× vijak + komplet, sidranje v podlago</text>`;
   }
   return g;
 }
@@ -1060,7 +1221,7 @@ function wsMiniSvg(m) {
   else if (m.kind === 'deck') body = wsDrawDeck(28, 22, W - 70, H - 56, m);
   else body = wsDrawWall(28, 22, W - 70, H - 56, m);
   return `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Predogled načrta">
-    <rect width="${W}" height="${H}" fill="#fff"/>${body}</svg>`;
+    <defs><pattern id="ws-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="#d6d2cc" stroke-width="1"/></pattern></defs><rect width="${W}" height="${H}" fill="#fff"/>${body}</svg>`;
 }
 
 // ─── v3.13: ali je meritev, iz katere je načrt, preverjena (kontrolna mera)

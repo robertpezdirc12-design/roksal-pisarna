@@ -60,19 +60,19 @@ async function renderForms() {
 // ── vsebina listov ──────────────────────────────────────────────────────────
 function formFields(system) {
   if (system === 'ograja') return [
-    { title: 'Osnovne mere', rows: ['Dolžina linije (cm)', 'Višina ograje (cm)', 'Smer desk (vodoravno / pokončno)', 'Širina deske (mm) · reža (mm)'] },
+    { title: 'Osnovne mere', rows: ['Dolžina linije (cm)', 'Višina ograje (cm)', 'Smer desk (vodoravno / pokončno)', 'Širina deske (mm) · reža (mm)', 'Diagonali (cm) — preveri pravokotnost'] },
     { title: 'Polja in stebri', table: { head: ['#', 'Od (cm)', 'Do (cm)', 'Dolžina (cm)', 'Opomba'], rows: 10 } },
     { title: 'Stebri in sidranje', rows: ['Število stebrov', 'Razmik stebrov (cm)', 'Odmik od roba / vogala (cm)', 'Podlaga (beton / opeka / les / ploščice)', 'Sidra na steber (4 × M10)', 'Opombe (ovire, naklon)'] },
     { title: 'Kontrolni seznam', checks: ['Podlaga ravna in nosilna', 'Ovire: žleb, luč, klima, rešetka', 'Dostop za montažo', 'Dogovorjena barva in odtenek', 'Mere preverjene dvakrat'] },
   ];
   if (system === 'terasa') return [
-    { title: 'Osnovne mere', rows: ['Dolžina (cm)', 'Širina / globina (cm)', 'Višina od tal (cm)', 'Smer desk (vzdolž / prečno)', 'Reža med deskami (mm) · obroba (mm)'] },
+    { title: 'Osnovne mere', rows: ['Dolžina (cm)', 'Širina / globina (cm)', 'Višina od tal (cm)', 'Smer desk (vzdolž / prečno)', 'Reža med deskami (mm) · obroba (mm)', 'Diagonali (cm) — preveri pravokotnost'] },
     { title: 'Nosilci in podkonstrukcija', rows: ['Razmik nosilcev (cm)', 'Višina podkonstrukcije (cm)', 'Distančniki / zračni sloj (mm)', 'Število nosilcev', 'Sidra na točko (2 ×)', 'Odvod vode / naklon (%)'] },
     { title: 'Odseki in ovire', table: { head: ['#', 'Od (m)', 'Do (m)', 'Kaj je tam (ovira, odtok, prehod)', 'Opomba'], rows: 10 } },
     { title: 'Kontrolni seznam', checks: ['Podlaga (beton, tlakovci, zemlja)', 'Ovire: odtok, luč, vrata', 'Reža ob zidu 10–12 mm', 'Dostop za dostavo materiala', 'Mere preverjene dvakrat'] },
   ];
   return [
-    { title: 'Osnovne mere', rows: ['Dolžina (cm)', 'Višina (cm)', 'Skupna površina (m²)', 'Smer desk (vodoravno / pokončno)', 'Širina deske (mm) · reža (mm)'] },
+    { title: 'Osnovne mere', rows: ['Dolžina (cm)', 'Višina (cm)', 'Skupna površina (m²)', 'Smer desk (vodoravno / pokončno)', 'Širina deske (mm) · reža (mm)', 'Diagonali (cm) — preveri pravokotnost'] },
     { title: 'Odprtine (odštej od površine)', table: { head: ['#', 'Vrsta (okno / vrata / prezračevanje)', 'Širina (cm)', 'Višina (cm)', 'm²'], rows: 8 } },
     { title: 'Profili in pritrditev', rows: ['Razmik profilov (cm)', 'Število profilov', 'Distančnik / zračni sloj (mm)', 'Podlaga (opeka, beton, izolacija)', 'Sidra na profil (3 ×)', 'Opombe (parapet, žleb, odkap)'] },
     { title: 'Kontrolni seznam', checks: ['Podlaga pripravljena (omet, izolacija)', 'Ovire: žleb, klima, luč, odkap', 'Prezračevanje za fasadno oblogo', 'Dostop z odra / lestve', 'Mere preverjene dvakrat'] },
@@ -95,6 +95,65 @@ function svgLines(w, h, step) {
   const p = [];
   for (let y = step; y <= h; y += step) p.push(`M0 ${y}H${w}`);
   return `<rect width="${w}" height="${h}" fill="#fff"/><path d="${p.join('')}" fill="none" stroke="#cfcac6" stroke-width="0.25"/>`;
+}
+
+
+// ── v3.21: shema »kako meriti« — mala risba, ki pokaže, katera mera je katera
+// (brez nje je terenski list puščal dvom: dolžina proti globini, smer desk, nosilci)
+function formSchemeSvg(system) {
+  const F = 'font-family="Inter, system-ui, sans-serif"';
+  const ink = '#1c1917', mut = '#6b6560', acc = '#b45309', line = '#cfcac6';
+  const H = (x1, x2, y, label) => `<g stroke="${mut}" stroke-width="0.25" fill="none">
+      <line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}"/>
+      <line x1="${x1}" y1="${y - 1}" x2="${x1}" y2="${y + 1}"/>
+      <line x1="${x2}" y1="${y - 1}" x2="${x2}" y2="${y + 1}"/></g>
+    <text x="${(x1 + x2) / 2}" y="${y - 1.4}" ${F} font-size="2.4" font-weight="600" text-anchor="middle" fill="${ink}">${label}</text>`;
+  const V = (x, y1, y2, label) => `<g stroke="${mut}" stroke-width="0.25" fill="none">
+      <line x1="${x}" y1="${y1}" x2="${x}" y2="${y2}"/>
+      <line x1="${x - 1}" y1="${y1}" x2="${x + 1}" y2="${y1}"/>
+      <line x1="${x - 1}" y1="${y2}" x2="${x + 1}" y2="${y2}"/></g>
+    <text x="${x}" y="${(y1 + y2) / 2}" ${F} font-size="2.4" font-weight="600" text-anchor="middle" fill="${ink}"
+      transform="rotate(-90 ${x} ${(y1 + y2) / 2})">${label}</text>`;
+  let g = '';
+  if (system === 'terasa') {
+    g += `<text x="2" y="3" ${F} font-size="2.3" fill="${mut}">zid / obroba — reža 10–12 mm</text>`;
+    g += `<rect x="2" y="4.2" width="80" height="2" fill="#f1ece5" stroke="${line}" stroke-width="0.3"/>`;
+    g += H(12, 68, 9.5, 'DOLŽINA');
+    g += `<rect x="12" y="12" width="56" height="26" fill="#fdfbf7" stroke="${ink}" stroke-width="0.5"/>`;
+    for (let i = 1; i < 9; i++) g += `<line x1="12" y1="${12 + i * 2.9}" x2="68" y2="${12 + i * 2.9}" stroke="#d8b98a" stroke-width="0.35"/>`;
+    for (let i = 1; i < 8; i++) g += `<line x1="${12 + i * 7}" y1="12" x2="${12 + i * 7}" y2="38" stroke="${acc}" stroke-width="0.3" stroke-dasharray="1.4 1"/>`;
+    g += `<text x="13.2" y="15.2" ${F} font-size="2.1" fill="${mut}">deske</text>`;
+    g += `<text x="40" y="40.8" ${F} font-size="2.3" text-anchor="middle" fill="${acc}">nosilci prečno · razmik 40 cm</text>`;
+    g += V(9, 12, 38, 'GLOBINA');
+    g += `<text x="69.5" y="17.5" ${F} font-size="2.1" fill="${mut}">višina</text>`;
+    g += `<text x="69.5" y="20.2" ${F} font-size="2.1" fill="${mut}">od tal</text>`;
+    g += `<text x="69.5" y="22.9" ${F} font-size="2.1" fill="${mut}">do roba</text>`;
+    g += `<text x="2" y="44.2" ${F} font-size="2.15" fill="${mut}">Preveri pravokotnost: obe diagonali se morata ujemati do ±1 cm.</text>`;
+    return g;
+  }
+  if (system === 'ograja') {
+    g += H(10, 74, 8.5, 'DOLŽINA LINIJE (od roba do roba)');
+    g += `<line x1="8" y1="38" x2="76" y2="38" stroke="${ink}" stroke-width="0.6"/>`;
+    for (let i = 0; i < 5; i++) {
+      const px = 10 + i * 15.5;
+      g += `<rect x="${px}" y="12" width="3" height="26" fill="#efeae2" stroke="${ink}" stroke-width="0.4"/>`;
+    }
+    for (let i = 0; i < 7; i++) g += `<line x1="10" y1="${16 + i * 3}" x2="72" y2="${16 + i * 3}" stroke="#d8b98a" stroke-width="0.4"/>`;
+    g += V(6.5, 12, 38, 'VIŠINA');
+    g += `<text x="76.5" y="26" ${F} font-size="2.3" fill="${acc}">→ stebri</text>`;
+    g += `<text x="2" y="43" ${F} font-size="2.15" fill="${mut}">Pri lomu linije je vogalni steber skupen — vpiši ga enkrat.</text>`;
+    return g;
+  }
+  g += H(12, 72, 9.5, 'DOLŽINA STENE');
+  g += `<rect x="12" y="12" width="60" height="26" fill="#fdfbf7" stroke="${ink}" stroke-width="0.5"/>`;
+  for (let i = 1; i < 11; i++) g += `<line x1="${12 + i * 5}" y1="12" x2="${12 + i * 5}" y2="38" stroke="${acc}" stroke-width="0.3" stroke-dasharray="1.4 1"/>`;
+  g += `<rect x="30" y="18" width="14" height="12" fill="#fff" stroke="${ink}" stroke-width="0.5"/>`;
+  g += `<line x1="30" y1="18" x2="44" y2="30" stroke="${line}" stroke-width="0.3"/>`;
+  g += `<line x1="44" y1="18" x2="30" y2="30" stroke="${line}" stroke-width="0.3"/>`;
+  g += `<text x="45.5" y="25" ${F} font-size="2.3" fill="${mut}">odprtina → v tabelo</text>`;
+  g += V(9, 12, 38, 'VIŠINA');
+  g += `<text x="2" y="43" ${F} font-size="2.15" fill="${mut}">Površina obloge = cela stena − odprtine (okna, vrata, prezračevanje).</text>`;
+  return g;
 }
 
 function formSheetHtml(system) {
@@ -126,9 +185,12 @@ function formSheetHtml(system) {
     <div class="fm-cols">
       <div class="fm-col-main">${blocks}</div>
       <div class="fm-col-sketch">
+        <h3>Kako meriti</h3>
+        <svg class="fm-scheme" width="84mm" height="46mm" viewBox="0 0 84 46">${formSchemeSvg(system)}</svg>
         <h3>Skica</h3>
-        <svg class="fm-grid-box" width="84mm" height="92mm" viewBox="0 0 84 92" preserveAspectRatio="none">${svgGrid(84, 92, 5, 25)}</svg>
-        <p class="fm-tiny">Označi: stebre (▮), deske (—), ovire (○), mere (↔) in smer odpiranja vrat.</p>
+        <svg class="fm-grid-box" width="84mm" height="76mm" viewBox="0 0 84 76" preserveAspectRatio="none">${svgGrid(84, 76, 5, 25)}</svg>
+        <p class="fm-tiny">Označi: stebre (▮), deske (—), ovire (○), mere (↔) in smer odpiranja vrat.
+          Mreža: pri merilu 1:50 je 1 kvadratek = 25 cm (debela črta 1 m); list pokrije 4,2 × 3,8 m.</p>
         <h3>Opombe</h3>
         <svg class="fm-lines" width="84mm" height="42mm" viewBox="0 0 84 42" preserveAspectRatio="none">${svgLines(84, 42, 6)}</svg>
       </div>
@@ -170,6 +232,7 @@ const FORMS_CSS = `
   .fm-doc ul.fm-ck li { display: flex; align-items: center; gap: 6px; padding: 2.5px 0; font-size: 9.5px; }
   .fm-doc .fm-box { width: 10px; height: 10px; border: 1px solid #78716c; border-radius: 2px; display: inline-block; flex: 0 0 auto; }
   .fm-doc svg.fm-grid-box { display: block; border: 1px solid #b8b2ac; background: #fff; }
+  .fm-doc svg.fm-scheme { display: block; border: 1px solid #ddd8d2; background: #fff; margin-bottom: 2mm; }
   .fm-doc svg.fm-lines { display: block; border: 1px solid #d6d3d1; background: #fff; }
   .fm-doc .fm-tiny { font-size: 8.5px; color: #78716c; line-height: 1.4; margin: 4px 0 0; }
   .fm-doc .fm-foot { margin-top: 8px; border-top: 1px solid #e7e5e4; padding-top: 6px; display: flex; flex-wrap: wrap; gap: 10px; }

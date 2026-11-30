@@ -12,7 +12,7 @@ const store = {
 };
 
 // ── stanje ───────────────────────────────────────────────────────────────────
-const APP_VERSION = 'v3.20.2';
+const APP_VERSION = 'v3.21.0';
 
 const S = {
   token: store.get('roksal_token') || null,

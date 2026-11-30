@@ -689,6 +689,23 @@ function skSvgString() {
   clone.setAttribute('width', w); clone.setAttribute('height', h);
   clone.setAttribute('viewBox', `0 0 ${w} ${h}`);
   clone.insertAdjacentHTML('afterbegin', `<rect width="${w}" height="${h}" fill="#fff"/>`);
+  // v3.21: merilna palica IN opomba o merah sta del risbe — na papirju ostaneta
+  // pravilna tudi, ko se skica pomanjša na širino A4
+  const svgNS = 'http://www.w3.org/2000/svg';
+  const pxM = Math.max(10, Number(SK.setup.px_per_m) || 60);
+  const barM = pxM * 2 <= w * 0.3 ? 2 : 1;
+  const barW = barM * pxM;
+  const bx = 18, by = h - 26;
+  const bar = document.createElementNS(svgNS, 'g');
+  bar.setAttribute('data-sk-print', '1');
+  bar.innerHTML = `
+    <rect x="${bx}" y="${by}" width="${barW / 2}" height="6" fill="#1c1917" stroke="#1c1917" stroke-width="0.6"/>
+    <rect x="${bx + barW / 2}" y="${by}" width="${barW / 2}" height="6" fill="#fff" stroke="#1c1917" stroke-width="0.6"/>
+    <text x="${bx}" y="${by + 17}" font-family="Arial, Helvetica, sans-serif" font-size="10" text-anchor="middle" fill="#57534e">0</text>
+    <text x="${bx + barW / 2}" y="${by + 17}" font-family="Arial, Helvetica, sans-serif" font-size="10" text-anchor="middle" fill="#57534e">${(barM / 2).toString().replace('.', ',')} m</text>
+    <text x="${bx + barW}" y="${by + 17}" font-family="Arial, Helvetica, sans-serif" font-size="10" text-anchor="middle" fill="#57534e">${barM} m</text>
+    <text x="${bx + barW + 14}" y="${by + 7}" font-family="Arial, Helvetica, sans-serif" font-size="10" fill="#57534e">merilna palica · mere v cm · mreža ${SK.setup.grid_cm} cm</text>`;
+  clone.appendChild(bar);
   const head = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;font-weight:700;margin:0 0 6px">${esc(SK.title || 'Skica')} — ${esc((CAP_SYS[SK.system] || {}).label || '')}</div>`;
   return { svg: clone.outerHTML, head, w, h };
 }
@@ -758,7 +775,7 @@ function skPrint() {
     svg { max-width:100%; height:auto }
   </style></head><body>
   <div class="hd"><div><h1>${esc(SK.title || 'Skica s terena')}</h1>
-    <p>${esc((CAP_SYS[SK.system] || {}).label || '')}${SK.notes ? ' · ' + esc(SK.notes) : ''}</p></div>
+    <p>${esc((CAP_SYS[SK.system] || {}).label || '')}${(() => { const pr = (S.data.projects || []).find((x) => x.id === Number(SK.project_id)); return pr && pr.title ? ' · ' + esc(pr.title) : ''; })()}${SK.notes ? ' · ' + esc(SK.notes) : ''}</p></div>
     <div class="logo">ROKSAL · WPC ograje</div></div>
   <div class="box">${s.svg}</div>
   <div class="cols">

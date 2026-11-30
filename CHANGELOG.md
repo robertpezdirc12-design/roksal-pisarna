@@ -5,6 +5,49 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.26.0 — 29. 11. 2026
+
+**Pravila WoodCore in naročilo materiala** — monterju na terenu in prodajalcu v pisarni
+povesta, kaj je pri izbrani izmeri dovoljeno in koliko materiala res naročiti.
+Prva dva od štirih načrtovanih korakov (sledita: specifikacija v PDF in shrani/nadaljuj s kodo).
+
+### Pravila, vezana na profil + postavitev + uporabo + pritrditev
+V 3. koraku (»Preveri in natisni«) je nova kartica **Pravila WoodCore** — vsako pravilo
+je zeleno ✓ ali oranžno ⚠ in ima kratek vir (Roksal priporočila).
+
+| # | Pravilo | Meja |
+|---|---|---|
+| R1 | Reža med deskami | 5–30 mm (ograja 0,5–3 cm · terasa 3–8 · fasada 6–10) |
+| R2 | Razmik stebrov / nosilcev | ograja prečno 133–145 cm, pokončno do 200 cm; terasa 33–35 (do 38) cm; fasada Romb 80 / Kubo 100 / polna deska 50 cm |
+| R3 | Ročaj — vijačenje in kondenz | vijačenje od zgoraj na 50 cm, luknje Ø5 za kondenz na 50 cm |
+| R4 | Romb in skrito vijačenje | notranje vijačenje le pri romb profilu; pri polni deski obvezno vidno |
+| R5 | Podlaga za pritrditev | okrogle cevi **niso dovoljene** — potrebna ravna površina |
+| R6 | Korito na ograji | kovinska konstrukcija na 70 cm, ne na WPC deske |
+
+### Naročilo po pakiranjih + masa pošiljke
+- Minimalna količina po izračunu → **zaokroženo na pakiranje dobavitelja**
+  (`wsPacks`): 440 sponk → **2 × 200 + 1 × 100 (500 kos)**, 165 vijakov → **1 × 200**.
+- Tabela **Naročilo materiala** (Koda · artikel · min. · naroči) z oznako **†** pri
+  pakiranjih, ki so **predpostavka** — v orodju piše »potrdi pri dobavitelju«.
+- **Masa pošiljke**: palice (kos, masa) ločeno od drobnega materiala.
+- Enaka besedila v **Kopiraj povzetek** za SMS/e-pošto.
+
+### Popravljeno
+- **Mere v Načinu Monter so se ob vsaki osvežitvi ponastavile na privzete** (primerjava
+  `MO.d.system` ni nikoli obstajala, zato je `moEnsure` vedno znova ustvaril nov objekt).
+  Zdaj vnos ostane, povzetek in pravila pa se računajo iz vnesenih mer.
+- Pri enaki količini zaokroževanje raje izbere **polno pakiranje** (1 × 200 namesto 2 × 100).
+
+### Testi
+- Nov `tests/pravila-pakiranja.test.js` (7 sklopov): obstojnost vnosa, 5–6 pravil,
+  opozorilo za okrogle cevi, korito 70 cm, vrstice naročila ≥ minimum, pakiranja,
+  masa pošiljke, opozorilo pri 40 cm nosilcev, telefon 390 px brez prelivanja.
+- Regresija: `nacin-monter`, `stopnice-klop`, `sablone`, `risba-pritrdila`,
+  `risba-oznake`, `demo-vloge`, `smoke-test.js` (8 korakov), Postgres `pg-smoke`
+  (83 preverjanj) — vse zeleno.
+
+---
+
 ## v3.25.0 — 30. 11. 2026
 
 **Način Monter** — vodeni meritev v treh korakih, narejen za telefon in za nekoga,

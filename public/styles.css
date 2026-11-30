@@ -1597,6 +1597,37 @@ body.touch-big .day-outbox { font-size: 15px; padding: 14px 16px; }
 .mo-kpi > div { background: #fbfaf9; border: 1px solid #f2efeb; border-radius: 10px; padding: 8px 10px; }
 .mo-kpi span { display: block; font-size: 11px; color: #78716c; }
 .mo-kpi b { font-size: 15px; }
+
+/* ── v3.26: pravila WoodCore in naročilo po pakiranjih ───────────────────── */
+.mo-rulescard { margin-top: 14px; }
+.mo-rules { display: grid; gap: 8px; padding: 0 14px; }
+.mo-rule { display: flex; gap: 10px; align-items: flex-start; background: #fbfaf9;
+  border: 1px solid #f2efeb; border-left: 3px solid #16a34a; border-radius: 10px; padding: 9px 11px; }
+.mo-rule.bad { border-left-color: #b45309; background: #fffaf3; }
+.mo-rule .ico { font-size: 15px; line-height: 1.25; color: #16a34a; }
+.mo-rule.bad .ico { color: #b45309; }
+.mo-rule .tx { display: grid; gap: 2px; font-size: 12.5px; }
+.mo-rule .tx b { font-size: 13px; }
+.mo-rule .tx span { color: #44403c; }
+.mo-rule .tx em { font-style: normal; color: #78716c; font-size: 11.5px; }
+.mo-order { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.mo-order th, .mo-order td { text-align: left; padding: 7px 8px; border-bottom: 1px solid #f2efeb; vertical-align: top; }
+.mo-order th { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: #78716c; font-weight: 600; }
+.mo-order th.r, .mo-order td.r { text-align: right; white-space: nowrap; }
+.mo-order td.c { font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; color: #57534e; white-space: nowrap; }
+.mo-order .mut { color: #78716c; font-size: 11px; }
+.mo-ship { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 6px; padding: 12px 14px 4px; }
+.mo-ship > div { background: #fbfaf9; border: 1px solid #f2efeb; border-radius: 10px; padding: 8px 10px; }
+.mo-ship span { display: block; font-size: 11px; color: #78716c; }
+.mo-ship b { font-size: 15px; }
+@media (max-width: 720px) {
+  .mo-order { font-size: 11.5px; }
+  .mo-order th, .mo-order td { padding: 6px 5px; }
+  .mo-order th { font-size: 10.5px; letter-spacing: 0; }
+  .mo-order th:last-child, .mo-order td:last-child { padding-right: 6px; }
+  .mo-order td.c { font-size: 10.5px; }
+  .mo-rule { padding: 8px 9px; }
+}
 .mo-fxline { padding: 0 14px 12px; font-size: 12.5px; color: #57534e; }
 .mo-warn { margin: 0 14px 12px; padding: 9px 11px; border-radius: 10px; background: #fff7ed; border: 1px solid #fed7aa; color: #92400e; font-size: 12.5px; }
 .mo-checks { display: flex; flex-direction: column; gap: 8px; padding: 14px; }

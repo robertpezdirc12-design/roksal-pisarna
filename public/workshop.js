@@ -78,7 +78,7 @@ const WS_SYSTEMS = {
   ograja: {
     label: 'Ograja', kind: 'fence',
     dims: { l: 'Dolžina ograje (cm)', h: 'Višina ograje (cm)', s: 'Razmik stebrov (cm)' },
-    defaults: { length_cm: 1800, height_cm: 110, post_spacing: 120, board_w: 150, board_gap: 8, post_size: 68, board_dir: 'vzdolz' },
+    defaults: { length_cm: 1800, height_cm: 110, post_spacing: 120, board_w: 150, board_gap: 8, post_size: 68, board_dir: 'vzdolz', support: 'ravne', trough: 'ne' },
     montaza: { unit: 'm', price: 45 },
   },
   terasa: {
@@ -164,6 +164,142 @@ const wsCodeFor = (matKey) => {
   const hit = Object.keys(WS_FXL).find((f) => WS_FXL[f].material === matKey);
   return hit ? WS_FXL[hit].code : '';
 };
+
+// ── v3.26: pravila montaže + pakiranja + naročilo ───────────────────────────
+// Vir pravil: roksal.com (pogosta vprašanja) in navodila WoodCore. Pravila
+// preverjajo OBJAVLJENA montažna pravila — niso statični izračun in ne
+// nadomeščajo odgovornega projektanta.
+const WS_GAP = { fence: [5, 30], deck: [3, 8], wall: [6, 10], stairs: [5, 30], bench: [3, 10] };
+const WS_POST_MAX = { precna: 145, pokoncna: 200 };
+const WS_DECK_JOIST = [33, 38];   // cm — dovoljen razmik nosilcev (priporočilo 33–35)
+const WS_WALL_MORALE = 75;        // cm — macesnova morala pri fasadi
+const WS_FACADE_SPACING = { polna100: 50, romb67: 80, kubo80: 100 };
+
+function wsRules(d, m) {
+  const out = [];
+  const add = (code, label, ok, text, rule) => out.push({ code, label, ok, text, rule });
+  const kind = m.kind || 'fence';
+  const gap = Number(d.board_gap) || 0;
+  const S = Math.round(Number(d.post_spacing) || 0);
+
+  // R1 — reža med deskami (raztezanje WPC)
+  const lim = WS_GAP[kind] || WS_GAP.fence;
+  add('R1', 'Reža med deskami', gap >= lim[0] && gap <= lim[1],
+    `Vnešeno ${gap} mm; dovoljeno ${lim[0]}–${lim[1]} mm.`,
+    'Ograja 0,5–3 cm · terasa 3–8 mm · fasada 6–10 mm.');
+
+  if (kind === 'fence') {
+    // R2 — razmak stebrov glede na smer desk
+    const dir = m.vertical ? 'pokoncna' : 'precna';
+    const maxS = WS_POST_MAX[dir];
+    add('R2', `Razmak stebrov (${m.vertical ? 'pokončna' : 'prečna'} postavitev)`, S <= maxS,
+      `Stebri na ${S} cm; največ ${maxS} cm.`,
+      'Prečna postavitev 133–145 cm · pokončna 200 cm.');
+
+    // R3 — ročaj: vijačenje in odvod kondenza
+    add('R3', 'Ročaj — vijačenje in kondenz', true,
+      'V5 na vsakih 50 cm od zgoraj navzdol; v spodnjo steno ročaja zvrtaj luknje Ø5 na 50 cm za odvod kondenza.',
+      'Lepljenje ročaja ni dovoljeno (raztezanje materiala); spoj naj bo do 4 m.');
+
+    // R4 — romb in skrito vijačenje
+    const skrito = Number(m.bw) <= 70;
+    add('R4', 'Romb in skrito vijačenje', true,
+      skrito
+        ? `ROMB ${m.bw} mm: vijačenje samo skozi alu cev (SV32 → luknja 4,2 mm), zunaj L-kotnik.`
+        : `Deska ${m.bw} mm: obvezno vidno vijačenje skozi desko; notranje vijačenje ni dovoljeno.`,
+      'Notranje vijačenje dovoljeno samo pri ROMB in KUBO (imata alu cev).');
+
+    // R5 — podlaga
+    if (d.support === 'okrogle') {
+      add('R5', 'Podlaga za pritrditev', false,
+        'Montaža na okrogle cevi NI dovoljena — WPC potrebuje ravno pritrdilno površino.',
+        'Če so cevi okrogle, je treba dodati ravne nosilce ali novo konstrukcijo.');
+    } else {
+      add('R5', 'Podlaga za pritrditev', true,
+        'Ravne pritrdilne površine (pravokotne cevi, letve) — pogoj za pritrditev desk.', '');
+    }
+
+    // R6 — korita
+    if (d.trough === 'da') {
+      add('R6', 'Korito na ograji', true,
+        'Za korito pripravi kovinsko konstrukcijo v razmaku 70 cm.',
+        'Korito se ne pritrjuje na WPC deske, ampak na svojo konstrukcijo.');
+    }
+  }
+
+  if (kind === 'deck') {
+    add('R2', 'Razmik nosilcev', S >= 33 && S <= WS_DECK_JOIST[1],
+      `Nosilci na ${S} cm; priporočilo 33–35 cm, dovoljeno do ${WS_DECK_JOIST[1]} cm.`,
+      'Gostejši nosilci preprečijo zvijanje desk; pri 40 cm se deska sčasoma posede.');
+  }
+
+  if (kind === 'wall') {
+    add('R2', 'Razmik podkonstrukcije', S <= WS_WALL_MORALE,
+      `Podkonstrukcija na ${S} cm; pri macesnovi morali do ${WS_WALL_MORALE} cm.`,
+      'Fasadni profili WoodCore: polna 100 → 50 cm, ROMB → 80 cm, KUBO → 100 cm.');
+  }
+
+  return out;
+}
+
+// ── pakiranja drobnega materiala ───────────────────────────────────────────
+// OPOMBA: velikosti pakiranj so PREDPOSTAVKA (200/100, 50/25 …). V aplikaciji
+// so označene z † in jih je treba potrditi pri dobavitelju, preden se uporabijo
+// za resnično naročilo.
+const WS_PACK = {
+  spona:     { pack: 200, half: 100 },
+  vijak39:   { pack: 200, half: 100 },
+  vijak42:   { pack: 200, half: 100 },
+  vijak50:   { pack: 200, half: 100 },
+  vijak60:   { pack: 50,  half: 25 },
+  kotnik:    { pack: 50,  half: 25 },
+  distancnik:{ pack: 50,  half: 25 },
+  klip:      { pack: 100, half: 50 },
+  pritrdilo: { pack: 10,  half: 5 },
+};
+
+// najmanjše naročilo, ki pokrije količino (velika + pol pakiranja)
+function wsPacks(qty, key) {
+  const q = Math.max(0, Math.ceil(Number(qty) || 0));
+  if (!q) return { qty: 0, order: 0, packs: [], text: '—' };
+  const p = WS_PACK[key];
+  if (!p) return { qty: q, order: q, packs: [{ n: q, size: 1 }], text: `${q} kos` };
+  const maxFull = Math.ceil(q / p.pack) + 1;
+  let best = null;
+  // od največjih pakiranj navzdol: pri enaki količini zmaga polno pakiranje
+  for (let full = maxFull; full >= 0; full--) {
+    for (let halfN = 0; halfN <= 2; halfN++) {
+      const order = full * p.pack + halfN * p.half;
+      if (order < q) continue;
+      const packs = [];
+      if (full) packs.push({ n: full, size: p.pack });
+      if (halfN) packs.push({ n: halfN, size: p.half });
+      if (!best || order < best.order) {
+        best = { qty: q, order, packs, text: `${packs.map((x) => `${x.n} × ${x.size}`).join(' + ')}${packs.length ? ` (${order} kos)` : ''}` };
+      }
+    }
+  }
+  return best || { qty: q, order: q, packs: [], text: `${q} kos` };
+}
+
+// naročilo: palice po merah + drobni material po pakiranjih + svedri
+function wsOrder(m) {
+  const lines = [];
+  Object.keys(m.bars || {}).forEach((k) => {
+    const b = m.bars[k];
+    const prof = b.profile || {};
+    if (prof.eurKos != null) {
+      const pk = wsPacks(b.totalPieces, k);
+      lines.push({ code: prof.code, name: prof.name, qty: pk.qty, order: pk.order, packs: pk.packs, packText: pk.text, minor: true, assumed: !!WS_PACK[k] });
+    } else {
+      lines.push({ code: prof.code, name: prof.name, qty: b.barsCount, order: b.barsCount, packs: [], packText: `${b.barsCount} × palica`, minor: false, assumed: false });
+    }
+  });
+  (m.drills || []).forEach((dr) => {
+    lines.push({ code: WS_P[dr.key].code, name: WS_P[dr.key].name, qty: dr.qty, order: dr.qty, packs: [], packText: `${dr.qty} kos`, minor: true, assumed: false });
+  });
+  return lines;
+}
 
 // Razrez: best-fit decreasing + kerf + kode kosov + odrezki.
 // pieces: [{ key, len, qty }] — dolžine v mm
@@ -889,6 +1025,13 @@ function wsCompute(d) {
   m.bom = rows;
   m.warning = m.warning || [];
   m.sanity = wsSanity(m);
+  // v3.26: pravila montaže, naročilo po pakiranjih, masa pošiljke
+  m.rules = wsRules(d, m);
+  m.rulesFail = m.rules.filter((r) => r.ok === false).length;
+  m.order = wsOrder(m);
+  m.orderPcs = m.order.reduce((s3, l) => s3 + (l.order || 0), 0);
+  m.shipKg = m.kg;                 // masa palic (drobni material ni vračunan)
+  m.shipBars = m.barsCount;
   return m;
 }
 

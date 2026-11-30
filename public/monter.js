@@ -42,8 +42,10 @@ const MO_TIP = {
 const moNum = (v) => new Intl.NumberFormat('sl-SI', { maximumFractionDigits: 1 }).format(Number(v) || 0);
 
 function moEnsure() {
-  if (!MO.d || MO.d.system !== MO.system) {
-    MO.d = wsDefaults(MO.system);
+  // v3.26: oznaka sistema je v samem objektu mer — brez nje se je MO.d ob
+  // vsakem osveževanju (moRefresh → moModel) ponastavil na privzete mere.
+  if (!MO.d || MO.d._sys !== MO.system) {
+    MO.d = { ...wsDefaults(MO.system), _sys: MO.system };
   }
   return MO.d;
 }
@@ -138,6 +140,21 @@ function moStep2() {
                 <button type="button" class="mo-pm" data-inc="${f.k}" data-step="${f.step}" aria-label="več">+</button>
               </div>
             </div>`).join('')}
+          ${MO.system === 'ograja' ? `
+          <div class="mo-field span2">
+            <label>Na kaj pritrjuješ? (podlaga)</label>
+            <select class="input" data-mo="support">
+              <option value="ravne" ${d.support !== 'okrogle' ? 'selected' : ''}>Ravne površine — pravokotne cevi, letve</option>
+              <option value="okrogle" ${d.support === 'okrogle' ? 'selected' : ''}>Okrogle cevi</option>
+            </select>
+          </div>
+          <div class="mo-field span2">
+            <label>Korito na ograji?</label>
+            <select class="input" data-mo="trough">
+              <option value="ne" ${d.trough !== 'da' ? 'selected' : ''}>Brez korita</option>
+              <option value="da" ${d.trough === 'da' ? 'selected' : ''}>Da — korito (kovinska konstrukcija na 70 cm)</option>
+            </select>
+          </div>` : ''}
           <div class="mo-field span2">
             <label>Naziv / naročilo</label>
             <input class="input" type="text" data-mo="title" value="${esc(MO.title || `${wsSys(MO.system).label} – ${new Date().toLocaleDateString('sl-SI')}`)}" placeholder="npr. Terasa 34 m² – Zupan" />
@@ -247,7 +264,8 @@ function moStep3() {
           <button class="btn btn-ghost btn-block" id="mo-copy">Kopiraj povzetek</button>
         </div>
       </div>
-    </div>`;
+    </div>
+    ${moRulesCard(m)}`;
 }
 
 // ── osveževanje brez ponovnega risanja celotne strani ─────────────────────
@@ -317,6 +335,7 @@ function moBindBody() {
       const k = el.dataset.mo;
       if (k === 'title') MO.title = el.value;
       else if (k === 'project_id') MO.project_id = el.value;
+      else if (el.tagName === 'SELECT') { MO.d[k] = el.value; moRefresh(); }
       else { MO.d[k] = Number(el.value) || 0; moRefresh(); }
     });
     el.addEventListener('change', () => { if (el.dataset.mo === 'title') MO.title = el.value; });
@@ -367,6 +386,54 @@ function moBindBody() {
   if (cp) cp.addEventListener('click', moCopy);
 }
 
+// ── pravila WoodCore + naročilo po pakiranjih (v3.26) ──────────────────────
+function moRulesCard(m) {
+  if (!m || !m.rules) return '';
+  const bad = m.rules.filter((r) => r.ok === false).length;
+  const minor = (m.order || []).filter((l) => l.minor);
+  return `
+    <div class="card mo-card mo-rulescard">
+      <div class="card-head">
+        <h3>Pravila WoodCore</h3>
+        <span class="muted">${bad ? `${bad} ${bad === 1 ? 'opozorilo' : 'opozorila'}` : 'vse preverjeno'}</span>
+      </div>
+      <div class="mo-rules">
+        ${m.rules.map((r) => `
+          <div class="mo-rule ${r.ok === false ? 'bad' : 'ok'}">
+            <span class="ico">${r.ok === false ? '⚠' : '✓'}</span>
+            <div class="tx">
+              <b>${esc(r.label)}</b>
+              <span>${esc(r.text)}</span>
+              ${r.rule ? `<em>${esc(r.rule)}</em>` : ''}
+            </div>
+          </div>`).join('')}
+      </div>
+      <div class="card-head" style="margin-top:16px">
+        <h3>Naročilo materiala</h3>
+        <span class="muted">† pakiranje je predpostavka — potrdi pri dobavitelju</span>
+      </div>
+      <table class="mo-order">
+        <thead><tr><th>Koda</th><th>Artikel</th><th class="r">Min.</th><th class="r">Naroči</th></tr></thead>
+        <tbody>
+          ${(m.order || []).map((l) => `
+            <tr>
+              <td class="c">${esc(l.code || '—')}</td>
+              <td>${esc(l.name)}${l.assumed ? ' <sup>†</sup>' : ''}${l.minor ? `<div class="mut">${esc(l.packText)}</div>` : ''}</td>
+              <td class="r">${moNum(l.qty)}</td>
+              <td class="r"><b>${moNum(l.order)}</b></td>
+            </tr>`).join('')}
+        </tbody>
+      </table>
+      <div class="mo-ship">
+        <div><span>Palic</span><b>${moNum(m.shipBars || 0)}</b></div>
+        <div><span>Masa palic</span><b>${moNum(Math.round(m.shipKg || 0))} kg</b></div>
+        <div><span>Drobnih postavk</span><b>${moNum(minor.length)}</b></div>
+      </div>
+      <p class="mo-hint">Masa je masa palic; drobni material (vijaki, spone) ni vračunan.
+         Pravila preverjajo objavljena navodila WoodCore — niso statični izračun.</p>
+    </div>`;
+}
+
 // ── dejanja ────────────────────────────────────────────────────────────────
 function moDrawing() {
   const d = {
@@ -410,6 +477,8 @@ function moCopy() {
     `Material: ${moNum(m.piecesCount)} kosov · ${moNum(m.barsCount)} palic · ${moNum(Math.round(m.kg))} kg · ${money(m.total)}`,
     `Pritrdila: ${fx || '—'}`,
     `Razrez: ${Object.keys(m.bars).map((k) => `${m.bars[k].profile.code} ×${m.bars[k].totalPieces}`).join(', ')}`,
+    `Pravila: ${(m.rules || []).filter((r) => r.ok === false).map((r) => '⚠ ' + r.label).join('; ') || 'vse preverjeno ✓'}`,
+    `Naroči: ${(m.order || []).filter((l) => l.minor).map((l) => `${l.code} ${l.order}`).join(', ') || '—'} · masa palic ${moNum(Math.round(m.shipKg || 0))} kg`,
   ];
   const text = lines.join('\n');
   if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => toast('Povzetek je v odložišču.', 'ok')).catch(() => toast('Kopiranje ni uspelo.', 'warn'));

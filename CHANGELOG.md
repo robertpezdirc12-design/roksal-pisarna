@@ -5,6 +5,9 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.32.1 — 29. 11. 2026
+**Stanje funkcij dopolnjeno z v3.32.** Na javni strani in v aplikaciji sta zdaj med »na voljo zdaj« tudi formuli v merah in spoj kosov s poravnavo na steber (prej sta bili v seznamu »v razvoju«, čeprav sta že narejeni).
+
 ## v3.32.0 — 29. 11. 2026
 **P2 iz analize Kalepis (8–9): formule v merah in spoj kosov, daljših od palice.**
 

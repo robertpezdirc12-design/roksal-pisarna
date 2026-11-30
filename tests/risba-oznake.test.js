@@ -29,14 +29,21 @@ const BASE = process.env.BASE || 'http://127.0.0.1:3000';
   const has = (needle) => texts.some((t) => t.includes(needle));
 
   assert.ok(has('Mere v mm'), 'glava lista pove, da so mere v mm');
+  // v3.22: sloj pritrdil — koda V1 … V3, tabela in detajl
+  assert.ok(has('PRITRDILA — KJE IN KAKO'), 'tabela pritrdil na listu');
+  assert.ok(has('DETAJL A'), 'detajl pritrditve na listu');
+  ['V1', 'V2', 'V3'].forEach((code) => assert.ok(texts.includes(code), 'koda ' + code + ' je na risbi'));
+  assert.ok(has('na vsakem križišču'), 'tabela pove, kje je spona');
+  assert.ok(has('Turbo vijak 6,7×80'), 'tabela navaja turbo vijak za beton');
+  assert.ok(has('Spona + inox vijak 3,9×32'), 'tabela navaja spono z vijakom');
   // kotna veriga razmikov nosilcev
   const chain = texts.filter((t) => t === '400').length;
   assert.ok(chain >= 6, 'kotna veriga razmikov nosilcev (najdenih ' + chain + ' kot 400)');
   assert.ok(has('deska') && has('(vodoravno)'), 'oznaka deske z izvodom');
-  assert.ok(has('nosilec 50×30 (prečno)'), 'oznaka nosilcev z izvodom');
+  assert.ok(has('podložna letev 40×30 (prečno)'), 'oznaka podložne letve z izvodom');
   assert.ok(has('reža'), 'oznaka reže');
   // prerez v pravih razmerjih + višina sestave
-  ['višina sestave', 'ležalnik', 'nosilec 50×30', 'deska 140×25'].forEach((n) => {
+  ['višina sestave', 'distančnik', 'levtev 40×30', 'deska 150×25'].forEach((n) => {
     assert.ok(has(n), 'prerez vsebuje »' + n + '«');
   });
   ['25', '30'].forEach((n) => assert.ok(texts.includes(n), 'kot debeline ' + n + ' mm v prerezu'));
@@ -63,6 +70,6 @@ const BASE = process.env.BASE || 'http://127.0.0.1:3000';
   console.log('  ✔ meritveni list: shema z dolžino, globino, nosilci in kontrolo diagonal');
 
   assert.strictEqual(errors.length, 0, 'brez napak v konzoli: ' + errors.slice(0, 2).join(' | '));
-  console.log('✅ v3.21 — oznake na risbah in shema meritvenega lista: v redu');
+  console.log('✅ v3.21/v3.22 — oznake na risbah, shema meritvenega lista in sloj pritrdil: v redu');
   await browser.close();
 })().catch((e) => { console.error('✘ ' + e.message); process.exit(1); });

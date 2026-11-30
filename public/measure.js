@@ -1541,7 +1541,7 @@ const KIND_BOQ = {
     const joistM = ((Math.ceil(g.depthCmBbox / (spacing * 100)) + 1) * g.widthCmBbox) / 100;
     return {
       rows: [
-        { desc: 'WoodCore deska za teraso 140×25 (m², +8 % rezerve)', qty: A * 1.08, unit: 'm²', price: 98 },
+        { desc: 'WoodCore deska za teraso 150×25 (m², +8 % rezerve)', qty: A * 1.08, unit: 'm²', price: 98 },
         { desc: 'Nosilci 50×30 (m)', qty: joistM, unit: 'm', price: 6.2 },
         { desc: 'Distančniki, vijaki, letve (komplet)', qty: Math.max(1, Math.ceil(A / 6)), unit: 'komplet', price: 39 },
         { desc: 'Robna deska in zaključni rob (m)', qty: (g.perimCm || 0) / 100, unit: 'm', price: 12.5 },
@@ -2047,9 +2047,9 @@ function sectionGroup(st, x, y, w, h) {
   const lx = right + 24;
   const yDeckLbl = deckTop - 12;
   el += `<line x1="${right - 30}" y1="${deckTop + tb / 2}" x2="${right - 30}" y2="${yDeckLbl + 3}" stroke="#8a6a45" stroke-width="0.6" stroke-dasharray="2 2"/>`;
-  el += `<text x="${right - 26}" y="${yDeckLbl}" ${F} font-size="8.8" fill="#57534e">deska 140×25 mm</text>`;
+  el += `<text x="${right - 26}" y="${yDeckLbl}" ${F} font-size="8.8" fill="#57534e">deska 150×25 mm</text>`;
   el += `<line x1="${right + 6}" y1="${joistTop + jh - 2}" x2="${lx - 4}" y2="${joistTop + jh - 2}" stroke="#8a6a45" stroke-width="0.7"/>`;
-  el += `<text x="${lx}" y="${joistTop + jh + 1}" ${F} font-size="8.8" fill="#57534e">nosilec 50×30 mm</text>`;
+  el += `<text x="${lx}" y="${joistTop + jh + 1}" ${F} font-size="8.8" fill="#57534e">podložna letev 40×30 mm</text>`;
   el += `<text x="${lx}" y="${joistTop + jh + 13}" ${F} font-size="8.2" fill="#8a6a45">razmik ${Math.round(Number(st.spacing) || 40)} cm</text>`;
   el += `<text x="${left}" y="${groundY + 18}" ${F} font-size="8.5" fill="#8a8f96">pritrditev v podlago / distančniki</text>`;
   return el;

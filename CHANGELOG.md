@@ -5,6 +5,41 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.22.0 — 30. 11. 2026
+
+Register profilov usklajen s programom Roksal in **sloj pritrdil na delavniški risbi**:
+monter na A4 listu vidi, *kje* je vijak, *kakšen* vijak, *na koliko* in *s katerim svedrom*.
+
+### Register profilov (usklajeno s cenikom roksal.com)
+- Deska **150×25** (palica 4000 mm) namesto 140×25 — koda **D150**.
+- **Podložna letev 40×30** (2200 mm) namesto »nosilec 50×30 / 6000 mm« — koda **P40**.
+- **Zaključna letev 45×55** (4000 mm) namesto »letva 60×25« — koda **Z45**.
+- **Turbo vijak za beton 6,7×80** namesto »vijak 5×60 + sidro« — koda **T67**.
+- Novi profili v registru: **RM67** romb 67×26, **PL128** 128×16,5, **PL100** 100×12,
+  **PL57** 57×32, **KB80** kubo 80×42, **R92** ročaj 92×45, **ML46** macesnova morala 40×60,
+  **LK** L-kotnik, **KL** fasadni klip.
+- Širina deske se pripne na širino, ki jo profil res ima na zalogi (57/67/90/100/128/150);
+  shranjena dela s 140 mm se same preračunajo na 150 mm.
+
+### Sloj pritrdil na risbi (V1 … V7)
+- **Pravila pritrditve** (`WS_FXL`): vsaka koda ima opis, mesto, razmak in sveder.
+  - V1 spona + inox vijak 3,9×32 — stik deska × podložna letev, na vsakem križišču
+  - V2 inox vijak 4,2×25 — zaključna letev, na 30 cm
+  - V3 turbo vijak 6,7×80 — podložna letev → beton, na vsakem stiku letve
+  - V4 inox vijak 4,5×40 — deska → steber (vidno), vsak steber, 3 cm od roba
+  - V5 inox vijak 4,2×25 — ročaj → nosilna cev, na 50 cm
+  - V6 fasadni klip + vijak — deska → morala, na vsaki morali
+  - V7 L-kotnik + kniping vijak — steber → romb (skrito), levo in desno
+- **Simboli na risbi**: krog = spona/klip, krog s križem = vijak, trikotnik = turbo sidro,
+  kvadrat = kotnik. Gostota simbolov je omejena (~130 na risbo), da ostane list berljiv.
+- **Tabela »PRITRDILA — KJE IN KAKO«** v opombah lista: koda, opis, razmak, količina.
+- **DETAJL A** ob prerezu: povečan stik (deska × letev, steber × deska, deska × morala)
+  z oznako vijaka in odmikom od roba reza.
+- Količine pritrdil se računajo iz geometrije (`model.fx`) in se ujemajo z razrezno listo;
+  razrezna lista ima nov stolpec **»Na risbi«** s kodo V1 … V7.
+- Ograja z rombom (67 mm) samodejno preklopi na skrito vijačenje (alu cev + L-kotniki);
+  fasada dobi morale 40×60 namesto »profila 40«.
+
 ## v3.21.0 — 30. 11. 2026
 
 Izboljšane tehnične risbe in meritveni listi — več kotov, jasnejše oznake in

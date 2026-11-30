@@ -13498,7 +13498,8 @@ async function openDigestSend() {
     size: 'lg',
     body: `<div class="field"><label for="dg-to">Prejemnik</label>
         <input class="input" id="dg-to" value="${esc((S.user && S.user.email) || '')}" placeholder="ime@roksal.si" /></div>
-      <div class="hint">Povzetek sestavi aplikacija iz trenutnega stanja: ponudbe brez odgovora, prijave, vračila, zapadli računi, sporočila s terena in današnji termini.</div>`,
+      <div class="hint">Povzetek sestavi aplikacija iz trenutnega stanja: ponudbe za opomnik, prijave, vračila, zapadli računi, sporočila s terena in današnji termini. Pošiljanje je odvisno od nastavitve ponudnika.</div>
+      <p class="hint hidden" id="dg-error" role="alert"></p>`,
     footer: `<button class="btn btn-ghost" data-close>Prekliči</button>
              <button class="btn btn-primary" id="dg-go">${icon('mail', 15)} Pošlji povzetek</button>`,
   });
@@ -13508,13 +13509,20 @@ async function openDigestSend() {
     try {
       const res = await api('/digest/send', { method: 'POST', body: { recipient: m.querySelector('#dg-to').value.trim() } });
       closeModal();
-      toast(res.delivered === 'poslano' ? `Povzetek poslan na ${res.recipient}.`
-        : `Povzetek pripravljen (${res.delivered}) — najdete ga v Obvestilih.`);
+      const status = res.delivered;
+      const result = status === 'poslano'
+        ? 'Povzetek je oddan ponudniku e-pošte. Dostava in branje nista potrjena.'
+        : status === 'demo'
+          ? 'Povzetek je le zabeležen v Obvestilih, ni bil poslan. Besedilo lahko kopirate in pošljete ločeno.'
+          : status === 'napaka'
+            ? 'Pošiljanje ni potrjeno zaradi napake. Pred ponovnim poskusom preverite Obvestila in pri prejemniku, ali je sporočilo že prispelo.'
+            : 'Izida pošiljanja ni mogoče potrditi. Pred ponovnim poskusom preverite Obvestila in pri prejemniku.';
+      toast(result, status === 'poslano' || status === 'demo' ? 'ok' : 'err');
       openModal({
-        title: 'Povzetek pripravljen',
+        title: status === 'poslano' ? 'Oddano ponudniku' : status === 'demo' ? 'Povzetek je zabeležen' : 'Pošiljanje ni potrjeno',
         subtitle: res.recipient,
-        body: `<div class="claim-block"><h4>Besedilo</h4><pre class="nt-body">${esc(res.body)}</pre></div>
-          <p class="hint">${res.delivered === 'poslano' ? 'Poslano po e-pošti.' : `Poštni strežnik ni nastavljen (${esc(res.channel || 'demo')}) — besedilo lahko kopirate.`}</p>`,
+        body: `<p class="hint" role="status">${esc(result)}${status === 'napaka' && res.error ? ' Razlog: ' + esc(res.error) : ''}</p>
+          <div class="claim-block"><h4>Besedilo</h4><pre class="nt-body">${esc(res.body)}</pre></div>`,
         footer: `<button class="btn btn-ghost" id="dg-copy">${icon('file', 15)} Kopiraj</button>
                  <button class="btn btn-primary" data-close>Zapri</button>`,
       });
@@ -13523,7 +13531,10 @@ async function openDigestSend() {
         catch (e) { toast('Kopiranje ni dovoljeno — označi besedilo ročno.', 'err'); }
       });
     } catch (e) {
-      toast(e.message, 'err');
+      const warning = m.querySelector('#dg-error');
+      warning.textContent = 'Odgovora ni bilo mogoče potrditi: ' + (e.message || 'napaka povezave') + '. Pred ponovnim pošiljanjem preverite Obvestila in pri prejemniku, ali je povzetek že prispel.';
+      warning.classList.remove('hidden');
+      toast('Izid pošiljanja ni potrjen. Preverite Obvestila.', 'err');
       btn.disabled = false;
     }
   });

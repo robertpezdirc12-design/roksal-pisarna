@@ -52,6 +52,22 @@
   video { width:100%; border-radius:12px; border:1px solid var(--line); background:#000; display:block; }
   .note-line { font-size:12.5px; color:var(--mut); margin-top:8px; line-height:1.5; }
   footer { margin-top:30px; font-size:12.5px; color:var(--mut); border-top:1px solid var(--line); padding-top:14px; }
+  .cs { background:#fff; border:1px solid var(--line); border-radius:16px; padding:18px 20px; margin-bottom:14px; }
+  .cs .head { display:flex; align-items:flex-end; gap:16px; flex-wrap:wrap; }
+  .cs .big { font-size:34px; font-weight:800; letter-spacing:-.02em; line-height:1; }
+  .cs .big span { font-size:13px; font-weight:600; color:var(--mut); margin-left:6px; letter-spacing:0; }
+  .cs .sub { font-size:12.5px; color:var(--mut); line-height:1.45; }
+  .cs h4 { margin:0; font-size:16px; }
+  .cs .cols { display:grid; grid-template-columns: 1.15fr 1fr; gap:18px; margin-top:14px; }
+  @media (max-width: 780px) { .cs .cols { grid-template-columns:1fr; } .cs .big { font-size:28px; } }
+  .cs table { width:100%; border-collapse:collapse; font-size:12.5px; }
+  .cs th, .cs td { text-align:left; padding:5px 6px; border-bottom:1px solid var(--line); }
+  .cs th { font-size:10.5px; text-transform:uppercase; letter-spacing:.06em; color:var(--mut); font-weight:700; }
+  .cs td.r, .cs th.r { text-align:right; font-variant-numeric:tabular-nums; }
+  .cs ul { margin:8px 0 0; padding-left:18px; }
+  .cs li { font-size:13px; line-height:1.55; margin-bottom:4px; color:#292524; }
+  .cs .give { margin-top:10px; font-size:12.5px; color:var(--mut); }
+  .cs .give b { color:var(--acc); display:block; margin-bottom:3px; font-size:11px; text-transform:uppercase; letter-spacing:.06em; }
   .honest { background:#fffbeb; border:1px solid #fde68a; color:#78350f; border-radius:12px; padding:12px 14px;
     font-size:13.5px; line-height:1.55; margin-top:14px; }
 </style>
@@ -74,6 +90,7 @@
       skrivanja za marketinškimi besedami.</p>
     <div class="row">
       <a class="btn primary" href="/#/monter">Preizkusi na telefonu</a>
+      <a class="btn" href="#primeri">Primeri iz delavnice</a>
       <a class="btn" href="#video">2-minutni sprehod</a>
       <a class="btn" href="/#/workshop">Odpri delavnico</a>
     </div>
@@ -87,6 +104,14 @@
 
   <h3 class="sec">Kaj deluje danes — in kaj ne</h3>
   <div id="features"></div>
+
+  <h3 class="sec" id="primeri">Primeri iz delavnice — številke iz aplikacije</h3>
+  <div id="cases"></div>
+  <div class="honest" id="cases-note">
+    Primeri so demo načrti, ki so v aplikaciji že naloženi. Vse številke — kosi, palice, izkoristek,
+    ostanki, masa in cena — so izračunane z istim modelom, ki ga uporablja delavnica; test ob vsaki
+    izdaji preveri, da se objavljene številke ujemajo z izračunom.
+  </div>
 
   <div class="honest">
     <b>Kaj aplikacija ne dela:</b> ne meri namesto vas (meritev ostane ročna, app vodi zapis in kontrolno mero),
@@ -126,6 +151,7 @@
 </div>
 
 <script src="/stanje.js"></script>
+<script src="/primeri.js"></script>
 <script>
 (function () {
   const S = window.ROKSAL_STANJE;
@@ -151,6 +177,49 @@
       </div>`).join('')}
     </div>`;
   }).join('');
+})();
+
+// ── primeri iz delavnice (P2-10): ena številka spredaj, tabela po profilih,
+//    kaj kaže primer in kaj dobi delavnica — vse iz public/primeri.js
+(function () {
+  const D = window.ROKSAL_PRIMERI;
+  const box = document.getElementById('cases');
+  if (!D || !box) return;
+  const esc = (v) => String(v == null ? '' : v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  box.innerHTML = D.cases.map((c) => `
+    <div class="cs" data-case="${esc(c.id)}">
+      <div class="head">
+        <div>
+          <h4>${esc(c.title)}</h4>
+          <div class="sub">${esc(c.system)} · ${esc(c.dimens)}</div>
+        </div>
+        <div style="margin-left:auto;text-align:right">
+          <div class="big">${esc(c.lead.value)}<span>${esc(c.lead.unit)}</span></div>
+          <div class="sub">${esc(c.lead.label)}</div>
+        </div>
+      </div>
+      <div class="cols">
+        <div>
+          <table>
+            <tr><th>Profil</th><th class="r">Kosov</th><th class="r">Palic</th><th class="r">Izkoristek</th><th class="r">Ostanki / kosov</th></tr>
+            ${c.profiles.map((p) => `<tr>
+              <td><b>${esc(p.code)}</b><div class="sub" style="font-size:11.5px">${esc(p.name)}</div></td>
+              <td class="r">${esc(p.pieces)}</td>
+              <td class="r">${esc(p.bars)}</td>
+              <td class="r">${esc(p.yieldPct.toLocaleString('sl-SI', { minimumFractionDigits: 1, maximumFractionDigits: 1 }))} %</td>
+              <td class="r">${esc(/^0,0 m \/ 0$/.test(p.remnant) ? '—' : p.remnant)}</td>
+            </tr>`).join('')}
+          </table>
+          <div class="give"><b>Kaj dobi delavnica</b>${c.workshop.map((x) => esc(x)).join(' · ')}</div>
+        </div>
+        <div>
+          <ul>${c.learn.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+          <div class="sub" style="margin-top:10px">${c.facts.map(([k, v]) => `${esc(k)}: <b>${esc(v)}</b>`).join(' · ')}</div>
+        </div>
+      </div>
+    </div>`).join('');
+  const note = document.getElementById('cases-note');
+  if (note && D.version) note.insertAdjacentHTML('beforeend', ` <span class="sub">(${esc(D.version)})</span>`);
 })();
 </script>
 </body>

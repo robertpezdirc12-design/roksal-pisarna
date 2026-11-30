@@ -5,6 +5,14 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.35.0 — 29. 11. 2026
+**P2-10: primeri iz delavnice kot študije primera (na javni strani).**
+
+- `/predstavitev` ima nov razdelek **»Primeri iz delavnice — številke iz aplikacije«** z dvema primeroma (terasa 34 m² – Zupan, ograja 18 m – Hočevar), napisana po vzorcu, ki ga je bilo vredno vzeti: **(a) ena številka spredaj** (»82 → 68 palic«, »48 → 44 palic«), **(b) tabela po profilih** s kosi, palicami, izkoristkom in ostanki, **(c) štiri do pet povedi »kaj kaže ta primer«** in **(d) kaj dobi delavnica** (razrezna lista, etikete, detajli, spoji).
+- **Številke niso prepisane:** `scripts/primeri.js` jih izračuna z istim modelom (`wsCompute`) iz demo načrtov in zapiše v `public/primeri.js`; povedi se sestavijo iz teh številk, zato se besedilo ne more razhajati z izračunom.
+- Nov `tests/primeri.test.js` (5 skupin): datoteka je iz iste različice, stran izriše oba primera, **vsaka objavljena številka se ujema z modelom** (palice, kosi, izkoristek po profilih, ostanki, material), povedi navajajo iste številke, stran pove, od kod številke so, in se naloži brez napak v konzoli.
+- Na strani je pojasnilo, da gre za demo načrte in da test ob vsaki izdaji preveri ujemanje.
+
 ## v3.34.1 — 29. 11. 2026
 **Notranje: testi ne puščajo več smeti v demo bazi.**
 

@@ -147,7 +147,7 @@ const SK_TEMPLATES = [
     },
   },
   {
-    key: 'stopnice5', label: 'Stopnice 5 stopnic', icon: '⌷', system: 'terasa',
+    key: 'stopnice5', label: 'Stopnice 5 stopnic', icon: '⌷', system: 'stopnice',
     brings: '5 stopnic 17/30 · 2 nosilca · kot višine in gaza',
     notes: 'Stopnice: višina 17 cm, gaz 30 cm, V1 na vsakem nosilcu, ročaj ob stopnicah.',
     build(k, ox, oy) {
@@ -164,7 +164,7 @@ const SK_TEMPLATES = [
     },
   },
   {
-    key: 'klop2', label: 'Klop 2 m', icon: '▤', system: 'terasa',
+    key: 'klop2', label: 'Klop 2 m', icon: '▤', system: 'klop',
     brings: 'sedišče 200 × 45 · naslon · noge · reža 5 mm',
     notes: 'Klop 2 m: 3 deske 150×25, reža 5 mm, V1 na vsaki nogi.',
     build(k, ox, oy) {

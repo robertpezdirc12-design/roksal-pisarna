@@ -99,6 +99,18 @@ const WS_SYSTEMS = {
     defaults: { length_cm: 400, height_cm: 220, post_spacing: 120, board_w: 150, board_gap: 6, post_size: 60, board_dir: 'pokoncno' },
     montaza: { unit: 'm²', price: 30 },
   },
+  stopnice: {
+    label: 'Stopnice', kind: 'stairs',
+    dims: { l: 'Širina stopnic (cm)', h: 'Število stopnic', s: 'Višina stopnice (cm)' },
+    defaults: { length_cm: 100, height_cm: 5, post_spacing: 17, board_w: 150, board_gap: 5, post_size: 60, board_dir: 'vzdolz', tread_cm: 30 },
+    montaza: { unit: 'm', price: 140 },
+  },
+  klop: {
+    label: 'Klop', kind: 'bench',
+    dims: { l: 'Dolžina klopa (cm)', h: 'Višina sedišča (cm)', s: 'Globina sedišča (cm)' },
+    defaults: { length_cm: 200, height_cm: 45, post_spacing: 45, board_w: 150, board_gap: 5, post_size: 60, board_dir: 'vzdolz', back_cm: 28 },
+    montaza: { unit: 'm', price: 55 },
+  },
   napusc: {
     label: 'Napušč / strop', kind: 'deck',
     dims: { l: 'Dolžina (cm)', h: 'Globina (cm)', s: 'Razmik nosilcev (cm)' },
@@ -704,6 +716,105 @@ function wsWallModel(d, system) {
   };
 }
 
+// ── v3.24: STOPNICE — širina, število stopnic, višina (17) in gaz (30) ─────
+// Stopnica = 2 deski po 150 mm (gaz 30 cm), položeni prek širine stopnic.
+// Nosilca sta 2 (morala 40×60), ročaj je opcijski (privzeto zraven).
+function wsStairsModel(d) {
+  const Wcm = Math.max(50, Number(d.length_cm) || 100);          // širina stopnic (cm)
+  const n = Math.max(1, Math.round(Number(d.height_cm) || 5));   // število stopnic
+  const rise = Math.max(10, Number(d.post_spacing) || 17);       // višina stopnice (cm)
+  const tread = Math.max(20, Number(d.tread_cm) || 30);          // gaz (cm)
+  const bw = Math.max(40, wsSnapBoardW(d.board_w));
+  const gap = Math.max(0, Number(d.board_gap) || 5);
+  const Wmm = Wcm * 10;
+  const riseMm = Math.round(rise * 10), treadMm = Math.round(tread * 10);
+  const totalRise = riseMm * n, totalGoing = treadMm * n;
+  const slopeMm = Math.round(Math.sqrt(totalRise * totalRise + totalGoing * totalGoing));
+  const perStep = Math.max(1, Math.ceil((treadMm + gap) / (bw + gap)));
+  const boardsTotal = perStep * n;
+  const handrail = d.handrail !== false;
+
+  const pieces = [];
+  pieces.push({ key: 'deska140', len: Math.round(Wmm), qty: boardsTotal });
+  pieces.push({ key: 'morala46', len: slopeMm + 120, qty: 2 });               // 2 nosilca
+  if (handrail) pieces.push({ key: 'rocaj92', len: slopeMm + 300, qty: 1 });
+  pieces.push({ key: 'vijak50', len: 1, qty: wsFixQty(boardsTotal * 2) });     // V4: deska → nosilec
+  pieces.push({ key: 'vijak60', len: 1, qty: wsFixQty(4) });                   // V3: nosilec → tla
+  if (handrail) pieces.push({ key: 'vijak42', len: 1, qty: wsFixQty(Math.ceil(slopeMm / 500) + 1) });
+
+  const fx = [
+    { k: 'V4', qty: boardsTotal * 2 },
+    { k: 'V3', qty: 4 },
+  ];
+  if (handrail) fx.push({ k: 'V5', qty: Math.ceil(slopeMm / 500) + 1 });
+
+  const warn = [];
+  if (rise > 18) warn.push(`Višina stopnice ${rise} cm je več kot 18 cm — preveri udobje in soglasje stranke.`);
+  if (tread < 26) warn.push(`Gaz ${tread} cm je manj kot 26 cm — stopnica bo strma.`);
+  if (totalRise > 3000) warn.push(`Skupna višina ${Math.round(totalRise / 10)} cm — potrebna je vmesna podesta ali dodatna opora.`);
+
+  return {
+    kind: 'stairs', system: 'stopnice',
+    Wcm, n, rise, tread, bw, gap, Wmm, Dmm: totalGoing, Hmm: totalRise, riseMm, treadMm, totalRise, totalGoing, slopeMm,
+    perStep, boardsTotal, handrail, post: 60, postsN: 2,
+    areaM2: (Wmm * (totalGoing + 100)) / 1e6,
+    lineM: Wmm / 1000,
+    boards: [], rows: n, cols: 1, clearH: totalRise,
+    fx, bars: wsBars(pieces),
+    notes: [
+      `${n} stopnic ${rise}/${tread} cm · širina ${Wcm} cm · ${perStep} deski na stopnico (${boardsTotal} kos).`,
+      `Nosilca 2 × morala 40×60, dolžina ${Math.round((slopeMm + 120) / 10)} cm; ${handrail ? 'ročaj WoodCore 92×45' : 'brez ročaja'}.`,
+      warn.length ? warn[0] : 'Višina ≤ 18 cm in gaz ≥ 26 cm — v skladu z navodili.',
+    ],
+    warning: warn,
+  };
+}
+
+// ── v3.24: KLOP — dolžina, višina sedišča, globina, naslon ─────────────────
+function wsBenchModel(d) {
+  const Lcm = Math.max(60, Number(d.length_cm) || 200);
+  const seatH = Math.max(35, Number(d.height_cm) || 45);   // višina sedišča (cm)
+  const depth = Math.max(30, Number(d.post_spacing) || 45);
+  // 0 = brez naslona (zato ne sme pasti na privzeto vrednost)
+  const backRaw = d.back_cm;
+  const back = (backRaw === '' || backRaw == null) ? 28 : Math.max(0, Number(backRaw) || 0);
+  const bw = Math.max(40, wsSnapBoardW(d.board_w));
+  const gap = Math.max(0, Number(d.board_gap) || 5);
+  const Lmm = Lcm * 10;
+  const seatBoards = Math.max(1, Math.ceil((depth * 10 + gap) / (bw + gap)));
+  const backBoards = back > 0 ? Math.max(1, Math.ceil((back * 10 + gap) / (bw + gap))) : 0;
+  const legs = Lcm >= 250 ? 3 : 2;
+  const boards = seatBoards + backBoards;
+
+  const pieces = [];
+  pieces.push({ key: 'deska140', len: Math.round(Lmm), qty: boards });
+  pieces.push({ key: 'morala46', len: Math.round(seatH * 10), qty: legs });   // noge 40×60
+  pieces.push({ key: 'morala46', len: Math.round(Math.min(Lmm, depth * 10)), qty: 2 }); // prečke
+  pieces.push({ key: 'spona', len: 1, qty: wsFixQty(Math.max(1, seatBoards - 1) * legs * 2) });
+  pieces.push({ key: 'vijak50', len: 1, qty: wsFixQty(boards * legs * 2) });
+
+  return {
+    kind: 'bench', system: 'klop',
+    Lcm, seatH, depth, back, bw, gap, Lmm,
+    Wmm: Lmm, Dmm: Math.round(depth * 10), Hmm: Math.round((seatH + back) * 10),
+    seatBoards, backBoards, boards, legs, post: 60, postsN: legs,
+    areaM2: (Lmm * depth * 10) / 1e6,
+    lineM: Lmm / 1000,
+    rows: boards, cols: 1,
+    fx: [
+      { k: 'V1', qty: Math.max(1, seatBoards - 1) * legs * 2 },
+      { k: 'V4', qty: boards * legs * 2 },
+    ],
+    bars: wsBars(pieces),
+    notes: [
+      `Sedišče ${seatBoards} desk × ${Math.round(depth)} cm globine, ${back ? `naslon ${backBoards} deski (${back} cm)` : 'brez naslona'}.`,
+      `${legs} nogi 40×60 (${Math.round(seatH)} cm), ${boards} desk skupaj, reža ${gap} mm.`,
+      'Spone V1 med deskami, vijaki V4 skozi desko v nogo (luknja +1 mm).',
+    ],
+    warning: back && back > 45 ? ['Naslon nad 45 cm — preveri, da ne ovira naslona za hrbet pri sedenju.'] : [],
+  };
+}
+
 // ── skupni izračun: model + masa + cena + količine za ponudbo ───────────────
 function wsCompute(d) {
   const system = WS_SYSTEMS[d.system] ? d.system : 'ograja';
@@ -711,6 +822,8 @@ function wsCompute(d) {
   let m;
   if (sys.kind === 'fence') m = wsFenceModel(d);
   else if (sys.kind === 'deck') m = wsDeckModel(d, system);
+  else if (sys.kind === 'stairs') m = wsStairsModel(d);
+  else if (sys.kind === 'bench') m = wsBenchModel(d);
   else m = wsWallModel(d, system);
 
   m.system = system;
@@ -817,8 +930,14 @@ function buildWorkshopSvg(d, model, opt = {}) {
   // ── glavni pogled
   el.push(`<rect x="${main.x}" y="${main.y}" width="${main.w}" height="${main.h}" fill="none" stroke="${LINE}"/>`);
   const multi = !!(m.multi && m.segs && m.segs.length > 1) && m.kind === 'fence';
-  const mainLabel = m.kind === 'fence' ? (multi ? 'POGLED · razvito po odsekih' : 'POGLED') : m.kind === 'deck' ? 'TLORIS' : 'POGLED';
-  el.push(t(main.x + 12, main.y + 18, `${mainLabel} · ${m.kind === 'wall' ? 'razpored desk' : m.kind === 'deck' ? 'razpored desk in nosilcev' : 'razpored stebrov in desk'}`, 10.5, '700', 'start', MUT));
+  const mainLabel = m.kind === 'fence' ? (multi ? 'POGLED · razvito po odsekih' : 'POGLED')
+    : m.kind === 'deck' ? 'TLORIS' : m.kind === 'stairs' ? 'POGLED S STRANI' : m.kind === 'bench' ? 'POGLED IN PROFIL' : 'POGLED';
+  const mainSub = m.kind === 'wall' ? 'razpored desk'
+    : m.kind === 'deck' ? 'razpored desk in nosilcev'
+    : m.kind === 'stairs' ? `${m.n} stopnic ${m.rise}/${m.tread} cm · širina ${m.Wcm} cm`
+    : m.kind === 'bench' ? `sedišče ${m.seatBoards} desk · ${m.seatH} cm · ${m.back ? 'z naslonom' : 'brez naslona'}`
+    : 'razpored stebrov in desk';
+  el.push(t(main.x + 12, main.y + 18, `${mainLabel} · ${mainSub}`, 10.5, '700', 'start', MUT));
   let draw = '';
   if (multi) {
     // razviti pogled: odseki drug ob drugem, širina sorazmerna z dolžino
@@ -854,6 +973,8 @@ function buildWorkshopSvg(d, model, opt = {}) {
       (m.lineM).toFixed(2).replace('.', ',') + ' m, ' + m.posts + ' stebrov, ' + m.n + ' polj.', 8.6, '400', 'start', MUT);
   } else if (m.kind === 'fence') draw = wsDrawFence(main.x + 24, main.y + 34, main.w - 48, main.h - 74, m, 1);
   else if (m.kind === 'deck') draw = wsDrawDeck(main.x + 24, main.y + 34, main.w - 48, main.h - 74, m, 1);
+  else if (m.kind === 'stairs') draw = wsDrawStairs(main.x + 24, main.y + 34, main.w - 48, main.h - 74, m);
+  else if (m.kind === 'bench') draw = wsDrawBench(main.x + 24, main.y + 34, main.w - 48, main.h - 74, m);
   else draw = wsDrawWall(main.x + 24, main.y + 34, main.w - 48, main.h - 74, m, 1);
   el.push(draw);
 
@@ -1308,13 +1429,147 @@ function wsDrawWall(x, y, w, h, m) {
 }
 
 
+// ── v3.24: STOPNICE — vzdolžni pogled s kotami 17/30 in pritrdili ──────────
+function wsDrawStairs(x, y, w, h, m) {
+  const F = 'font-family="Inter, system-ui, sans-serif"';
+  const ink = '#1c1917', mut = '#57534e', acc = '#b45309';
+  const n = m.n, r = m.riseMm, g = m.treadMm;
+  const going = n * g, rise = n * r;
+  const padL = 54, padB = 52, padT = 46, padR = 30;
+  const topMm = rise + (m.handrail ? 1000 : 100);   // ročaj gre v isto merilo, da ne uide iz okvirja
+  const k = Math.max(0.02, Math.min((w - padL - padR) / going, (h - padB - padT) / Math.max(topMm, 1)));
+  const X = (mm) => x + padL + mm * k;
+  const Y = (mm) => y + h - padB - mm * k;
+  let out = '';
+
+  // poševni nosilec (2 × morala 40×60) pod stopnicami
+  out += `<line x1="${X(-90)}" y1="${Y(-30)}" x2="${X(going + 60)}" y2="${Y(rise - 20)}" stroke="#e7e2da" stroke-width="${Math.max(5, 60 * k)}" stroke-linecap="butt"/>`;
+  out += `<line x1="${X(-90)}" y1="${Y(-30)}" x2="${X(going + 60)}" y2="${Y(rise - 20)}" stroke="#9c948c" stroke-width="0.7" stroke-dasharray="4 3"/>`;
+
+  // stopnice: stopniščna linija z debelino deske 25 mm
+  const pts = [`${X(0)},${Y(0)}`];
+  for (let i = 0; i < n; i++) {
+    pts.push(`${X(i * g)},${Y((i + 1) * r)}`);
+    pts.push(`${X((i + 1) * g)},${Y((i + 1) * r)}`);
+  }
+  out += `<polyline points="${pts.join(' ')}" fill="none" stroke="${ink}" stroke-width="${Math.max(4, 25 * k)}" stroke-linejoin="miter" stroke-linecap="butt"/>`;
+  out += `<polyline points="${pts.join(' ')}" fill="none" stroke="#a98c62" stroke-width="0.8"/>`;
+
+  // pritrdila: V4 na vsaki stopnici, V3 na konceh nosilca
+  for (let i = 0; i < n; i++) {
+    out += wsFxSym('screw', X(i * g + g * 0.5), Y((i + 1) * r - 10), 2.0);
+  }
+  out += wsFxSym('anchor', X(20), Y(10), 2.2);
+  out += wsFxSym('anchor', X(going - 20), Y(rise - 10), 2.2);
+  out += `<text x="${(X(g * 0.5) + 4).toFixed(1)}" y="${(Y(r) + 8).toFixed(1)}" ${F} font-size="6.4" font-weight="700" fill="${acc}">V4</text>`;
+
+  // ročaj + 2 stebrička
+  if (m.handrail) {
+    const hr = 900;
+    out += `<line x1="${X(0)}" y1="${Y(r + hr)}" x2="${X(going)}" y2="${Y(rise + hr)}" stroke="${acc}" stroke-width="${Math.max(3, 45 * k)}" stroke-linecap="round" opacity="0.85"/>`;
+    [0.06, 0.94].forEach((f) => {
+      const px = going * f;
+      out += `<line x1="${X(px)}" y1="${Y(px / going * rise)}" x2="${X(px)}" y2="${Y(px / going * rise + hr)}" stroke="#57534e" stroke-width="1.8"/>`;
+    });
+    const hrx = (X(going * 0.5) + X(going * 0.5 + 1)) / 2;
+    out += `<text x="${(X(going * 0.55)).toFixed(1)}" y="${(Y(rise * 0.55 + hr) - 5).toFixed(1)}" ${F} font-size="6.8" font-weight="700" fill="${acc}">ročaj · V5 na 50 cm</text>`;
+  }
+
+  // tla
+  out += `<line x1="${X(-90)}" y1="${Y(0)}" x2="${X(going + 90)}" y2="${Y(0)}" stroke="${ink}" stroke-width="1"/>`;
+  // kote
+  out += wsDimH(X(0), X(going), Y(0) + 26, `${going} mm (${(going / 1000).toFixed(2).replace('.', ',')} m)`);
+  out += `<line x1="${X(0) - 28}" y1="${Y(0)}" x2="${X(0) - 28}" y2="${Y(rise)}" stroke="${mut}" stroke-width="0.7"/>`;
+  out += `<line x1="${X(0) - 31}" y1="${Y(0)}" x2="${X(0) - 25}" y2="${Y(0)}" stroke="${mut}" stroke-width="0.7"/>`;
+  out += `<line x1="${X(0) - 31}" y1="${Y(rise)}" x2="${X(0) - 25}" y2="${Y(rise)}" stroke="${mut}" stroke-width="0.7"/>`;
+  out += `<text x="${X(0) - 32}" y="${Y(rise / 2)}" transform="rotate(-90 ${X(0) - 32} ${Y(rise / 2)})" ${F} font-size="8" font-weight="600" text-anchor="middle" fill="${ink}">${rise}</text>`;
+  // prva stopnica: 17 / 30
+  out += `<text x="${(X(g * 0.5)).toFixed(1)}" y="${(Y(r) + 18).toFixed(1)}" ${F} font-size="7.2" font-weight="700" text-anchor="middle" fill="${acc}">${m.rise}/${m.tread}</text>`;
+  out += `<text x="${X(0)}" y="${Y(rise) - 10}" ${F} font-size="7.4" font-weight="700" fill="${ink}">${n} stopnic · širina ${m.Wcm} cm · ${m.perStep} deski na stopnico</text>`;
+
+  // ── čelni pogled: širina stopnic + 2 nosilca (zapolni desni del lista)
+  const fx2 = x + w - 150;
+  const kW = Math.max(0.02, Math.min(140 / Math.max(m.Wmm, 1), 120 / Math.max(rise * 0.5, 1)));
+  const CX = (mm) => fx2 + 10 + mm * kW;
+  const CY = (mm) => y + h - padB - mm * kW * 0.6;
+  out += `<line x1="${CX(-30)}" y1="${CY(0)}" x2="${CX(m.Wmm + 30)}" y2="${CY(0)}" stroke="${ink}" stroke-width="1"/>`;
+  // 2 nosilca (60 mm) pod stopnicami
+  [0, m.Wmm - 60].forEach((mm) => {
+    out += `<rect x="${CX(mm)}" y="${CY(0) - 14}" width="${Math.max(4, 60 * kW)}" height="14" fill="#e7e2da" stroke="${ink}" stroke-width="0.6"/>`;
+  });
+  // najvišja stopnica prek celotne širine
+  out += `<rect x="${CX(0)}" y="${CY(0) - 18}" width="${Math.max(10, m.Wmm * kW)}" height="5" fill="#f0e0c4" stroke="#a98c62" stroke-width="0.6"/>`;
+  out += wsDimH(CX(0), CX(m.Wmm), CY(0) + 26, `${m.Wcm} cm`);
+  out += `<text x="${CX(0)}" y="${CY(0) - 28}" ${F} font-size="7.4" font-weight="700" fill="${ink}">POGLED SPREDAJ</text>`;
+  out += `<text x="${CX(0)}" y="${CY(0) + 40}" ${F} font-size="6.8" fill="${mut}">nosilca 40×60 · od roba 6 cm</text>`;
+  return out;
+}
+
+// ── v3.24: KLOP — pogled s strani (profil) + čelni pogled ──────────────────
+function wsDrawBench(x, y, w, h, m) {
+  const F = 'font-family="Inter, system-ui, sans-serif"';
+  const ink = '#1c1917', mut = '#57534e', acc = '#b45309';
+  const sideW = Math.round((w - 40) * 0.46);
+  const frontX = x + sideW + 40;
+  const padB = 42, padT = 34;
+  const Hmm = (m.seatH + m.back) * 10;
+  const k = Math.max(0.02, Math.min((h - padB - padT) / Math.max(Hmm + 100, 1), (sideW - 70) / Math.max(m.depth * 10, 1)));
+  const X = (mm) => x + 46 + mm * k;
+  const Y = (mm) => y + h - padB - mm * k;
+  let out = '';
+
+  // ── profil
+  out += `<line x1="${X(-60)}" y1="${Y(0)}" x2="${X(m.depth * 10 + 120)}" y2="${Y(0)}" stroke="${ink}" stroke-width="1"/>`;
+  // noga 40×60
+  out += `<rect x="${X(0)}" y="${Y(m.seatH * 10)}" width="${Math.max(6, 60 * k)}" height="${Math.max(6, m.seatH * 10 * k)}" fill="#e7e2da" stroke="${ink}" stroke-width="0.6"/>`;
+  // sedišče: 3 deske po 150 mm
+  for (let i = 0; i < m.seatBoards; i++) {
+    out += `<rect x="${X(i * (m.bw + m.gap))}" y="${Y(m.seatH * 10 + 25)}" width="${Math.max(5, m.bw * k)}" height="${Math.max(4, 25 * k)}" fill="#f0e0c4" stroke="#a98c62" stroke-width="0.6"/>`;
+    if (i) out += wsFxSym('clip', X(i * (m.bw + m.gap) - m.gap * k / 2), Y(m.seatH * 10 + 12), 1.6);
+  }
+  // naslon (navpično ob zadnjem robu)
+  for (let i = 0; i < m.backBoards; i++) {
+    out += `<rect x="${X(m.depth * 10 - 25)}" y="${Y(m.seatH * 10 + m.back * 10 - i * (m.bw + m.gap))}" width="${Math.max(4, 25 * k)}" height="${Math.max(5, m.bw * k)}" fill="#f0e0c4" stroke="#a98c62" stroke-width="0.6"/>`;
+  }
+  // vijaki v nogo
+  out += wsFxSym('screw', X(30), Y(m.seatH * 10 - 40), 2.0);
+  out += `<text x="${(X(0) + 6).toFixed(1)}" y="${(Y(m.seatH * 10 - 40) + 10).toFixed(1)}" ${F} font-size="6.4" font-weight="700" fill="${acc}">V4</text>`;
+  // kote profila
+  out += `<line x1="${X(0) - 26}" y1="${Y(0)}" x2="${X(0) - 26}" y2="${Y(m.seatH * 10)}" stroke="${mut}" stroke-width="0.7"/>`;
+  out += `<text x="${X(0) - 28}" y="${Y(m.seatH * 10 / 2)}" ${F} font-size="7" fill="${mut}" text-anchor="middle" transform="rotate(-90 ${X(0) - 28} ${Y(m.seatH * 10 / 2)})">${m.seatH} cm</text>`;
+  out += wsDimH(X(0), X(m.depth * 10), Y(0) + 24, `${Math.round(m.depth)} cm globina`);
+  if (m.back) out += `<text x="${X(m.depth * 10 + 4)}" y="${Y(m.seatH * 10 + m.back * 10) + 4}" ${F} font-size="7" fill="${mut}">naslon ${Math.round(m.back)}</text>`;
+  out += `<text x="${X(0)}" y="${Y(Hmm) - 12}" ${F} font-size="7.6" font-weight="700" fill="${ink}">PROFIL</text>`;
+
+  // ── čelni pogled (dolžina)
+  const fw = w - (frontX - x) - 20;
+  const kf = Math.max(0.02, Math.min(fw / Math.max(m.Lmm, 1), (h - padB - padT) / Math.max(Hmm, 1)));
+  const FX = (mm) => frontX + 16 + mm * kf;
+  const FY = (mm) => y + h - padB - mm * kf;
+  out += `<line x1="${FX(-40)}" y1="${FY(0)}" x2="${FX(m.Lmm + 40)}" y2="${FY(0)}" stroke="${ink}" stroke-width="1"/>`;
+  // noge (2 ali 3)
+  const legPos = m.legs === 3 ? [0.06, 0.5, 0.94] : [0.08, 0.92];
+  legPos.forEach((f) => {
+    out += `<rect x="${FX(m.Lmm * f) - Math.max(3, 30 * kf)}" y="${FY(m.seatH * 10)}" width="${Math.max(6, 60 * kf)}" height="${Math.max(6, m.seatH * 10 * kf)}" fill="#e7e2da" stroke="${ink}" stroke-width="0.6"/>`;
+  });
+  // sedišče (vrsta desk) + naslon
+  out += `<rect x="${FX(0)}" y="${FY(m.seatH * 10 + 25)}" width="${Math.max(10, m.Lmm * kf)}" height="${Math.max(5, 25 * kf + 3)}" fill="#f0e0c4" stroke="#a98c62" stroke-width="0.7"/>`;
+  if (m.back) out += `<rect x="${FX(0)}" y="${FY(m.seatH * 10 + m.back * 10)}" width="${Math.max(10, m.Lmm * kf)}" height="${Math.max(4, 25 * kf + 2)}" fill="#f0e0c4" stroke="#a98c62" stroke-width="0.7"/>`;
+  out += wsDimH(FX(0), FX(m.Lmm), FY(0) + 24, `${m.Lmm} mm (${(m.Lmm / 1000).toFixed(2).replace('.', ',')} m)`);
+  out += `<text x="${FX(0)}" y="${FY(Hmm) - 12}" ${F} font-size="7.6" font-weight="700" fill="${ink}">POGLED SPREDAJ</text>`;
+  return out;
+}
+
 // ── v3.22: detajl A — povečan prikaz pritrditve (1:2), da monter vidi, kam gre vijak
 function wsDetailA(x, y, w, h, m) {
   const F = 'font-family="Inter, system-ui, sans-serif"';
   const ink = '#1c1917', mut = '#57534e', acc = '#b45309';
   let g = `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#fcfbf9" stroke="#d6d2cc"/>`;
   const title = m.kind === 'deck' ? 'DETAJL A · deska × podložna letev'
-    : m.kind === 'fence' ? 'DETAJL A · steber × deska' : 'DETAJL A · deska × morala';
+    : m.kind === 'fence' ? 'DETAJL A · steber × deska'
+    : m.kind === 'stairs' ? 'DETAJL A · deska stopnice × nosilec'
+    : m.kind === 'bench' ? 'DETAJL A · sedišče × noga'
+    : 'DETAJL A · deska × morala';
   g += `<text x="${x + 8}" y="${y + 13}" ${F} font-size="7.6" font-weight="700" fill="${mut}">${title}</text>`;
   const L = x + 14, T = y + 24;              // levi zgornji kot risbe
   if (m.kind === 'deck') {
@@ -1358,6 +1613,31 @@ function wsDetailA(x, y, w, h, m) {
     g += `<text x="${bx2}" y="${T + 15}" ${F} font-size="6.6" fill="${mut}">deska ${m.bw}${skrito ? ' (skrito)' : ' (vidno)'}</text>`;
     g += `<text x="${L}" y="${T + postH + 22}" ${F} font-size="6.9" font-weight="700" fill="${acc}">${skrito ? 'V7 L-kotnik + kniping vijak 3,9' : 'V4 vijak 4,5×40 skozi desko'}</text>`;
     g += `<text x="${L}" y="${T + postH + 31}" ${F} font-size="6.6" fill="${mut}">vijak 3 cm od roba reza, luknja +1 mm</text>`;
+    return g;
+  }
+  if (m.kind === 'stairs') {
+    // poševni nosilec + deska stopnice + vijak od spodaj
+    const ang = Math.atan2(m.totalRise, m.totalGoing) * 180 / Math.PI;
+    g += `<rect x="${L}" y="${T + 26}" width="70" height="14" fill="#f0e0c4" stroke="#a98c62" stroke-width="0.6"/>`;
+    g += `<g transform="rotate(${(-ang).toFixed(1)} ${L + 35} ${T + 44})"><rect x="${L + 6}" y="${T + 36}" width="76" height="12" fill="#e7e2da" stroke="${ink}" stroke-width="0.6"/></g>`;
+    g += `<line x1="${L + 35}" y1="${T + 30}" x2="${L + 35}" y2="${T + 52}" stroke="${acc}" stroke-width="1.1"/>`;
+    g += `<circle cx="${L + 35}" cy="${T + 30}" r="1.6" fill="${acc}"/>`;
+    g += `<text x="${L}" y="${T + 70}" ${F} font-size="6.8" fill="${mut}">deska 150 (gaz 30 cm)</text>`;
+    g += `<text x="${L}" y="${T + 79}" ${F} font-size="6.8" fill="${mut}">nosilec 40 × 60 (2×)</text>`;
+    g += `<text x="${L}" y="${T + 90}" ${F} font-size="6.9" font-weight="700" fill="${acc}">V4 vijak 4,5×40 od spodaj</text>`;
+    return g;
+  }
+  if (m.kind === 'bench') {
+    // noga 40×60 + sedišče iz desk + spona med deskama
+    g += `<rect x="${L}" y="${T + 8}" width="16" height="52" fill="#e7e2da" stroke="${ink}" stroke-width="0.7"/>`;
+    for (let i = 0; i < Math.min(3, m.seatBoards); i++) {
+      g += `<rect x="${L + 18 + i * 17}" y="${T + 8}" width="15" height="14" fill="#f0e0c4" stroke="#a98c62" stroke-width="0.5"/>`;
+      if (i) g += wsFxSym('clip', L + 18 + i * 17 - 1, T + 15, 1.4);
+    }
+    g += wsFxSym('screw', L + 8, T + 30, 1.8);
+    g += `<text x="${L}" y="${T + 74}" ${F} font-size="6.8" fill="${mut}">noga 40 × 60 mm</text>`;
+    g += `<text x="${L}" y="${T + 83}" ${F} font-size="6.8" fill="${mut}">sedišče ${m.seatBoards} × deska 150</text>`;
+    g += `<text x="${L}" y="${T + 94}" ${F} font-size="6.9" font-weight="700" fill="${acc}">V1 spona · V4 vijak skozi desko</text>`;
     return g;
   }
   const bw3 = Math.min(58, w - 76);
@@ -1462,7 +1742,7 @@ function wsDrawSection(x, y, w, h, m) {
     g += `<rect x="${ix + pw + 8}" y="${B.y + 26}" width="9" height="${B.h - 52}" fill="#f0e0c4" stroke="#a98c62" stroke-width="0.6"/>`;
     g += `<line x1="${ix}" y1="${B.y + 26 + (B.h - 52) / 2}" x2="${ix + pw}" y2="${B.y + 26 + (B.h - 52) / 2}" stroke="#b45309" stroke-width="0.5" stroke-dasharray="3 2"/>`;
     g += `<line x1="${ix + pw + 8}" y1="${B.y + 26}" x2="${ix + pw + 8}" y2="${B.y + B.h - 26}" stroke="#a98c62" stroke-width="0.4" stroke-dasharray="2 3"/>`;
-    g += `<text x="${ix + pw + 24}" y="${B.y + 36}" ${F} font-size="7" fill="#57534e">${m.kind === 'fence' ? 'steber' : 'morala'} ${m.kind === 'fence' ? m.post : '40×60'} mm</text>`;
+    g += `<text x="${ix + pw + 24}" y="${B.y + 36}" ${F} font-size="7" fill="#57534e">${m.kind === 'fence' ? 'steber' : m.kind === 'stairs' ? 'nosilec' : m.kind === 'bench' ? 'noga' : 'morala'} ${m.kind === 'fence' ? m.post : '40×60'} mm</text>`;
     g += `<text x="${ix + pw + 24}" y="${B.y + 48}" ${F} font-size="7" fill="#57534e">deska ${m.bw} mm</text>`;
     g += `<line x1="${ix - 6}" y1="${B.y + B.h - 26}" x2="${ix + pw + 40}" y2="${B.y + B.h - 26}" stroke="#1c1917" stroke-width="1"/>`;
     for (let i = 0; i < 8; i++) {
@@ -1482,6 +1762,8 @@ function wsMiniSvg(m) {
   let body = '';
   if (m.kind === 'fence') body = wsDrawFence(28, 26, W - 70, H - 60, m, 0);
   else if (m.kind === 'deck') body = wsDrawDeck(28, 22, W - 70, H - 56, m);
+  else if (m.kind === 'stairs') body = wsDrawStairs(28, 22, W - 70, H - 56, m);
+  else if (m.kind === 'bench') body = wsDrawBench(28, 22, W - 70, H - 56, m);
   else body = wsDrawWall(28, 22, W - 70, H - 56, m);
   return `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Predogled načrta">
     <defs><pattern id="ws-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="#d6d2cc" stroke-width="1"/></pattern></defs><rect width="${W}" height="${H}" fill="#fff"/>${body}</svg>`;
@@ -1760,6 +2042,8 @@ function openWorkshopEditor(row = null, preset = null) {
         ${numField('post_size', 'Steber / profil (mm)', base.post_size, 1)}
         ${numField('board_w', 'Širina deske (mm)', base.board_w, 1)}
         ${numField('board_gap', 'Reža med deskami (mm)', base.board_gap, 0.5)}
+        ${numField('tread_cm', 'Gaz stopnice (cm)', base.tread_cm != null ? base.tread_cm : 30, 1, 'samo stopnice: 26–30 cm')}
+        ${numField('back_cm', 'Višina naslona (cm)', base.back_cm != null ? base.back_cm : 28, 1, 'samo klop: 0 = brez naslona')}
         <div class="field"><label>Smer desk</label>
           <select class="input" name="board_dir">
             <option value="vzdolz" ${base.board_dir !== 'pokoncno' ? 'selected' : ''}>Vodoravno (vzdolž)</option>
@@ -1801,7 +2085,7 @@ function openWorkshopEditor(row = null, preset = null) {
   // ── v3.14: izdan načrt je zaklenjen; mere odpre le »Nova revizija« z razlogom
   let revise = !isEdit;                     // pri novem načrtu je urejanje vedno dovoljeno
   const lockedRow = isEdit && wsLocked(row);
-  const dimFields = () => ['system', 'length_cm', 'height_cm', 'post_spacing', 'post_size', 'board_w', 'board_gap', 'board_dir'];
+  const dimFields = () => ['system', 'length_cm', 'height_cm', 'post_spacing', 'post_size', 'board_w', 'board_gap', 'board_dir', 'tread_cm', 'back_cm'];
   const applyLock = () => {
     const bar = m.querySelector('#ws-lock-bar');
     const on = lockedRow && !revise;
@@ -1884,9 +2168,9 @@ function openWorkshopEditor(row = null, preset = null) {
 
   const read = () => {
     const v = {};
-    ['title', 'system', 'project_id', 'length_cm', 'height_cm', 'post_spacing', 'post_size', 'board_w', 'board_gap', 'board_dir', 'status', 'rev_note', 'notes']
+    ['title', 'system', 'project_id', 'length_cm', 'height_cm', 'post_spacing', 'post_size', 'board_w', 'board_gap', 'board_dir', 'status', 'rev_note', 'notes', 'tread_cm', 'back_cm']
       .forEach((k) => { const el = form.querySelector(`[name="${k}"]`); v[k] = el ? el.value : ''; });
-    ['length_cm', 'height_cm', 'post_spacing', 'post_size', 'board_w', 'board_gap'].forEach((k) => { v[k] = Number(v[k]) || 0; });
+    ['length_cm', 'height_cm', 'post_spacing', 'post_size', 'board_w', 'board_gap', 'tread_cm', 'back_cm'].forEach((k) => { v[k] = Number(v[k]) || 0; });
     v.measurement_id = src.measurement_id || null;
     const good = segs.filter((x) => x.cm > 0);
     v.segments = good;

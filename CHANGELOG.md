@@ -5,6 +5,37 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.24.0 — 30. 11. 2026
+
+**Stopnice in klop sta postala prava sistema delavnice** — z izračunom materiala,
+razrezno listo, pritrdili in lastno risbo. Do zdaj ju je bilo mogoče le narisati
+kot skico, ne pa izračunati.
+
+### Stopnice (`wsStairsModel`)
+- Vhodi: **širina** stopnic, **število stopnic**, **višina stopnice** (17 cm) in **gaz** (30 cm);
+  privzeto 100 cm / 5 / 17 / 30.
+- Na stopnico gre `ceil(gaz ÷ 150)` desk (privzeto 2 × 150 mm = 300 mm), deske so prek
+  celotne širine; **2 nosilca 40×60** dolžine `√(višina² + globina²) + 12 cm`.
+- **Ročaj** WoodCore 92×45 (dolžina poševnine + 30 cm), vijaki V5 na 50 cm.
+- Pritrdila: **V4** inox 4,5×40 (2 na desko, od spodaj v nosilec), **V3** turbo 6,7×80
+  (2 na nosilec v tla), **V5** ročaj.
+- Opozorila: višina > 18 cm, gaz < 26 cm, skupna višina > 3 m (potrebna podesta).
+- Risba: **pogled s strani** (stopniščna linija z debelino deske 25 mm, poševni nosilec,
+  ročaj s stebrički, kote 850 / 1500 / 17-30) + **čelni pogled** (širina, 2 nosilca po 6 cm od roba).
+
+### Klop (`wsBenchModel`)
+- Vhodi: **dolžina**, **višina sedišča** (45 cm), **globina sedišča** (45 cm), **naslon** (28 cm; 0 = brez).
+- Sedišče `ceil(globina ÷ 150)` desk (privzeto 3), naslon `ceil(naslon ÷ 150)` desk (2);
+  noge 40×60 (2, pri ≥ 250 cm 3) + 2 prečki.
+- Pritrdila: **V1** spona med deskami, **V4** vijak 4,5×40 skozi desko v nogo (luknja +1 mm).
+- Risba: **profil** (višina sedišča, globina, naslon, noga, V1/V4) + **pogled spredaj** (dolžina, noge).
+
+### Skupno
+- Oba sistema sta v urejevalniku načrtov in v katalogu šablon skice (šabloni »Stopnice 5 stopnic«
+  in »Klop 2 m« zdaj nastavita pravi sistem).
+- Detajl A ima svoji različici (»deska stopnice × nosilec«, »sedišče × noga«), prerez pa oznake
+  »nosilec 40×60« oz. »noga 40×60«.
+
 ## v3.23.1 — 30. 11. 2026
 
 Popravek šablon ograje: **stebri so zdaj enakomerno razporejeni**, polje nikoli ni

@@ -5,6 +5,13 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.31.3 — 29. 11. 2026
+**Demo polica in posnetek usklajena s številkami.**
+
+- Sejana polica je zdaj 14 odrezkov nosilca (2000 mm) in 12 desk (1200 mm) — na demo načrtih se učinek vidi takoj: **terasa 34 m²: 82 → 68 palic (14 odrezkov, 28 m)**, **ograja 18 m: 48 → 44 palic (12 odrezkov, 13,6 m)**.
+- Javna stran in seznam stanja navajata te izmerjene številke (prej so bile iz drugega nabora podatkov).
+- 2-minutni video posnet znova na končnih demo podatkih (1:44, 2,3 MB).
+
 ## v3.31.2 — 29. 11. 2026
 **`/predstavitev` brez končnice.** Na Vercelu je stran delovala le kot `/predstavitev.html`, ker statična pot ne gre skozi Express; dodan je rewrite v `vercel.json`, da velja tudi kratka pot (lokalno jo je strežnik že podpiral).
 

@@ -18,7 +18,7 @@
     { name: 'Izkoristek, uporabni ostanki in odpadek — kot številka', st: 'danes',
       note: 'Ostanki ≥ 400 mm gredo nazaj na polico in se porabijo pred novo palico.', group: 'Material' },
     { name: 'Register odrezkov: »najprej polica, potem palica«', st: 'danes',
-      note: 'Na demo terasi 600 × 400: 41 → 25 palic (16 odrezkov, 24 m) in izkoristek 87,6 → 96,3 %.', group: 'Material' },
+      note: 'Demo terasa 34 m²: 82 → 68 palic (14 odrezkov, 28 m); ograja 18 m: 48 → 44 palic (12 odrezkov, 13,6 m).', group: 'Material' },
     { name: 'Cene v enotah €/m², €/kos in €/paket + prenos iz zadnje ponudbe', st: 'danes',
       note: 'Pretvorba prek širine profila; pakiranje je označeno kot predpostavka (†).', group: 'Cene' },
     { name: 'Števec »ocenjeno 6 od 8 postavk«', st: 'danes',

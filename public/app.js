@@ -12,7 +12,7 @@ const store = {
 };
 
 // ── stanje ───────────────────────────────────────────────────────────────────
-const APP_VERSION = 'v3.24.0';
+const APP_VERSION = 'v3.25.0';
 
 const S = {
   token: store.get('roksal_token') || null,
@@ -715,6 +715,7 @@ const NAV = [
   { key: 'dan', label: 'Moj dan', icon: 'sun' },
   { key: 'dashboard', label: 'Nadzorna plošča', icon: 'grid' },
   { key: 'capture', label: 'Zajem s terena', icon: 'camera' },
+  { key: 'monter', label: 'Način Monter', icon: 'ruler' },
   { key: 'sketch', label: 'Skica s terena', icon: 'pen' },
   { key: 'forms', label: 'Meritveni listi', icon: 'clipboard' },
   { key: 'montaza', label: 'Montaža', icon: 'wrench' },
@@ -735,7 +736,7 @@ const NAV = [
   { key: 'obvestila', label: 'Obvestila', icon: 'bell' },
 ];
 const NAV_ROLE = {
-  monter: ['dan', 'capture', 'sketch', 'forms', 'montaza', 'garancija', 'garancije', 'schedule', 'planer', 'materials', 'dashboard'],
+  monter: ['dan', 'monter', 'capture', 'sketch', 'forms', 'montaza', 'garancija', 'garancije', 'schedule', 'planer', 'materials', 'dashboard'],
   racunovodja: ['dashboard', 'projects', 'clients', 'quotes', 'schedule', 'planer', 'margins', 'materials', 'orders', 'invoices'],
 };
 function navForRole() {
@@ -1315,6 +1316,7 @@ const ROUTE_VIEWS = {
   quotes: () => renderListPage(QUOTE_CFG),
   measure: () => (typeof renderMeasure === 'function' ? renderMeasure() : missingModule('measure.js')),
   workshop: () => (typeof renderWorkshop === 'function' ? renderWorkshop() : missingModule('workshop.js')),
+  monter: () => (typeof renderMonter === 'function' ? renderMonter() : missingModule('monter.js')),
   potek: () => (typeof renderPotek === 'function' ? renderPotek() : missingModule('workflow.js')),
   schedule: () => renderListPage(SCHEDULE_CFG),
   planer: () => renderPlanner(),
@@ -1331,6 +1333,7 @@ const CRUMBS = {
   workshop: 'Delavnica — risbe in razrez',
   potek: 'Potek objektov — osem korakov tehničnega paketa',
   sketch: 'Skica s terena — ročno risanje z orodji, ki vstavljajo',
+  monter: 'Način Monter — izberi, vnesi mere, preveri in natisni',
   montaza: 'Montaža — pogoji, razmiki in izračun za objekt',
   garancija: 'Garancijski list in navodila za vzdrževanje — za stranko',
   garancije: 'Garancijske prijave strank — GL- številka, fotografije, rešitev',

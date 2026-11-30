@@ -24,6 +24,7 @@ const ordersjs = read('orders.js');
 const accountingjs = read('accounting.js');
 const capturejs = read('capture.js');
 const sketchjs = read('sketch.js');
+const monterjs = read('monter.js');
 const formsjs = read('forms.js');
 const montazajs = read('montaza.js');
 const garancijajs = read('garancija.js');
@@ -78,6 +79,7 @@ ${ordersjs}
 ${accountingjs}
 ${capturejs}
 ${sketchjs}
+${monterjs}
 ${formsjs}
 ${montazajs}
 ${garancijajs}

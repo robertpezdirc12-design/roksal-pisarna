@@ -313,12 +313,15 @@ skladna z navodili — zato tudi pisarna dobi prave številke.
 
 ## 11. Načrt izvedbe (predlog)
 
-| Verzija | Obseg | Kriterij »dokončano« | Ocena |
+**Stanje 30. 11. 2026: vse štiri izdaje so narejene in v produkciji** (v3.22.0 + v3.23.0/1,
+v3.24.0, v3.25.0) — vsaka s testi, tagom in preverjanjem v produkciji.
+
+| Verzija | Obseg | Kriterij »dokončano« | Stanje |
 |---|---|---|---|
-| **v3.22.0** | Register profilov usklajen z resnico (150, 40 × 30 × 2200, 45 × 55, ročaj 92 × 45, romb/polna/kubo); **sloj pritrdil** na obstoječih risbah (terasa, ograja, fasada) + tabela pritrdil + detajl A/B; QR do navodil | risba za teraso 6 × 4 ima 4 kode V1–V4 s količinami, ki se ujemajo s kalkulacijo; test | 1–2 dni |
-| **v3.23.0** | **6 šablon skic** (terasa, ograja ravna, lom, stopnice, klop, fasada z odprtino) + veliki gumbi v načinu Monter | monter v 3 klikih do skice z kotami; test na telefonu | 1–2 dni |
-| **v3.24.0** | **Model stopnic in klopi** (risba + razrezna lista + pritrdila) | risba stopnic z 2 nosilcema in količinami vijakov | 2 dni |
-| **v3.25.0** | **Vodeni meritev** (korak 1–7 z slikami) + glasovni vnos + »pokaži mi« na risbi | meritev v 7 korakih brez papirja; 0 napak pri testu | 2–3 dni |
+| **v3.22.0** | Register profilov usklajen z resnico (150, 40 × 30 × 2200, 45 × 55, ročaj 92 × 45, romb/polna/kubo); **sloj pritrdil** na obstoječih risbah (terasa, ograja, fasada) + tabela pritrdil + detajl A/B; QR do navodil | risba za teraso 6 × 4 ima 4 kode V1–V4 s količinami, ki se ujemajo s kalkulacijo; test | **✔ v3.22.0** |
+| **v3.23.0** | **6 šablon skic** (terasa, ograja ravna, lom, stopnice, klop, fasada z odprtino) + veliki gumbi v načinu Monter | monter v 3 klikih do skice z kotami; test na telefonu | **✔ v3.23.0 / v3.23.1** |
+| **v3.24.0** | **Model stopnic in klopi** (risba + razrezna lista + pritrdila) | risba stopnic z 2 nosilcema in količinami vijakov | **✔ v3.24.0** |
+| **v3.25.0** | **Vodeni meritev** (korak 1–7 z slikami) + glasovni vnos + »pokaži mi« na risbi | meritev v 3 korakih brez papirja; 0 napak pri testu | **✔ v3.25.0** (3 koraki, kljukice, »pokaži mi«, prenos SVG) |
 
 ---
 

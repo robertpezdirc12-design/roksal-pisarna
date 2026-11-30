@@ -1,0 +1,441 @@
+/* ─── Roksal · Način Monter (v3.25) ──────────────────────────────────────────
+   Vodeni meritev v treh korakih za nekoga, ki ni računalničar:
+     1. Izberi sistem (velike kartice)   →   2. Vnesi mere (velika polja +/–)
+     3. Preveri (kljukice + »pokaži mi«)  →   natisni / shrani / kopiraj.
+   Vse številke (kosi, palice, pritrdila, masa, cena) se izračunajo sproti iz
+   istega modela kot delavniška risba — monter in pisarna imata iste številke.  */
+
+const MO = {
+  step: 1,
+  system: 'terasa',
+  d: null,                 // vnesene mere (cm/mm) za izbrani sistem
+  title: '',
+  project_id: '',
+  checks: {},              // kljukice po sistemu
+  fx: null,                // katera pritrdila so odprta (»pokaži mi«)
+  projects: [],
+  saved: null,
+};
+
+// kljukice, ki jih monter potrdi pred zaključkom (po sistemu)
+const MO_CHECKS = {
+  terasa: ['Podlaga je ravna in čista (beton ≥ 6 cm)', 'Padec ≥ 1 cm/m je označen na tleh', 'Reža ob zidu 6 mm je označena', 'Razmik nosilcev preverjen (33–38 cm)'],
+  ograja: ['Višina ograje izmerjena na treh mestih', 'Razmik stebrov ≤ 130 cm', 'Podlaga za sidranje pripravljena', 'Vogali in spojni stebri so označeni'],
+  fasada: ['Podkonstrukcija (morale) je določena', 'Odprtine (okna, vrata) so izmerjene', 'Odmik od tal ≥ 30 cm', 'Prezračevalna reža za oblogo je predvidena'],
+  stopnice: ['Višina stopnice ≤ 18 cm', 'Gaz ≥ 26 cm', 'Prehod širok ≥ 90 cm', 'Opora nosilcev na tla je pripravljena'],
+  klop: ['Dolžina in globina sta preverjeni', 'Višina sedišča 42–46 cm', 'Noge se ne naslanjajo na deske terase', 'Način pritrditve v podlago je določen'],
+  pregradna: ['Višina in širina sta izmerjeni', 'Prehod/vrata so označeni', 'Ojačitve pokončnikov so predvidene'],
+  napusc: ['Globina napušča je izmerjena', 'Padec stran od hiše je označen', 'Kapnica je predvidena'],
+};
+
+// kratka navodila »pokaži mi« za vsako kodo pritrdila
+const MO_TIP = {
+  V1: 'Spono vstavi v režo med deskama in jo privij na podložno letev. Na vsakem križišču deska × letev.',
+  V2: 'Zaključno letev privij skozi predvrtano luknjo na vsakih 30 cm, na vsaki drugi deski.',
+  V3: 'Turbo vijak gre skozi letev v beton; predvrtaj 6 mm in pihaš prah iz luknje.',
+  V4: 'Vijak skozi desko v steber/nosilec: 3 cm od roba reza, luknja 1 mm večja od vijaka.',
+  V5: 'Ročaj privij na nosilno cev na vsakih 50 cm; v kotih pusti 1 mm reže.',
+  V6: 'Klip natakni na moralo in ga privij skozi desko — vijačenje ostane skrito.',
+  V7: 'L-kotnik pritrdi na steber, nato romb skozi alu cev (3,2 mm) in v WPC 4,2–4,5 mm.',
+};
+
+const moNum = (v) => new Intl.NumberFormat('sl-SI', { maximumFractionDigits: 1 }).format(Number(v) || 0);
+
+function moEnsure() {
+  if (!MO.d || MO.d.system !== MO.system) {
+    MO.d = wsDefaults(MO.system);
+  }
+  return MO.d;
+}
+
+async function renderMonter() {
+  const view = document.getElementById('view');
+  if (!MO.projects.length) {
+    try { MO.projects = (await api('/projects')) || []; } catch (e) { MO.projects = []; }
+  }
+  moEnsure();
+  view.innerHTML = `
+    <div class="page-head mo-head">
+      <div>
+        <h2>Način Monter</h2>
+        <p>Trije koraki: izberi sistem, vnesi mere, preveri. Ničesar ne računaš na pamet —
+           kose, palice in vijake izračuna aplikacija, risbo dobiš na A4.</p>
+      </div>
+      <div class="page-actions">
+        <button class="btn btn-ghost" id="mo-reset">Začni znova</button>
+      </div>
+    </div>
+    <ol class="mo-steps" id="mo-steps">
+      ${[['1', 'Izberi sistem'], ['2', 'Vnesi mere'], ['3', 'Preveri in natisni']].map(([n, l], i) => `
+        <li class="mo-step ${MO.step === i + 1 ? 'on' : ''} ${MO.step > i + 1 ? 'done' : ''}" data-step="${i + 1}">
+          <span class="n">${MO.step > i + 1 ? '✓' : n}</span><span class="l">${l}</span>
+        </li>`).join('')}
+    </ol>
+    <div id="mo-body">${moBody()}</div>`;
+  moBind();
+}
+
+function moBody() {
+  if (MO.step === 1) return moStep1();
+  if (MO.step === 2) return moStep2();
+  return moStep3();
+}
+
+// ── korak 1: izbira sistema ────────────────────────────────────────────────
+function moStep1() {
+  const cards = [
+    { key: 'terasa', icon: '▭', hint: 'deske, nosilci, zaključna letev' },
+    { key: 'ograja', icon: '│', hint: 'stebri, deske, ročaj' },
+    { key: 'fasada', icon: '◫', hint: 'morale, klip, obloga' },
+    { key: 'stopnice', icon: '⌷', hint: '17/30, nosilca, ročaj' },
+    { key: 'klop', icon: '▤', hint: 'sedišče, naslon, noge' },
+  ];
+  return `
+    <div class="card mo-card">
+      <div class="card-head"><h3>Kaj delaš?</h3><span class="muted">en klik — mere se odprejo vnaprej</span></div>
+      <div class="mo-sys">
+        ${cards.map((c) => `
+          <button class="mo-sys-btn ${MO.system === c.key ? 'on' : ''}" data-sys="${c.key}">
+            <span class="ico">${c.icon}</span>
+            <b>${esc(wsSys(c.key).label)}</b>
+            <span class="hint">${esc(c.hint)}</span>
+          </button>`).join('')}
+      </div>
+    </div>`;
+}
+
+// ── korak 2: mere ──────────────────────────────────────────────────────────
+function moFields(system) {
+  const sys = wsSys(system);
+  const f = [
+    { k: 'length_cm', l: sys.dims.l, step: 5, min: 30 },
+    { k: 'height_cm', l: sys.dims.h, step: 1, min: 1 },
+    { k: 'post_spacing', l: sys.dims.s, step: 1, min: 5 },
+  ];
+  if (system === 'stopnice') f.push({ k: 'tread_cm', l: 'Gaz stopnice (cm)', step: 1, min: 20 });
+  if (system === 'klop') f.push({ k: 'back_cm', l: 'Višina naslona (cm, 0 = brez)', step: 1, min: 0 });
+  if (system === 'terasa' || system === 'fasada' || system === 'napusc') {
+    f.push({ k: 'board_gap', l: 'Reža med deskami (mm)', step: 1, min: 3 });
+  }
+  return f;
+}
+
+function moStep2() {
+  const d = moEnsure();
+  const fields = moFields(MO.system);
+  return `
+    <div class="mo-two">
+      <div class="card mo-card">
+        <div class="card-head"><h3>Mere z metra</h3><span class="muted">${esc(wsSys(MO.system).label)}</span></div>
+        <div class="mo-fields">
+          ${fields.map((f) => `
+            <div class="mo-field">
+              <label>${esc(f.l)}</label>
+              <div class="mo-input">
+                <button type="button" class="mo-pm" data-dec="${f.k}" data-step="${f.step}" aria-label="manj">−</button>
+                <input class="input" type="number" inputmode="decimal" name="${f.k}" value="${Number(d[f.k]) || 0}"
+                       step="${f.step}" min="${f.min}" data-mo="${f.k}" />
+                <button type="button" class="mo-pm" data-inc="${f.k}" data-step="${f.step}" aria-label="več">+</button>
+              </div>
+            </div>`).join('')}
+          <div class="mo-field span2">
+            <label>Naziv / naročilo</label>
+            <input class="input" type="text" data-mo="title" value="${esc(MO.title || `${wsSys(MO.system).label} – ${new Date().toLocaleDateString('sl-SI')}`)}" placeholder="npr. Terasa 34 m² – Zupan" />
+          </div>
+          <div class="mo-field span2">
+            <label>Naročilo (neobvezno)</label>
+            <select class="input" data-mo="project_id">
+              <option value="">— brez —</option>
+              ${MO.projects.map((p) => `<option value="${p.id}" ${String(MO.project_id) === String(p.id) ? 'selected' : ''}>${esc(p.title)}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+        <div class="mo-actions">
+          <button class="btn btn-ghost" data-goto="1">← Nazaj</button>
+          <button class="btn btn-primary btn-lg" data-goto="3">Naprej: preveri →</button>
+        </div>
+      </div>
+      <div class="card mo-card mo-preview">
+        <div class="card-head"><h3>Predogled</h3><span class="muted" id="mo-prev-hint">risba se riše sproti</span></div>
+        <div id="mo-preview">${moPreviewSvg()}</div>
+        <div id="mo-sum">${moSummary()}</div>
+      </div>
+    </div>`;
+}
+
+function moModel() {
+  const d = { ...moEnsure(), system: MO.system };
+  try { return wsCompute(d); } catch (e) { return null; }
+}
+
+function moPreviewSvg() {
+  const m = moModel();
+  if (!m) return '<div class="empty">Vnesi mere.</div>';
+  return `<div class="mo-mini">${wsMiniSvg(m)}</div>`;
+}
+
+function moSummary() {
+  const m = moModel();
+  if (!m) return '';
+  const fx = (m.fx || []).map((f) => `${wsFx(f.k).code} <b>${moNum(f.qty)}</b>`).join(' · ');
+  return `
+    <div class="mo-kpi">
+      <div><span>Kosov</span><b>${moNum(m.piecesCount)}</b></div>
+      <div><span>Palic</span><b>${moNum(m.barsCount)}</b></div>
+      <div><span>Masa</span><b>${moNum(Math.round(m.kg))} kg</b></div>
+      <div><span>Skupaj</span><b>${money(m.total)}</b></div>
+    </div>
+    <div class="mo-fxline"><span>Pritrdila:</span> ${fx || '—'}</div>
+    ${(m.warning || []).length ? `<div class="mo-warn">${m.warning.map((w) => `⚠ ${esc(w)}`).join('<br>')}</div>` : ''}`;
+}
+
+// ── korak 3: preveri + pritrdila + natisni ─────────────────────────────────
+function moStep3() {
+  const m = moModel();
+  const checks = MO_CHECKS[MO.system] || [];
+  const allChecked = checks.every((c, i) => MO.checks[MO.system + i]);
+  const fx = (m && m.fx) || [];
+  return `
+    <div class="mo-two">
+      <div class="card mo-card">
+        <div class="card-head"><h3>Preveri na objektu</h3><span class="muted">kljukice so pogoj za zaključek</span></div>
+        <div class="mo-checks">
+          ${checks.map((c, i) => `
+            <label class="mo-check ${MO.checks[MO.system + i] ? 'on' : ''}">
+              <input type="checkbox" data-check="${MO.system + i}" ${MO.checks[MO.system + i] ? 'checked' : ''} />
+              <span>${esc(c)}</span>
+            </label>`).join('')}
+        </div>
+        <div class="card-head" style="margin-top:14px"><h3>Pritrdila — pokaži mi</h3><span class="muted">klikni vrstico</span></div>
+        <div class="mo-fxlist">
+          ${fx.length ? fx.map((f) => {
+            const def = wsFx(f.k);
+            const open = MO.fx === f.k;
+            return `<div class="mo-fxrow ${open ? 'open' : ''}">
+              <button class="mo-fxbtn" data-fx="${f.k}">
+                <span class="code">${def.code}</span>
+                <span class="lbl">${esc(def.label)} · ${esc(def.step)}</span>
+                <span class="qty">${moNum(f.qty)}×</span>
+                <span class="chev">${open ? '▾' : '▸'}</span>
+              </button>
+              ${open ? `<div class="mo-fxcard">
+                <div class="mo-fxtext">
+                  <p><b>Kje:</b> ${esc(def.where)}</p>
+                  <p><b>Razmak:</b> ${esc(def.step)}</p>
+                  <p><b>Sveder:</b> ${esc(def.drill)}</p>
+                  <p>${esc(MO_TIP[f.k] || '')}</p>
+                </div>
+                <div class="mo-fxdraw"><svg viewBox="0 0 214 124" width="214" height="124" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Detajl pritrditve">${wsDetailA(0, 0, 210, 120, m)}</svg></div>
+              </div>` : ''}
+            </div>`;
+          }).join('') : '<div class="empty">Za ta sistem ni pritrdil.</div>'}
+        </div>
+        <div class="mo-actions">
+          <button class="btn btn-ghost" data-goto="2">← Nazaj na mere</button>
+          <button class="btn btn-primary btn-lg" id="mo-finish" ${allChecked ? '' : 'disabled'}
+                  title="${allChecked ? '' : 'Najprej potrdi vse kljukice'}">Zaključi in shrani</button>
+        </div>
+        ${allChecked ? '' : '<p class="mo-hint">Najprej potrdi vse kljukice — tako na objektu ne pozabiš ničesar.</p>'}
+      </div>
+      <div class="card mo-card mo-preview">
+        <div class="card-head"><h3>Risba</h3><span class="muted">${esc(wsSys(MO.system).label)}</span></div>
+        <div id="mo-preview">${moPreviewSvg()}</div>
+        <div id="mo-sum">${moSummary()}</div>
+        <div class="mo-actions mo-actions-col">
+          <button class="btn btn-ghost btn-block btn-lg" id="mo-print">Natisni risbo A4</button>
+          <button class="btn btn-ghost btn-block" id="mo-svg">Prenesi SVG (deluje tudi brez signala)</button>
+          <button class="btn btn-ghost btn-block" id="mo-copy">Kopiraj povzetek</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+// ── osveževanje brez ponovnega risanja celotne strani ─────────────────────
+function moRefresh() {
+  const p = document.getElementById('mo-preview');
+  if (p) p.innerHTML = moPreviewSvg();
+  const s = document.getElementById('mo-sum');
+  if (s) s.innerHTML = moSummary();
+  const hint = document.getElementById('mo-prev-hint');
+  if (hint) {
+    const m = moModel();
+    hint.textContent = m ? `${moNum(m.piecesCount)} kosov · ${moNum(m.barsCount)} palic` : '';
+  }
+}
+
+function moGo(step) {
+  MO.step = Math.max(1, Math.min(3, Number(step) || 1));
+  const steps = document.getElementById('mo-steps');
+  if (steps) {
+    [...steps.querySelectorAll('.mo-step')].forEach((li, i) => {
+      li.classList.toggle('on', MO.step === i + 1);
+      li.classList.toggle('done', MO.step > i + 1);
+      const n = li.querySelector('.n');
+      if (n) n.textContent = MO.step > i + 1 ? '✓' : String(i + 1);
+    });
+  }
+  const body = document.getElementById('mo-body');
+  if (body) {
+    body.innerHTML = moBody();
+    moBindBody();
+  }
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function moBind() {
+  document.querySelectorAll('#mo-steps .mo-step').forEach((li) => {
+    li.addEventListener('click', () => {
+      // nazaj je vedno dovoljeno; naprej le, če so mere vnesene
+      const target = Number(li.dataset.step);
+      if (target > MO.step) { const m = moModel(); if (!m) return; }
+      moGo(target);
+    });
+  });
+  const reset = document.getElementById('mo-reset');
+  if (reset) reset.addEventListener('click', () => {
+    MO.d = wsDefaults(MO.system); MO.checks = {}; MO.fx = null; MO.saved = null;
+    moGo(1); toast('Začeto znova.', 'ok');
+  });
+  moBindBody();
+}
+
+function moBindBody() {
+  const body = document.getElementById('mo-body');
+  if (!body) return;
+  // korak 1 — sistem
+  body.querySelectorAll('[data-sys]').forEach((b) => {
+    b.addEventListener('click', () => {
+      MO.system = b.dataset.sys;
+      MO.d = wsDefaults(MO.system);
+      MO.checks = {}; MO.fx = null;
+      moGo(2);
+    });
+  });
+  // korak 2 — vnos mer
+  body.querySelectorAll('[data-mo]').forEach((el) => {
+    el.addEventListener('input', () => {
+      const k = el.dataset.mo;
+      if (k === 'title') MO.title = el.value;
+      else if (k === 'project_id') MO.project_id = el.value;
+      else { MO.d[k] = Number(el.value) || 0; moRefresh(); }
+    });
+    el.addEventListener('change', () => { if (el.dataset.mo === 'title') MO.title = el.value; });
+  });
+  body.querySelectorAll('[data-inc],[data-dec]').forEach((b) => {
+    b.addEventListener('click', () => {
+      const inc = b.dataset.inc, dec = b.dataset.dec;
+      const k = inc || dec;
+      const step = Number(b.dataset.step) || 1;
+      const cur = Number(MO.d[k]) || 0;
+      const next = Math.max(0, cur + (inc ? step : -step));
+      MO.d[k] = next;
+      const inp = body.querySelector(`input[data-mo="${k}"]`);
+      if (inp) inp.value = next;
+      moRefresh();
+    });
+  });
+  // navigacija
+  body.querySelectorAll('[data-goto]').forEach((b) => b.addEventListener('click', () => moGo(b.dataset.goto)));
+  // korak 3 — kljukice
+  body.querySelectorAll('[data-check]').forEach((c) => {
+    c.addEventListener('change', () => {
+      MO.checks[c.dataset.check] = c.checked;
+      const all = (MO_CHECKS[MO.system] || []).every((x, i) => MO.checks[MO.system + i]);
+      const fin = document.getElementById('mo-finish');
+      if (fin) fin.disabled = !all;
+      const hint = body.querySelector('.mo-hint');
+      if (hint) hint.style.display = all ? 'none' : '';
+      c.closest('.mo-check')?.classList.toggle('on', c.checked);
+    });
+  });
+  // »pokaži mi«
+  body.querySelectorAll('[data-fx]').forEach((b) => {
+    b.addEventListener('click', () => {
+      MO.fx = MO.fx === b.dataset.fx ? null : b.dataset.fx;
+      const box = document.getElementById('mo-body');
+      if (box) { box.innerHTML = moBody(); moBindBody(); }
+    });
+  });
+  // zaključek, tisk, izvoz
+  const fin = document.getElementById('mo-finish');
+  if (fin) fin.addEventListener('click', moSave);
+  const pr = document.getElementById('mo-print');
+  if (pr) pr.addEventListener('click', moPrint);
+  const sv = document.getElementById('mo-svg');
+  if (sv) sv.addEventListener('click', moDownload);
+  const cp = document.getElementById('mo-copy');
+  if (cp) cp.addEventListener('click', moCopy);
+}
+
+// ── dejanja ────────────────────────────────────────────────────────────────
+function moDrawing() {
+  const d = {
+    ...moEnsure(),
+    system: MO.system,
+    title: MO.title || `${wsSys(MO.system).label} – ${new Date().toLocaleDateString('sl-SI')}`,
+    project_id: MO.project_id || '',
+  };
+  return { d, m: wsCompute(d) };
+}
+
+function moPrint() {
+  const { d, m } = moDrawing();
+  const svg = buildWorkshopSvg(d, m);
+  if (typeof wsPrintSvg === 'function') { wsPrintSvg(svg, d.title); return; }
+  const w = window.open('', '_blank');
+  if (w) { w.document.write(`<body style="margin:0">${svg}</body>`); w.print(); }
+}
+
+function moDownload() {
+  const { d, m } = moDrawing();
+  const svg = buildWorkshopSvg(d, m);
+  const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${(d.title || 'risba').replace(/[^\wčšžćđ\- ]+/gi, '').trim().replace(/\s+/g, '-')}.svg`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  toast('Risba je prenesena — na telefonu jo odpreš brez signala.', 'ok');
+}
+
+function moCopy() {
+  const { d, m } = moDrawing();
+  const fx = (m.fx || []).map((f) => `${wsFx(f.k).code} ${moNum(f.qty)}×`).join(', ');
+  const lines = [
+    `ROKSAL · ${wsSys(MO.system).label} — ${d.title}`,
+    m.kind === 'fence' ? `Mere: ${Math.round(m.Wmm / 10)} × ${Math.round(m.Hmm / 10)} cm, stebri na ${Math.round(Number(d.post_spacing))} cm`
+      : m.kind === 'stairs' ? `Mere: ${m.n} stopnic ${m.rise}/${m.tread} cm, širina ${m.Wcm} cm`
+      : m.kind === 'bench' ? `Mere: ${m.Lcm} × ${m.seatH} × ${m.depth} cm${m.back ? `, naslon ${m.back} cm` : ', brez naslona'}`
+      : `Mere: ${Math.round(m.Wmm / 10)} × ${Math.round((m.Dmm || m.Hmm) / 10)} cm`,
+    `Material: ${moNum(m.piecesCount)} kosov · ${moNum(m.barsCount)} palic · ${moNum(Math.round(m.kg))} kg · ${money(m.total)}`,
+    `Pritrdila: ${fx || '—'}`,
+    `Razrez: ${Object.keys(m.bars).map((k) => `${m.bars[k].profile.code} ×${m.bars[k].totalPieces}`).join(', ')}`,
+  ];
+  const text = lines.join('\n');
+  if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => toast('Povzetek je v odložišču.', 'ok')).catch(() => toast('Kopiranje ni uspelo.', 'warn'));
+  else toast('Kopiranje ni podprto v tem brskalniku.', 'warn');
+}
+
+async function moSave() {
+  const { d, m } = moDrawing();
+  const payload = {
+    ...d,
+    status: 'osnutek',
+    rev: 1,
+    segments: JSON.stringify([]),
+    rev_log: [{ rev: 1, at: new Date().toISOString().slice(0, 16).replace('T', ' '), by: (S.user && S.user.name) || '', note: 'vnos v načinu Monter', changes: [], diff: {} }],
+  };
+  const btn = document.getElementById('mo-finish');
+  if (btn) { btn.disabled = true; btn.textContent = 'Shranjujem …'; }
+  try {
+    const saved = await api('/drawings', { method: 'POST', body: payload });
+    S.data.drawings = [saved, ...(S.data.drawings || [])];
+    MO.saved = saved;
+    toast(`Načrt je shranjen — ${moNum(m.piecesCount)} kosov, ${moNum(m.barsCount)} palic. Risba čaka v Delavnici.`, 'ok');
+    if (btn) { btn.textContent = 'Shranjeno ✓'; }
+    setTimeout(() => { location.hash = '#/workshop'; }, 900);
+  } catch (e) {
+    if (btn) { btn.disabled = false; btn.textContent = 'Zaključi in shrani'; }
+    toast('Shranjevanje ni uspelo: ' + (e.message || 'napaka'), 'err');
+  }
+}

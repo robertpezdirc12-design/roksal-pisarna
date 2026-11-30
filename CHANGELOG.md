@@ -5,6 +5,34 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.25.0 — 30. 11. 2026
+
+**Način Monter** — vodeni meritev v treh korakih, narejen za telefon in za nekoga,
+ki ni računalničar. Zadnja postaja načrta iz `ANALIZA-MONTER-2026.md`.
+
+### Trije koraki (nova stran `#/monter`, v meniju tudi monterju)
+1. **Izberi sistem** — velike kartice (Terasa, Ograja, Fasada, Stopnice, Klop, ≥ 96 px),
+   en klik odpre prave mere.
+2. **Vnesi mere** — velika polja s tipkama **−/+** (52 px, na telefonu 52 px), imena polj
+   se prilagodijo sistemu (pri stopnicah se doda **gaz**, pri klopi **naslon**). Ob vsaki
+   spremembi se osvežita **predogled risbe** in **povzetek**: kosi, palice, masa, cena in
+   vrstica pritrdil (V1 434 · V2 67 · V3 64).
+3. **Preveri in natisni** — **kljukice s terena** (podlaga, padec, reža ob zidu, razmik …),
+   ki so pogoj za zaključek; **»pritrdila — pokaži mi«**: klik na vrstico odpre navodilo
+   (kje, razmak, sveder, kako) **in detajl A** za ta sistem.
+
+### Dejanja na koncu
+- **Zaključi in shrani** → načrt nastane v Delavnici (risba + razrezna lista + pritrdila).
+- **Natisni risbo A4**, **Prenesi SVG** (deluje tudi brez signala na objektu), **Kopiraj povzetek**.
+- »Začni znova« počisti kljukice in mere.
+
+### Pod pokrovom
+- Nov modul `monter.js` (brez zunanjih knjižnic), iste funkcije kot delavnica:
+  `wsCompute`, `wsMiniSvg`, `wsDetailA`, `buildWorkshopSvg` — monter in pisarna imata
+  vedno iste številke.
+- V meniju je »Način Monter« viden tudi v vlogi **monter**; na telefonu (≤ 980 px) je
+  postavitev v eni koloni.
+
 ## v3.24.0 — 30. 11. 2026
 
 **Stopnice in klop sta postala prava sistema delavnice** — z izračunom materiala,

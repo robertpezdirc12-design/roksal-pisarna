@@ -64,9 +64,10 @@ const login = async (email) => (await call('/auth/login', { method: 'POST', body
   const vr = await call('/material_returns', { method: 'POST', token: igor,
     body: { project_id: 3, name: 'PG test — distančnik', qty: 2, unit: 'kos' } });
   ok(vr.status === 201 && vr.data.status === 'za_knjizenje', 'monter vpiše vračilo materiala');
-  const vrBook = await call('/material_returns/' + vr.data.id, { method: 'PUT', token: rok,
-    body: { ...vr.data, status: 'knjizeno', booked_by: 'Rok Sal' } });
-  ok(vrBook.data.status === 'knjizeno', 'pisarna knjiži vračilo');
+  const vrBook = await call('/material_returns/' + vr.data.id + '/book', { method: 'POST', token: rok, body: {} });
+  ok(vrBook.status === 200 && vrBook.data.status === 'knjizeno', 'pisarna knjiži vračilo v zalogo (POST /book)');
+  const vrDeny = await call('/material_returns/' + vr.data.id + '/book', { method: 'POST', token: petra, body: {} });
+  ok(vrDeny.status === 403, 'računovodstvo ne knjiži (knjiži pisarna) → 403');
   await call('/material_returns/' + vr.data.id, { method: 'DELETE', token: rok });
 
   const wc = await call('/warranty_claims', { method: 'POST', token: igor,
@@ -78,10 +79,16 @@ const login = async (email) => (await call('/auth/login', { method: 'POST', body
   ok([200, 201].includes(nt.status) && !!nt.data.token, 'pisarna pošlje obvestilo in dobi žeton');
   ok(/\/prijava\.html\?t=[a-z0-9]+$/.test(nt.data.path || ''), 'javna povezava do prijave (' + (nt.data.path || '—') + ')');
   ok(!!nt.data.url && !!nt.data.recipient && nt.data.delivered !== undefined, 'obvestilo zabeleženo (prejemnik, dostava)');
+  // v3.20: datum obvestila se zapiše le ob resnični oddaji; "demo" pomeni poskus
+  const channel = nt.data.channel;
+  const poslano = channel !== 'demo' && nt.data.delivered === 'poslano';
+  ok(channel === 'demo' ? nt.data.delivered === 'demo' : nt.data.delivered === 'poslano',
+    'kanal ' + channel + ' → ' + nt.data.delivered + ' (brez lažne potrditve)');
   const pubClaim = await call('/public/claim/' + nt.data.token);
   ok(pubClaim.status === 200 && pubClaim.data.number === wc.data.number, 'javna stran prijave brez prijave (' + (pubClaim.data.number || '—') + ')');
   ok(pubClaim.data.status === 'nova', 'javna stran pokaže stanje (nova)');
-  ok(!!pubClaim.data.notified_at, 'zabeležen čas obvestila stranki');
+  ok(poslano ? !!pubClaim.data.notified_at : !pubClaim.data.notified_at,
+    'javna stran: čas obvestila ' + (poslano ? 'zapisan' : 'prazen (demo, ni bilo oddaje)'));
   const bad = await call('/public/claim/neobstaja-123');
   ok(bad.status === 404, 'neveljaven žeton → 404');
 
@@ -89,11 +96,16 @@ const login = async (email) => (await call('/auth/login', { method: 'POST', body
   const rem = await call('/warranty_claims/' + wc.data.id + '/notify', { method: 'POST', token: rok,
     body: { kind: 'opomnik', recipient: 'stranka@example.com' } });
   ok([200, 201].includes(rem.status) && rem.data.kind === 'opomnik', 'opomnik stranki (vrsta opomnik)');
-  ok(Number(rem.data.reminder_count) === 1 && !!rem.data.reminded_at, 'opomnik se zabeleži (štetje + datum)');
+  ok(Number(rem.data.reminder_count) === (poslano ? 1 : 0) && (poslano ? !!rem.data.reminded_at : !rem.data.reminded_at),
+    'opomnik stranki ' + (poslano ? 'zabeležen (štetje 1 + datum)' : 'kot poskus, brez štetja (demo)'));
+
   ok(!!rem.data.sms && rem.data.url && rem.data.sms.indexOf('/prijava.html?t=') > 0, 'kratko besedilo za SMS vsebuje povezavo');
   const mail = await call('/mail/status', { token: rok });
   ok(['demo', 'webhook', 'resend'].includes(mail.data.channel), 'stanje poštnika (' + mail.data.channel + ')');
   const ds = await call('/dashboard', { token: rok });
+  const actLog = JSON.stringify(ds.data.activity || []);
+  ok(actLog.includes(poslano ? 'odda ponudniku' : 'zabeleži poskus'),
+    'dnevnik na plošči: ' + (poslano ? 'oddaja ponudniku' : 'zabeležen poskus') + ' obvestila');
   ok(typeof ds.data.stats.prijaveOpomnik === 'number' && typeof ds.data.stats.prijaveNajstarejsa === 'number',
     'nadzorna plošča: prijave brez odgovora (' + ds.data.stats.prijaveOpomnik + ')');
   const wcSolve = await call('/warranty_claims/' + wc.data.id, { method: 'PUT', token: rok,
@@ -159,9 +171,15 @@ const login = async (email) => (await call('/auth/login', { method: 'POST', body
 
   // zaloga
   const mat = (await call('/materials', { token: rok })).data.find((m) => m.sku === 'DS-KOS');
-  const adj = await call('/materials/' + mat.id + '/adjust', { method: 'POST', token: rok, body: { delta: 5 } });
+  // v3.20: popravek zaloge zahteva idempotentni ključ (zaščita pred dvojnim klikom)
+  const adjKey = 'smoke' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  const adj = await call('/materials/' + mat.id + '/adjust', { method: 'POST', token: rok, body: { delta: 5, request_key: adjKey } });
   ok(adj.data.stock === mat.stock + 5, 'zaloga +5 → ' + adj.data.stock);
-  await call('/materials/' + mat.id + '/adjust', { method: 'POST', token: rok, body: { delta: -5 } });
+  // isti ključ drugič: ne sme ponovno spremeniti zaloge
+  const adj2 = await call('/materials/' + mat.id + '/adjust', { method: 'POST', token: rok, body: { delta: 5, request_key: adjKey } });
+  ok(adj2.data.stock === adj.data.stock, 'isti ključ ne podvoji popravka (' + adj2.data.stock + ')');
+  await call('/materials/' + mat.id + '/adjust', { method: 'POST', token: rok,
+    body: { delta: -5, request_key: 'smoke-un' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8) } });
 
   // račun
   const inv = (await call('/invoices', { token: rok })).data.find((i) => i.status === 'izdan');
@@ -184,7 +202,9 @@ const login = async (email) => (await call('/auth/login', { method: 'POST', body
       items: [{ desc: 'PG test — deska', qty: 1, unit: 'kos', price: 100 }] } });
   ok(qd.status === 201 && qd.data.id > 0, 'ustvari testno ponudbo za opomnik');
   const qr = await call('/quotes/' + qd.data.id + '/remind', { method: 'POST', token: rok, body: { recipient: 'stranka@example.com' } });
-  ok([200, 201].includes(qr.status) && Number(qr.data.reminder_count) === 1, 'opomnik ponudbi (' + (qr.data.delivered || '—') + ')');
+  const qDemo = qr.data.channel === 'demo';
+  ok([200, 201].includes(qr.status) && Number(qr.data.reminder_count) === (qDemo ? 0 : 1),
+    'opomnik ponudbi (' + (qr.data.channel || '—') + '/' + (qr.data.delivered || '—') + ', štetje ' + qr.data.reminder_count + ')');
   ok(/\/potrditev\.html\?t=/.test(qr.data.path || '') && !!qr.data.sms, 'opomnik ponudbi vrne povezavo in SMS besedilo');
   const nlist = await call('/notifications', { token: rok });
   const opomniki = nlist.data.filter((n) => n.template === 'ponudba_opomnik');

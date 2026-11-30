@@ -62,7 +62,10 @@ app.get('/api/health', async (req, res) => {
 
 // ── pomočniki ────────────────────────────────────────────────────────────────
 async function logActivity(user, text) {
-  await dbq.run('INSERT INTO activity (user_name, text) VALUES (?,?)', user?.name || '', text);
+  // v3.20.1: čas zapišemo sami — v Postgresu starejše vrstice nimajo datuma in
+  // brez tega bi se uvodnik dejavnosti na plošči ustavil na njih (NULL je prvi pri DESC)
+  const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
+  await dbq.run('INSERT INTO activity (user_name, text, created_at) VALUES (?,?,?)', user?.name || '', text, now);
 }
 
 function auth(req, res, next) {
@@ -216,7 +219,10 @@ app.get('/api/dashboard', auth, async (req, res) => {
     all('SELECT * FROM materials WHERE stock <= min_stock ORDER BY stock ASC LIMIT 6'),
     all(`SELECT p.*, c.name AS client_name FROM projects p LEFT JOIN clients c ON c.id = p.client_id
        ORDER BY p.created_at DESC LIMIT 5`),
-    all('SELECT * FROM activity ORDER BY created_at DESC, id DESC LIMIT 8'),
+    // v3.20.1: vrstice brez datuma (starejši vpisi) ne smejo prehiteti novih
+    all(`SELECT * FROM activity
+         ORDER BY CASE WHEN created_at IS NULL OR created_at = '' THEN 1 ELSE 0 END,
+                  created_at DESC, id DESC LIMIT 8`),
     all(`SELECT f.*, s.title AS schedule_title, s.date AS schedule_date, s.time AS schedule_time,
         p.title AS project_title, p.address AS project_address
       FROM field_messages f LEFT JOIN schedule s ON s.id=f.schedule_id LEFT JOIN projects p ON p.id=f.project_id

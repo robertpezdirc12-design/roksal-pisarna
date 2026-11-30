@@ -5,6 +5,43 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.20.1 — 30. 11. 2026
+
+Popravek po preizkusu v3.20.0 na Postgresu (Neon). Izdaja ne prinaša novih
+funkcij, le odpravo napake in uskladitev preizkusov z veljavnim pravilom
+pošiljanja.
+
+### Popravljeno
+- **Uvodnik dejavnosti na plošči (Postgres).** Starejši vpisi v dnevnik
+  dejavnosti nimajo datuma (`created_at` je NULL), v Postgresu pa NULL pri
+  `ORDER BY created_at DESC` pride prvi. Plošča je zato trajno kazala stare
+  vpise in nikoli novih (obvestila strankam, opomniki, knjiženja).
+  - `logActivity()` zdaj zapiše čas tudi sam, ne le zanašajoč se na privzeto
+    vrednost baze.
+  - poizvedba plošče vrstice brez datuma postavi na konec
+    (`CASE WHEN created_at IS NULL OR created_at = '' THEN 1 ELSE 0 END`),
+    urejanje deluje enako v SQLite in Postgresu.
+  - nov preizkus `tests/activity-order.test.js`: vpisi z datumom ne smejo
+    slediti vpisom brez datuma in datirani vpisi so padajoče urejeni.
+
+### Usklajeno (brez spremembe vedenja)
+- Preizkus `scripts/pg-smoke.js` zdaj upošteva pravilo iz v3.20.0: datum
+  obvestila in štetje opomnikov se zapišeta **samo ob resnični oddaji**
+  (kanal `resend` ali `webhook`). V demo načinu se zabeleži poskus
+  (»zabeleži poskus …«), zato sta `notified_at` in `reminder_count` prazna —
+  to je namerno, ne napaka. Preizkus zato preverja obe veji.
+- Preizkus knjiženja vračil uporablja pot `POST /material_returns/:id/book`
+  (pisarna) in dodatno preveri, da računovodstvo ne knjiži (`403`).
+
+### Preverjeno
+- Postgres (Neon): `scripts/pg-smoke.js` **82 ✔ / 0 ✘** v demo načinu in
+  **82 ✔ / 0 ✘** z nastavljenim `MAIL_WEBHOOK_URL` (kanal `webhook` →
+  `poslano`, datum obvestila in štetje opomnika se zapišeta).
+- SQLite demo: `tests/activity-order.test.js`, `tests/demo-vloge.test.js`
+  (rok 20/20, nina 20/20, petra 10/10, igor 10/10), `smoke-test.js` — brez napak.
+
+---
+
 ## v3.20.0 — 30. 11. 2026
 
 **Tema:** utrjevanje poslovnih in terenskih postopkov. Ta izdaja zaokroži osemnajst

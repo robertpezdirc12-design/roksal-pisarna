@@ -5,6 +5,9 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.31.2 — 29. 11. 2026
+**`/predstavitev` brez končnice.** Na Vercelu je stran delovala le kot `/predstavitev.html`, ker statična pot ne gre skozi Express; dodan je rewrite v `vercel.json`, da velja tudi kratka pot (lokalno jo je strežnik že podpiral).
+
 ## v3.31.1 — 29. 11. 2026
 **Popravki po prvem preizkusu P1 (etikete, izkoristek, polica).**
 

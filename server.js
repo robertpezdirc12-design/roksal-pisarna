@@ -1166,6 +1166,73 @@ const safeJson = (v, def) => {
 const drawingByToken = async (token) =>
   token ? await dbq.get('SELECT * FROM drawings WHERE public_token = ?', String(token)) : null;
 
+// ── v3.28: »shrani in nadaljuj« — koda za delo, prekinjeno na terenu ────────
+// Monter shrani izmero in dobi kodo (npr. K7M-4Q2); pisarna ali drug telefon
+// isto kodo vpiše in nadaljuje. Koda je naključna, brez I/O/0/1 (da se ne bere
+// narobe na papirju), shranjuje se s pomišljajem.
+const RESUME_ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const resumeNorm = (v) => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const resumeKey = (v) => { const n = resumeNorm(v); return n.length === 6 ? `${n.slice(0, 3)}-${n.slice(3)}` : ''; };
+const resumeNew = () => {
+  let s = '';
+  for (let i = 0; i < 6; i++) s += RESUME_ABC[crypto.randomInt(RESUME_ABC.length)];
+  return `${s.slice(0, 3)}-${s.slice(3)}`;
+};
+const resumeStamp = () => new Date().toISOString().slice(0, 19).replace('T', ' ');
+const resumeOut = (r) => ({
+  code: r.code, title: r.title, system: r.system, payload: r.payload,
+  user_name: r.user_name, created_at: r.created_at, updated_at: r.updated_at, used_at: r.used_at,
+});
+const RESUME_ROLES = ['admin', 'prodaja', 'monter'];
+
+app.post('/api/monter/resume', auth, async (req, res) => {
+  if (!RESUME_ROLES.includes(req.user.role)) return res.status(403).json({ error: 'Za to vlogo ni dovoljenja.' });
+  const b = req.body || {};
+  const payload = typeof b.payload === 'string' ? b.payload : JSON.stringify(b.payload || {});
+  if (!payload || payload === '{}' || payload === 'null') return res.status(400).json({ error: 'Ni podatkov za shranjevanje.' });
+  if (payload.length > 20000) return res.status(413).json({ error: 'Preveč podatkov za eno kodo (največ 20 kB).' });
+  try { JSON.parse(payload); } catch (e) { return res.status(400).json({ error: 'Podatki niso v pravi obliki.' }); }
+  const title = String(b.title || '').slice(0, 120);
+  const system = String(b.system || '').slice(0, 30);
+  const stamp = resumeStamp();
+  const code = resumeKey(b.code);
+  if (code) {
+    const have = await dbq.get('SELECT * FROM monter_resume WHERE code=?', code);
+    if (have) {
+      await dbq.run('UPDATE monter_resume SET payload=?, title=?, system=?, updated_at=? WHERE id=?', payload, title || have.title, system || have.system, stamp, have.id);
+      const row = await dbq.get('SELECT * FROM monter_resume WHERE id=?', have.id);
+      return res.json(resumeOut(row));
+    }
+  }
+  for (let i = 0; i < 10; i++) {
+    const fresh = resumeNew();
+    if (await dbq.get('SELECT id FROM monter_resume WHERE code=?', fresh)) continue;
+    await dbq.run(
+      'INSERT INTO monter_resume (code,title,system,payload,user_name,user_id,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)',
+      fresh, title, system, payload, req.user.name || '', req.user.id || null, stamp, stamp);
+    // beremo po kodi (enolična) — ne po lastInsertRowid, ker se ta med SQLite in Postgres razlikuje
+    const row = await dbq.get('SELECT * FROM monter_resume WHERE code=?', fresh);
+    await logActivity(req.user, `shrani izmero s kodo ${fresh}${title ? ' — ' + title : ''}`);
+    return res.status(201).json(resumeOut(row));
+  }
+  res.status(500).json({ error: 'Kode ni bilo mogoče ustvariti — poskusi znova.' });
+});
+
+app.get('/api/monter/resume', auth, async (req, res) => {
+  const rows = await dbq.all(
+    'SELECT code,title,system,user_name,created_at,updated_at,used_at FROM monter_resume ORDER BY updated_at DESC, id DESC LIMIT 12');
+  res.json(rows);
+});
+
+app.get('/api/monter/resume/:code', auth, async (req, res) => {
+  const code = resumeKey(req.params.code);
+  if (!code) return res.status(400).json({ error: 'Koda ima 6 znakov, na primer K7M-4Q2.' });
+  const row = await dbq.get('SELECT * FROM monter_resume WHERE code=?', code);
+  if (!row) return res.status(404).json({ error: 'Te kode ni v pisarni — preveri črke in poskusi znova.' });
+  await dbq.run('UPDATE monter_resume SET used_at=? WHERE id=?', resumeStamp(), row.id);
+  res.json(resumeOut(row));
+});
+
 app.post('/api/drawings/:id/share', auth, guard('drawings', 'write'), async (req, res) => {
   const d = await dbq.get('SELECT * FROM drawings WHERE id=?', req.params.id);
   if (!d) return res.status(404).json({ error: 'Načrt ni najden.' });

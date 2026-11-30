@@ -1600,6 +1600,36 @@ body.touch-big .day-outbox { font-size: 15px; padding: 14px 16px; }
 .mo-kpi span { display: block; font-size: 11px; color: #78716c; }
 .mo-kpi b { font-size: 15px; }
 
+/* ── v3.28: shrani in nadaljuj (koda) ────────────────────────────────────── */
+.mo-resume-in { margin-top: 14px; }
+.mo-code-row { display: flex; gap: 8px; padding: 0 14px; }
+.mo-code-row .input { flex: 1; min-width: 0; font-size: 18px; font-weight: 700; letter-spacing: .12em;
+  text-align: center; text-transform: uppercase; font-variant-numeric: tabular-nums; }
+.mo-code-row .btn { white-space: nowrap; }
+.mo-recent { padding: 10px 14px 14px; display: grid; gap: 6px; }
+.mo-recent-t { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: #78716c; }
+.mo-recent-row { display: grid; grid-template-columns: 86px 1fr auto; gap: 8px; align-items: center;
+  text-align: left; padding: 9px 11px; border: 1px solid #f2efeb; background: #fbfaf9; border-radius: 10px;
+  font: inherit; cursor: pointer; }
+.mo-recent-row:hover { border-color: #d6d2cc; background: #fff; }
+.mo-recent-row b { font-size: 14px; letter-spacing: .08em; color: #1f3d2b; white-space: nowrap; }
+.mo-resume-in .mo-hint, .mo-resume-card .mo-hint { color: #78716c; }
+.mo-recent-row span { font-size: 12.5px; color: #44403c; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mo-recent-row em { font-style: normal; font-size: 11px; color: #78716c; }
+.mo-resume-card { margin-top: 14px; }
+.mo-resume-body { padding: 4px 14px 14px; display: grid; gap: 10px; }
+.mo-resume-lead { margin: 0 0 2px; font-size: 13px; color: #44403c; line-height: 1.45; }
+.mo-code-big { font-family: ui-monospace, Menlo, monospace; font-size: 30px; font-weight: 700; letter-spacing: .16em;
+  text-align: center; padding: 14px 10px; border: 2px dashed #1f3d2b; border-radius: 12px; background: #f7f9f7;
+  color: #1f3d2b; user-select: all; }
+.mo-code-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.mo-code-actions .btn { flex: 1; min-width: 140px; }
+@media (max-width: 560px) {
+  .mo-code-big { font-size: 26px; letter-spacing: .12em; }
+  .mo-code-row .btn { min-height: 48px; }
+  .mo-code-actions .btn { min-height: 48px; }
+}
+
 /* ── v3.26: pravila WoodCore in naročilo po pakiranjih ───────────────────── */
 /* hitre izbire razmika (v3.26.1) */
 .mo-sp { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }

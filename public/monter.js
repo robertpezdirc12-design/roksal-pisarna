@@ -103,6 +103,16 @@ function moStep1() {
             <span class="hint">${esc(c.hint)}</span>
           </button>`).join('')}
       </div>
+    </div>
+    <div class="card mo-card mo-resume-in">
+      <div class="card-head"><h3>Nadaljuj s kodo</h3><span class="muted">delo s terena, prekinjeno in nadaljevano</span></div>
+      <div class="mo-code-row">
+        <input class="input" id="mo-code-in" maxlength="7" placeholder="K7M-4Q2" autocomplete="off"
+               spellcheck="false" autocapitalize="characters" aria-label="Koda za nadaljevanje" />
+        <button class="btn btn-primary" id="mo-code-go">Odpri</button>
+      </div>
+      <p class="mo-hint">Kodo dobiš na koncu 3. koraka (»Shrani in nadaljuj«). Vpišeš jo lahko tudi na drugem telefonu ali v pisarni.</p>
+      <div id="mo-recent" class="mo-recent"></div>
     </div>`;
 }
 
@@ -274,7 +284,8 @@ function moStep3() {
         </div>
       </div>
     </div>
-    ${moRulesCard(m)}`;
+    ${moRulesCard(m)}
+    ${moResumeCard()}`;
 }
 
 // ── osveževanje brez ponovnega risanja celotne strani ─────────────────────
@@ -305,6 +316,8 @@ function moGo(step) {
   if (body) {
     body.innerHTML = moBody();
     moBindBody();
+    moBindResume();
+    if (MO.step === 1) moRecentList();
   }
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
@@ -324,6 +337,8 @@ function moBind() {
     moGo(1); toast('Začeto znova.', 'ok');
   });
   moBindBody();
+  moBindResume();
+  if (MO.step === 1) moRecentList();
 }
 
 function moBindBody() {
@@ -391,7 +406,7 @@ function moBindBody() {
     b.addEventListener('click', () => {
       MO.fx = MO.fx === b.dataset.fx ? null : b.dataset.fx;
       const box = document.getElementById('mo-body');
-      if (box) { box.innerHTML = moBody(); moBindBody(); }
+      if (box) { box.innerHTML = moBody(); moBindBody(); moBindResume(); if (MO.step === 1) moRecentList(); }
     });
   });
   // zaključek, tisk, izvoz
@@ -466,6 +481,150 @@ function moDrawing() {
     project_id: MO.project_id || '',
   };
   return { d, m: wsCompute(d) };
+}
+
+// ── v3.28: shrani in nadaljuj (koda) ───────────────────────────────────────
+
+function moResumeCard() {
+  const code = MO.resumeCode;
+  return `
+    <div class="card mo-card mo-resume-card" id="mo-resume-card">
+      <div class="card-head">
+        <h3>Shrani in nadaljuj</h3>
+        <span class="muted">prekini na terenu — nadaljuj v pisarni</span>
+      </div>
+      <div id="mo-resume-body" class="mo-resume-body">
+        ${code ? `
+          <div class="mo-code-big">${esc(code)}</div>
+          <div class="mo-code-actions">
+            <button class="btn btn-primary" id="mo-code-copy">Kopiraj kodo</button>
+            <button class="btn btn-ghost" id="mo-save-again">Posodobi shranjeno</button>
+          </div>
+          <p class="mo-hint">Kodo vpiši v pisarni ali na drugem telefonu: <b>Način Monter → Nadaljuj s kodo</b>. Velja tudi brez signala, če si shranil tudi specifikacijo.</p>`
+        : `
+          <p class="mo-resume-lead">Shrani trenutne mere, kljukice in naročilo. Dobiš <b>kodo s šestimi znaki</b>, s katero delo odpreš v pisarni — brez prepisovanja mer.</p>
+          <button class="btn btn-primary btn-lg btn-block" id="mo-save">Shrani in nadaljuj →</button>`}
+      </div>
+    </div>`;
+}
+
+function moResumePanel(code) {
+  const body = document.getElementById('mo-resume-body');
+  if (!body) return;
+  const card = document.getElementById('mo-resume-card');
+  MO.resumeCode = code;
+  if (card) {
+    const head = card.querySelector('.card-head .muted');
+    if (head) head.textContent = 'shranjeno · ' + new Date().toLocaleTimeString('sl-SI', { hour: '2-digit', minute: '2-digit' });
+  }
+  body.innerHTML = `
+    <div class="mo-code-big">${esc(code)}</div>
+    <div class="mo-code-actions">
+      <button class="btn btn-primary" id="mo-code-copy">Kopiraj kodo</button>
+      <button class="btn btn-ghost" id="mo-save-again">Posodobi shranjeno</button>
+    </div>
+    <p class="mo-hint">Kodo vpiši v pisarni ali na drugem telefonu: <b>Način Monter → Nadaljuj s kodo</b>.</p>`;
+  moBindResume();
+}
+
+function moResumePayload() {
+  const { d, m } = moDrawing();
+  if (!m) return null;
+  return {
+    system: MO.system,
+    d: MO.d,
+    title: MO.title || d.title,
+    project_id: MO.project_id || '',
+    checks: MO.checks || {},
+    step: MO.step,
+    pieces: m.piecesCount,
+    kg: Math.round(m.kg),
+    saved_at: new Date().toISOString(),
+  };
+}
+
+async function moResumeSave(btn) {
+  const payload = moResumePayload();
+  if (!payload) return toast('Najprej vnesi mere.', 'err');
+  const { d } = moDrawing();
+  if (btn) btn.disabled = true;
+  try {
+    const r = await api('/monter/resume', {
+      method: 'POST',
+      body: { title: d.title, system: MO.system, payload, code: MO.resumeCode || '' },
+      offlineLabel: 'koda za nadaljevanje',
+    });
+    if (r && r.queued) { toast('Ni povezave — koda nastane, ko se telefon poveže s pisarno.', 'warn'); return; }
+    if (!r || !r.code) throw new Error('Kode ni bilo mogoče dobiti.');
+    moResumePanel(r.code);
+    toast('Shranjeno. Koda: ' + r.code, 'ok');
+  } catch (e) {
+    toast(e.message || 'Shranjevanje ni uspelo.', 'err');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function moResumeOpen(raw) {
+  const input = String(raw || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');   // pomišljaj ni obvezen
+  if (input.length !== 6) return toast('Koda ima 6 znakov, na primer K7M-4Q2.', 'err');
+  const btns = [...document.querySelectorAll('#mo-code-go')];
+  btns.forEach((b) => { b.disabled = true; });
+  try {
+    const r = await api('/monter/resume/' + encodeURIComponent(input));
+    let p = {};
+    try { p = JSON.parse(r.payload || '{}'); } catch (e) { p = {}; }
+    const sys = WS_SYSTEMS[p.system] ? p.system : (WS_SYSTEMS[r.system] ? r.system : 'terasa');
+    MO.system = sys;
+    MO.d = { ...wsDefaults(sys), ...(p.d || {}), _sys: sys };
+    MO.title = p.title || r.title || '';
+    MO.project_id = p.project_id || '';
+    MO.checks = p.checks || {};
+    MO.fx = null; MO.saved = null; MO.resumeCode = r.code;
+    toast('Nadaljuješ s kodo ' + r.code + ' — mere so naložene.', 'ok');
+    moGo(Number(p.step) === 3 ? 3 : 2);
+  } catch (e) {
+    toast(e.message || 'Kode ni bilo mogoče odpreti.', 'err');
+  } finally {
+    btns.forEach((b) => { b.disabled = false; });
+  }
+}
+
+async function moRecentList() {
+  const box = document.getElementById('mo-recent');
+  if (!box) return;
+  try {
+    const rows = await api('/monter/resume');
+    const mine = (rows || []).filter((r) => r && r.code).slice(0, 3);
+    if (!mine.length) { box.innerHTML = ''; return; }
+    box.innerHTML = `<div class="mo-recent-t">Zadnje shranjeno</div>` + mine.map((r) => `
+      <button class="mo-recent-row" data-code="${esc(r.code)}">
+        <b>${esc(r.code)}</b>
+        <span>${esc(r.title || wsSys(r.system || 'terasa').label)}</span>
+        <em>${esc(String(r.updated_at || '').slice(0, 16).replace('T', ' '))}</em>
+      </button>`).join('');
+    box.querySelectorAll('[data-code]').forEach((b) => b.addEventListener('click', () => moResumeOpen(b.dataset.code)));
+  } catch (e) { box.innerHTML = ''; }
+}
+
+function moBindResume() {
+  const sv = document.getElementById('mo-save');
+  if (sv) sv.addEventListener('click', () => moResumeSave(sv));
+  const sv2 = document.getElementById('mo-save-again');
+  if (sv2) sv2.addEventListener('click', () => moResumeSave(sv2));
+  const cp = document.getElementById('mo-code-copy');
+  if (cp) cp.addEventListener('click', async () => {
+    const code = MO.resumeCode || '';
+    try { await navigator.clipboard.writeText(code); toast('Koda ' + code + ' je kopirana.', 'ok'); }
+    catch (e) { toast('Koda: ' + code, 'ok'); }
+  });
+  const go = document.getElementById('mo-code-go');
+  if (go) go.addEventListener('click', () => moResumeOpen(document.getElementById('mo-code-in').value));
+  const inp = document.getElementById('mo-code-in');
+  if (inp) {
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); moResumeOpen(inp.value); } });
+    inp.addEventListener('input', () => { inp.value = inp.value.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 7); });
+  }
 }
 
 // v3.27: podatki, ki jih specifikacija potrebuje (naročilo, kupec, monter)

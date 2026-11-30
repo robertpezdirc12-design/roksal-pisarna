@@ -399,6 +399,20 @@ CREATE TABLE IF NOT EXISTS stock_adjustments (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- v3.28: shrani in nadaljuj — monterjevo delo s kodo, ki jo vpiše pisarna
+CREATE TABLE IF NOT EXISTS monter_resume (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  code TEXT NOT NULL UNIQUE,
+  title TEXT DEFAULT '',
+  system TEXT DEFAULT '',
+  payload TEXT NOT NULL,
+  user_name TEXT DEFAULT '',
+  user_id INTEGER,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  used_at TEXT DEFAULT ''
+);
+
 CREATE TABLE IF NOT EXISTS activity (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_name TEXT DEFAULT '',

@@ -340,3 +340,19 @@ v3.24.0, v3.25.0) — vsaka s testi, tagom in preverjanjem v produkciji.
 *Dokument pripravljen za Roksal d.o.o. · podlaga: javna spletna stran roksal.com in navodila za
 montažo WoodCore ter stanje aplikacije v3.21.0. Vse mere pritrditve izhajajo iz vaših objavljenih
 navodil; kjer jih ni (stopnice, klopi), so predlagane vrednosti označene kot predlog za potrditev.*
+
+---
+
+## Izdano po tem dokumentu (stanje 29. 11. 2026, v3.28.0)
+
+| Načrtovana točka | Izdaja | Kaj je v aplikaciji |
+|---|---|---|
+| Vodeni trije koraki | **v3.25.0** | `#/monter`: sistem → mere → preveri; kljukice, »pokaži mi«, risba/specifikacija |
+| Pravila WoodCore (R1–R6) | **v3.26.0** | kartica pravil, vezana na profil + postavitev + uporabo + pritrditev |
+| Naročilo po pakiranjih + masa | **v3.26.0** | `wsPacks` (440 → 2 × 200 + 1 × 100), tabela »Naročilo materiala«, masa pošiljke |
+| Predlog razmikov | **v3.26.1** | terasa 35 cm (33/35/38/40), ograja 133, fasada 50 — predlog + opozorilo nad mejo |
+| Specifikacija A4 (2 strani) | **v3.27.0** | `wsSpecHtml`, gumb »Specifikacija — natisni / shrani PDF«, ista številka kot na risbi |
+| Shrani in nadaljuj s kodo | **v3.28.0** | koda `XXX-XXX` (brez I/O/0/1), pisarna jo vpiše v 1. koraku, tabela `monter_resume` |
+
+Še odprto za lastnika (nespremenjeno): potrditev pakiranj pri dobavitelju, profil ročaja 92 × 45
+ali 95 × 45, privzeti razmik nosilcev pri terasi (zdaj predlog 35 cm).

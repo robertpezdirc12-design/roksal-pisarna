@@ -5,6 +5,44 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.28.0 — 29. 11. 2026
+
+**Shrani in nadaljuj s kodo** — četrta (zadnja) točka načrta. Monter na terenu prekine
+delo, pisarna pa ga nadaljuje z isto izmero, brez prepisovanja številk po telefonu.
+
+### Kako dela
+1. Monter v 3. koraku pritisne **»Shrani in nadaljuj →«** in dobi **kodo s šestimi znaki**
+   (npr. `VVN-J3M`, zapisana `XXX-XXX`), ki jo lahko kopira z enim klikom.
+2. Pisarna (ali drug telefon) v **1. koraku** vpiše kodo v polje **»Nadaljuj s kodo«** in
+   pritisne »Odpri« — odpre se isti sistem, iste mere, isti naziv, iste kljukice, na istem
+   koraku, kjer je monter končal.
+3. Pod poljem je seznam **zadnjih treh shranjenih** (koda, naziv, datum) — klik odpre.
+
+### Podrobnosti
+- **Koda brez zamenjav:** abeceda brez črk I in O ter števk 0 in 1, da se na papirju in po
+  telefonu ne bere narobe. Male črke in pomišljaj niso obvezni — `vvn j3m` deluje enako.
+- **Posodabljanje:** »Posodobi shranjeno« ohrani **isto kodo** (pisarna ne dobi nove).
+- **Varno:** koda velja samo za prijavljene uporabnike (admin, prodaja, monter); zapis ve,
+  kdo ga je shranil in kdaj. Napačna koda javi »Te kode ni v pisarni — preveri črke«.
+- **Brez signala:** če povezave ni, aplikacija pove, da koda nastane, ko se telefon poveže;
+  v samostojni različici (demo brez strežnika) kode preživijo osvežitev strani (localStorage).
+
+### Podatki
+- Nova tabela `monter_resume` (SQLite + Postgres + `scripts/pg-migrate.js`), tri poti:
+  `POST /api/monter/resume`, `GET /api/monter/resume`, `GET /api/monter/resume/:code`.
+- Enake poti posnema vgrajeno demo zaledje (`build-local-api.js`), tako da deluje tudi
+  v samostojni datoteki brez strežnika.
+
+### Testi
+- Nov `tests/nadaljuj-kodo.test.js` (6 sklopov): koda v obliki `XXX-XXX` brez I/O/0/1,
+  posodobitev ohrani kodo, **pisarna v drugi seji in drugi vlogi** vpiše kodo in dobi mere
+  840 × 520 ter naziv, vrnitev na mere deluje, napačna koda javi opozorilo, telefon
+  390 px (koda 336 px, gumb 48 px, brez prelivanja), zapis na strežniku ve, kdo je shranil.
+- Regresija: `specifikacija`, `pravila-pakiranja`, `nacin-monter`, `stopnice-klop`,
+  `sablone`, `risba-pritrdila`, `risba-oznake`, `demo-vloge`, `smoke-test.js`, `pg-smoke` — vse zeleno.
+
+---
+
 ## v3.27.0 — 29. 11. 2026
 
 **Specifikacija materiala** — samostojen dokument formata A4, ki gre lahko stranki ali

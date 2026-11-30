@@ -20,7 +20,7 @@ try {
   throw err;
 }
 const dbPath = path.join(demoDir, 'roksal.db');
-let seed = { clients: [], projects: [], quotes: [], schedule: [], materials: [], invoices: [], measurements: [], field_reports: [], field_messages: [], drawings: [], sketches: [], notifications: [], time_entries: [], crew_rates: [], project_costs: [], suppliers: [], purchase_orders: [], purchase_order_items: [], activity: [], material_returns: [], warranty_claims: [] };
+let seed = { clients: [], projects: [], quotes: [], schedule: [], materials: [], invoices: [], measurements: [], field_reports: [], field_messages: [], drawings: [], sketches: [], notifications: [], time_entries: [], crew_rates: [], project_costs: [], suppliers: [], purchase_orders: [], purchase_order_items: [], activity: [], material_returns: [], warranty_claims: [], monter_resume: [] };
 
 if (fs.existsSync(dbPath)) {
   const db = new Database(dbPath, { readonly: true });
@@ -47,6 +47,7 @@ if (fs.existsSync(dbPath)) {
     activity: all('activity'),
     material_returns: all('material_returns'),
     warranty_claims: all('warranty_claims').map((w) => ({ ...w, photos: JSON.parse(w.photos || '[]') })),
+    monter_resume: (() => { try { const t = all('monter_resume'); return t; } catch (e) { return []; } })(),
   };
   db.close();
 }
@@ -344,6 +345,16 @@ const js = `/* Vgrajeno demo zaledje — posnema REST API aplikacije Roksal.
     return '';
   }
 
+  // kode za »shrani in nadaljuj« preživijo osvežitev strani (demo brez strežnika)
+  const RESUME_LS = 'roksal-monter-resume-v1';
+  function saveResume() { try { localStorage.setItem(RESUME_LS, JSON.stringify(DB.monter_resume)); } catch (e) {} }
+  (function loadResume() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(RESUME_LS) || 'null');
+      if (Array.isArray(saved) && saved.length) DB.monter_resume = saved;
+    } catch (e) {}
+  })();
+
   function handle(method, url, body) {
     const u = new URL(url, 'http://local');
     const parts = u.pathname.replace(/^\\/api\\/?/, '').split('/').filter(Boolean);
@@ -396,6 +407,52 @@ const js = `/* Vgrajeno demo zaledje — posnema REST API aplikacije Roksal.
       log('pošlje dnevni povzetek na ' + recipient);
       return [201, { ok: true, recipient, subject: t.subject, body: t.body, delivered: 'demo', channel: 'demo', error: '', digest: d,
         notification: DB.notifications[0] }];
+    }
+    // v3.28: shrani in nadaljuj — koda (v demo načinu shranjena v telefonu)
+    if (parts[0] === 'monter' && parts[1] === 'resume') {
+      if (!['admin', 'prodaja', 'monter'].includes(USER.role)) return [403, { error: 'Za to vlogo ni dovoljenja.' }];
+      const norm = (v) => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      const key6 = (v) => { const n = norm(v); return n.length === 6 ? n.slice(0, 3) + '-' + n.slice(3) : ''; };
+      if (method === 'GET' && parts[2]) {
+        const c = key6(parts[2]);
+        if (!c) return [400, { error: 'Koda ima 6 znakov, na primer K7M-4Q2.' }];
+        const row = DB.monter_resume.find((x) => x.code === c);
+        if (!row) return [404, { error: 'Te kode ni v pisarni — preveri črke in poskusi znova.' }];
+        row.used_at = now();
+        saveResume();
+        return [200, row];
+      }
+      if (method === 'GET') {
+        return [200, DB.monter_resume.slice().sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at))).slice(0, 12)
+          .map((x) => { const o = { ...x }; delete o.payload; return o; })];
+      }
+      if (method === 'POST') {
+        const payload = typeof b.payload === 'string' ? b.payload : JSON.stringify(b.payload || {});
+        if (!payload || payload === '{}') return [400, { error: 'Ni podatkov za shranjevanje.' }];
+        if (payload.length > 20000) return [413, { error: 'Preveč podatkov za eno kodo (največ 20 kB).' }];
+        const stamp2 = now();
+        const given = key6(b.code);
+        const have = given ? DB.monter_resume.find((x) => x.code === given) : null;
+        if (have) {
+          have.payload = payload; have.title = String(b.title || have.title || ''); have.system = String(b.system || have.system || '');
+          have.updated_at = stamp2; saveResume();
+          return [200, { ...have }];
+        }
+        const ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        let code = '';
+        for (let t = 0; t < 10 && !code; t++) {
+          let raw = '';
+          for (let i = 0; i < 6; i++) raw += ABC[Math.floor(Math.random() * ABC.length)];
+          const c = raw.slice(0, 3) + '-' + raw.slice(3);
+          if (!DB.monter_resume.some((x) => x.code === c)) code = c;
+        }
+        const row = { id: nextId++, code, title: String(b.title || '').slice(0, 120), system: String(b.system || '').slice(0, 30),
+          payload, user_name: USER.name, user_id: USER.id || null, created_at: stamp2, updated_at: stamp2, used_at: '' };
+        DB.monter_resume.unshift(row);
+        saveResume();
+        log('shrani izmero s kodo ' + code);
+        return [201, row];
+      }
     }
     if (parts[0] === 'search') {
       const q = (u.searchParams.get('q') || '').trim().toLowerCase();

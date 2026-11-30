@@ -445,6 +445,70 @@ app.get('/api/search', auth, async (req, res) => {
 });
 
 // ── generični CRUD ───────────────────────────────────────────────────────────
+// ── v3.36: račun kot dokument — izračun osnove, DDV in skupaj iz postavk ─────
+const INV_VAT_DEFAULT = 22;
+function invItemsParse(raw) {
+  let list = raw;
+  if (typeof list === 'string') { try { list = JSON.parse(list || '[]'); } catch (e) { list = []; } }
+  if (!Array.isArray(list)) list = [];
+  return list.map((it) => ({
+    desc: String((it && it.desc) || '').slice(0, 300),
+    qty: Math.round((Number(it && it.qty) || 0) * 1000) / 1000,
+    unit: String((it && it.unit) || 'kos').slice(0, 12),
+    price: Math.round((Number(it && it.price) || 0) * 100) / 100,
+    vat: it && it.vat != null ? Math.max(0, Math.min(50, Number(it.vat) || 0)) : INV_VAT_DEFAULT,
+  })).filter((it) => it.desc || it.price);
+}
+// osnova, DDV (po stopnjah) in skupaj — popust velja za cel dokument
+function invTotals(items, discountPct) {
+  const list = invItemsParse(items);
+  const byRate = {};
+  let net = 0;
+  list.forEach((it) => {
+    const line = Math.round(it.qty * it.price * 100) / 100;
+    net += line;
+    byRate[it.vat] = (byRate[it.vat] || 0) + line * (it.vat / 100);
+  });
+  const disc = Math.max(0, Math.min(100, Number(discountPct) || 0));
+  const factor = 1 - disc / 100;
+  const base = Math.round(net * factor * 100) / 100;
+  const vat = Math.round(Object.keys(byRate).reduce((a, k) => a + byRate[k], 0) * factor * 100) / 100;
+  const rates = Object.keys(byRate).map((k) => ({
+    vat: Number(k),
+    base: Math.round(byRate[k] / (Number(k) / 100) * factor * 100) / 100,
+    vat_amount: Math.round(byRate[k] * factor * 100) / 100,
+  })).filter((r) => r.vat > 0).sort((a, b) => b.vat - a.vat);
+  return { base, vat, total: Math.round((base + vat) * 100) / 100, rates, count: list.length };
+}
+// skupni znesek: postavke − avans (če je bil plačan)
+function invNormalize(body) {
+  const out = {};
+  const hasItems = body.items !== undefined;
+  if (hasItems) {
+    const items = invItemsParse(body.items);
+    const t = invTotals(items, body.discount_pct);
+    const adv = Math.max(0, Math.round((Number(body.advance_amount) || 0) * 100) / 100);
+    const advUsed = Math.min(adv, t.total);
+    const factor = t.total > 0 ? (t.total - advUsed) / t.total : 1;
+    out.items = JSON.stringify(items);
+    out.discount_pct = Math.max(0, Math.min(100, Number(body.discount_pct) || 0));
+    out.base = Math.round(t.base * factor * 100) / 100;
+    out.vat_amount = Math.round(t.vat * factor * 100) / 100;
+    out.amount = Math.round((out.base + out.vat_amount) * 100) / 100;
+    out.advance_amount = advUsed;
+  }
+  if (body.kind !== undefined) out.kind = String(body.kind) === 'avans' ? 'avans' : 'racun';
+  if (body.note !== undefined) out.note = String(body.note || '').slice(0, 500);
+  return out;
+}
+async function nextInvoiceNumber() {
+  const year = new Date().getFullYear();
+  const prefix = `RAČ-${year}-`;
+  const rows = await dbq.all('SELECT number FROM invoices WHERE number LIKE ?', `${prefix}%`);
+  const nums = rows.map((r) => Number(String(r.number).slice(prefix.length))).filter((n) => Number.isFinite(n));
+  return `${prefix}${String((nums.length ? Math.max(...nums) : 0) + 1).padStart(3, '0')}`;
+}
+
 const RESOURCES = {
   clients: {
     table: 'clients',
@@ -575,11 +639,18 @@ const RESOURCES = {
     required: ['label'],
     label: 'strošek',
   },
+  // ── v3.36: račun kot dokument ─────────────────────────────────────────────
+  // Znesek, osnova in DDV se nikoli ne prepisujejo ročno: izračunajo se iz
+  // postavk (vsaka ima svojo stopnjo DDV) in popusta. `amount` ostane skupni
+  // znesek z DDV, ker ga seštevajo nadzorna plošča, opomniki in izvoz.
   invoices: {
     table: 'invoices',
-    fields: ['project_id', 'client_id', 'number', 'amount', 'status', 'issued_date', 'due_date'],
+    fields: ['project_id', 'client_id', 'number', 'amount', 'status', 'issued_date', 'due_date',
+      'kind', 'quote_id', 'items', 'discount_pct', 'base', 'vat_amount', 'note', 'advance_id', 'advance_amount'],
     required: ['number'],
     label: 'račun',
+    beforeCreate: (req, body) => invNormalize(body),
+    beforeUpdate: (req, body, existing) => invNormalize({ ...existing, ...body }),
   },
   // v3.8: ostanek materiala s terena — monter pove, kaj pripelje nazaj,
   // pisarna to knjiži v zalogo (en zapis = ena vrstica vračila)
@@ -957,6 +1028,7 @@ for (const [key, cfg] of Object.entries(RESOURCES)) {
       }
     }
 
+    if (typeof cfg.beforeUpdate === 'function') Object.assign(body, await cfg.beforeUpdate(req, body, existing));
     // Podatki materiala ne smejo prepisati sočasno spremenjene zaloge.
     const updateFields = key === 'materials' ? cfg.fields.filter(f => f !== 'stock') : cfg.fields;
     const sets = updateFields.map((f) => `${f}=?`).join(',');
@@ -2125,6 +2197,73 @@ app.post('/api/quotes/:id/send', auth, guard('quotes', 'write'), async (req, res
 });
 
 // ── hitre akcije ─────────────────────────────────────────────────────────────
+// ── v3.36: račun iz ponudbe (in avansni račun iz odstotka) ──────────────────
+// Ena pot, ena resnica: postavke se prepišejo iz ponudbe, osnova in DDV se
+// izračunata iz njih, avans se odšteje na končnem računu. Nič se ne prepisuje.
+app.post('/api/quotes/:id/invoice', auth, guard('invoices', 'create'), async (req, res) => {
+  const q = await dbq.get('SELECT * FROM quotes WHERE id=?', req.params.id);
+  if (!q) return res.status(404).json({ error: 'Ponudba ni najdena.' });
+  if (String(q.status) !== 'sprejeto') {
+    return res.status(409).json({ error: 'Račun lahko izdate le iz ponudbe s statusom »Sprejeto«.' });
+  }
+  const kind = String((req.body || {}).kind) === 'avans' ? 'avans' : 'racun';
+  const quoteItems = invItemsParse(q.items);
+  if (!quoteItems.length) return res.status(409).json({ error: 'Ponudba nima postavk — najprej jih vnesite v ponudbo.' });
+  const quoteTotals = invTotals(quoteItems, 0);
+
+  let items = quoteItems;
+  let number = await nextInvoiceNumber();
+  let advanceId = null;
+  let advanceAmount = 0;
+  let note = String((req.body || {}).note || '');
+  let advPct = 0;
+  let advEffRate = 0;
+
+  if (kind === 'avans') {
+    const pct = advPct = Math.max(1, Math.min(100, Number((req.body || {}).advance_pct) || 30));
+    const gross = Math.round(quoteTotals.total * pct / 100 * 100) / 100;
+    // efektivna stopnja ponudbe (pri enotni stopnji je točno 22 %)
+    const eff = advEffRate = quoteTotals.base > 0 ? Math.round((quoteTotals.vat / quoteTotals.base) * 1000) / 10 : INV_VAT_DEFAULT;
+    const net = Math.round((gross / (1 + eff / 100)) * 100) / 100;
+    items = [{ desc: `Avans ${pct} % po ponudbi ${q.number}`, qty: 1, unit: 'kos', price: net, vat: eff }];
+    note = note || `Avans ${pct} % od ${quoteTotals.total.toFixed(2).replace('.', ',')} € (z DDV). Avans se odšteje na končnem računu.`;
+  } else {
+    // plačan avans iz iste ponudbe se odšteje od končnega računa
+    const adv = await dbq.get("SELECT * FROM invoices WHERE quote_id=? AND kind='avans' ORDER BY id DESC LIMIT 1", q.id);
+    if (adv && String(adv.status) === 'placan' && Number(adv.amount) > 0) {
+      advanceId = adv.id;
+      advanceAmount = Number(adv.amount);
+      note = note || `Odštet avans ${adv.number} (${advanceAmount.toFixed(2).replace('.', ',')} € z DDV).`;
+    }
+  }
+
+  const today = new Date().toISOString().slice(0, 10);
+  const dueDays = Math.max(0, Math.min(180, Number((req.body || {}).due_days) || 14));
+  const due = new Date(Date.now() + dueDays * 86400000).toISOString().slice(0, 10);
+  const totals = invTotals(items, 0);
+  const factor = advanceAmount > 0 && totals.total > 0 ? (totals.total - Math.min(advanceAmount, totals.total)) / totals.total : 1;
+  let base = Math.round(totals.base * factor * 100) / 100;
+  let vat = Math.round(totals.vat * factor * 100) / 100;
+  let amount = Math.round((base + vat) * 100) / 100;
+  // Avans se izda na točno zaokrožen znesek iz odstotka: osnova in DDV se
+  // poravnata tako, da seštevek zadene cent (brez 1-centnih razlik na dokumentu).
+  if (kind === 'avans') {
+    const gross = Math.round(quoteTotals.total * advPct / 100 * 100) / 100;
+    const advBase = Math.round((gross / (1 + advEffRate / 100)) * 100) / 100;
+    const advVat = Math.round((gross - advBase) * 100) / 100;
+    if (gross > 0) { base = advBase; vat = advVat; amount = gross; }
+  }
+
+  const info = await dbq.run(
+    `INSERT INTO invoices (project_id,client_id,number,amount,status,issued_date,due_date,kind,quote_id,items,discount_pct,base,vat_amount,note,advance_id,advance_amount)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    q.project_id || null, q.client_id || null, number, amount, 'izdan', today, due, kind, q.id,
+    JSON.stringify(items), 0, base, vat, note, advanceId, Math.min(advanceAmount, totals.total));
+  const row = await dbq.get('SELECT * FROM invoices WHERE id=?', info.lastInsertRowid);
+  await logActivity(req.user, `${kind === 'avans' ? 'izda avansni račun' : 'izda račun'} »${number}« iz ponudbe ${q.number}`);
+  res.status(201).json(withComputed('invoices', [row])[0]);
+});
+
 app.post('/api/invoices/:id/pay', auth, guard('invoices', 'write'), async (req, res) => {
   await dbq.run("UPDATE invoices SET status='placan' WHERE id=?", req.params.id);
   const row = await dbq.get('SELECT * FROM invoices WHERE id=?', req.params.id);

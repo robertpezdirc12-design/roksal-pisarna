@@ -136,7 +136,12 @@ in statusom; prihajajoči termini so vedno na vrhu.
 **Skladišče** — zaloga WoodCore desk, profilov, podkonstrukcije in pribora z enotami (m², m, kos),
 ceno, minimalno zalogo in hitrim prilagajanjem zaloge (±) neposredno v tabeli.
 
-**Računi** — izdani računi, roki plačila, označevanje kot plačano in samodejno opozarjanje na zapadlosti.
+**Računi** — račun je dokument, ne le številka: **postavke** z lastno stopnjo DDV, **popust na cel dokument**,
+osnova in DDV se izračunata sami (nikoli se ne prepisujeta ročno). Iz **sprejete ponudbe** nastane račun v
+enem kliku (**V račun**), iz nje tudi **avansni račun 30 %** — plačan avans se odšteje na končnem računu in
+ostane povezan s ponudbo. Vsak račun ima **predogled in tisk/PDF** z glavo podjetja, kupcem, DDV po stopnjah
+in zneskom za plačilo; **izvoz za računovodstvo** (CSV) bere DDV iz postavk, pri starih računih brez postavk
+pa pojasni zasilni izračun 22 % (glej v3.36).
 
 **Izmere iz fotografije → meritveni list** — prodajnik naloži fotografijo balkona, terase ali fasade,
 označi eno znano mero (npr. višina ograje 100 cm), nato pa z **Orisom** klikne po vogalih (ali z
@@ -167,6 +172,30 @@ V urejevalniku (v1.8) so še: **vleka obstoječih točk** (z lupo in pripenjanje
 meter ali laser da številko; takšna mera dobi prednost in na listu oznako ✓). Meritveni list ima
 merilo in trak meritev. Podrobnosti in kaj smo prevzeli od ImageMeter, Photo Measures in pravil
 dimenzioniranja: `RAZISKAVA-meritve-UI.md`.
+
+### v3.36 — Denar: račun iz ponudbe, avans, DDV po postavki
+
+* **Račun kot dokument.** Račun ima postavke (`items`), vsaka s svojo stopnjo DDV (22 %, 9,5 %, 5 %, 0 %),
+  popust na cel dokument in opombo. Osnova, DDV in skupni znesek se izračunajo na strežniku iz postavk —
+  enak izračun teče v brskalniku, zato seštevek v urejevalniku in na dokumentu ne moreta razhajati.
+* **V račun iz ponudbe.** Na ponudbi s statusom *Sprejeto* je gumb **V račun**: postavke se prepišejo,
+  številka računa se dodeli sama (`RAČ-letnik-zaporedna`), rok plačila izbereš v modalnem oknu.
+  Iz nesprejete ponudbe računa ni mogoče izdati (strežnik vrne 409 s pojasnilom).
+* **Avans 30 % (P1-2).** Isti gumb zna izdati **avansni račun** za izbrani odstotek ponudbe; znesek je
+  točno zaokrožen (osnova + DDV = avans, brez centnih razlik), dokument ostane povezan s ponudbo.
+  Ko je avans **plačan**, se na končnem računu odšteje in v opombi pove, po katerem dokumentu.
+* **DDV po postavki (P2-1).** DDV se ne računa več pavšalno po 22 % od zneska: vsaka postavka nosi svojo
+  stopnjo, dokument prikaže **DDV po stopnjah** (osnova in DDV za vsako), popust pa kot ločeno vrstico
+  vmesnega seštevka. Izvoz za računovodstvo ima stolpce *DDV 22 %*, *DDV druge stopnje*, *DDV skupaj*,
+  *odštet avans* in *stopnje DDV*; stari računi brez postavk se izračunajo po 22 % in so v vrstici označeni.
+* **Tisk/PDF računa.** Predogled v novem oknu (gumb **Predogled** v urejevalniku ali ikona na seznamu):
+  glava Roksala, kupec z ID za DDV, projekt, plačilni podatki s sklicem, postavke, seštevek z DDV po stopnjah,
+  odšteti avans, opomba in noga z garancijo; »Natisni / shrani kot PDF« uporabi natisni slog.
+* **Demo podatki** imajo postavke (tudi en račun namenoma brez njih in en avansni račun), da je razlika
+  med dokumentom in starim zapisom vidna takoj.
+* **Test `tests/racun-dokument.test.js`**: avans 30 % = 124,35 € od ponudbe 414,50 €, končni račun 290,15 €;
+  DDV po stopnjah (22 % + 9,5 %) in 10 % popust (416,70 € brez avansa); 409 pri nesprejeti ponudbi;
+  UI (gumb V račun, urejevalnik z živim seštevkom, dokument s kupcem in obema stopnjama DDV).
 
 ### v3.4 — Delo brez signala
 

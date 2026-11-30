@@ -12,7 +12,7 @@ const store = {
 };
 
 // ── stanje ───────────────────────────────────────────────────────────────────
-const APP_VERSION = 'v3.35.0';
+const APP_VERSION = 'v3.36.0';
 
 const S = {
   token: store.get('roksal_token') || null,
@@ -1942,17 +1942,20 @@ const INVOICE_CFG = {
     { name: 'status', label: 'Status', type: 'select', options: () => optList(STATUS.invoice), default: 'izdan' },
     { name: 'project_id', label: 'Projekt', type: 'select', options: projectOptions, emptyLabel: '— brez projekta —' },
     { name: 'client_id', label: 'Kupec', type: 'select', options: clientOptions, emptyLabel: '— brez kupca —' },
-    { name: 'amount', label: 'Znesek (€)', type: 'number', step: '0.01', default: 0 },
+    { name: 'kind', label: 'Vrsta', type: 'select', options: [{ value: 'racun', label: 'Račun' }, { value: 'avans', label: 'Avansni račun' }], default: 'racun' },
+    { name: 'amount', label: 'Znesek (€) — izračunan iz postavk', type: 'number', step: '0.01', default: 0 },
+    { name: 'discount_pct', label: 'Popust (%)', type: 'number', step: '0.1', default: 0 },
     { name: 'issued_date', label: 'Datum izdaje', type: 'date', default: () => new Date().toISOString().slice(0, 10) },
     { name: 'due_date', label: 'Rok plačila', type: 'date' },
+    { name: 'note', label: 'Opomba', type: 'text' },
   ],
   columns: [
-    { label: 'Račun', render: (r) => `<div class="strong">${esc(r.number)}</div><div class="sub">${esc(projectTitle(r.project_id))}</div>` },
+    { label: 'Račun', render: (r) => `<div class="strong">${esc(r.number)}${r.kind === 'avans' ? ' <span class="b-amber" style="font-size:10px;padding:1px 6px;border-radius:6px;vertical-align:2px">avans</span>' : ''}</div><div class="sub">${esc(projectTitle(r.project_id))}${Number(r.discount_pct) > 0 ? ` · popust ${String(Number(r.discount_pct)).replace('.', ',')} %` : ''}</div>` },
     { label: 'Kupec', render: (r) => clientName(r.client_id) !== '—' ? `<div style="display:flex;align-items:center;gap:8px">${avatar(clientName(r.client_id))}<span>${esc(clientName(r.client_id))}</span></div>` : '<span class="muted">—</span>' },
     { label: 'Status', render: (r) => badge(STATUS.invoice, r.status) },
     { label: 'Izdan', cls: 'num', render: (r) => fmtDate(r.issued_date) },
     { label: 'Zapade', cls: 'num', render: (r) => `<span class="${r.status === 'zapadel' ? 'low' : ''}">${fmtDate(r.due_date)}</span>` },
-    { label: 'Znesek', cls: 'num', render: (r) => `<div class="strong">${money2(r.amount)}</div>` },
+    { label: 'Znesek', cls: 'num', render: (r) => `<div class="strong">${money2(r.amount)}</div>${Number(r.advance_amount) > 0 ? `<div class="sub">z avansom ${money2(r.advance_amount)}</div>` : ''}` },
   ],
 };
 
@@ -2021,14 +2024,21 @@ function rowActions(endpoint, r) {
     }
     if (!writable) return btns.join('');
   }
-  if (endpoint === 'invoices' && can('invoices', 'write') && r.status !== 'placan') {
-    btns.push(`<button data-pay="${r.id}" title="Označi kot plačano">${icon('check', 15)}</button>`);
+  if (endpoint === 'invoices') {
+    btns.push(`<button data-invedit="${r.id}" title="Postavke računa (osnova, DDV, popust)">${icon('layers', 15)}</button>`);
+    btns.push(`<button data-invprint="${r.id}" title="Predogled in tisk računa">${icon('file', 15)}</button>`);
+    if (can('invoices', 'write') && r.status !== 'placan') {
+      btns.push(`<button data-pay="${r.id}" title="Označi kot plačano">${icon('check', 15)}</button>`);
+    }
   }
   if (endpoint === 'quotes' && writable) {
     const sibs = quoteSiblings(r);
     btns.push(`<button data-revs="${r.id}" title="Različice ponudbe (A/B/C)"${sibs.length > 1 ? ' style="color:var(--amber)"' : ''}>${icon('layers', 15)}</button>`);
     btns.push(`<button data-share="${r.id}" title="Spletna potrditev (link + QR)"${r.accepted_at ? ' style="color:#15703a"' : ''}>${icon('qr', 15)}</button>`);
     btns.push(`<button data-sendq="${r.id}" title="Pošlji ponudbo po e-pošti"${r.sent_at ? ' style="color:#15703a"' : ''}>${icon('mail', 15)}</button>`);
+    if (String(r.status) === 'sprejeto') {
+      btns.push(`<button data-invfrom="${r.id}" title="Račun iz ponudbe (ali avans)" style="color:#15703a">${icon('receipt', 15)}</button>`);
+    }
   }
   if (endpoint === 'projects') {
     btns.push(`<button data-tp="${r.id}" title="Potek objekta — 8 korakov tehničnega paketa">${icon('layers', 15)}</button>`);
@@ -2180,6 +2190,18 @@ function bindRowActions(root, endpoint) {
     if (cfg) deleteRow(cfg, Number(b.dataset.del));
   }));
   root.querySelectorAll('[data-pay]').forEach((b) => b.addEventListener('click', () => markPaid(Number(b.dataset.pay))));
+  root.querySelectorAll('[data-invedit]').forEach((b) => b.addEventListener('click', () => {
+    if (typeof invEdit === 'function') invEdit(Number(b.dataset.invedit));
+    else toast('Modul računov ni naložen.', 'err');
+  }));
+  root.querySelectorAll('[data-invprint]').forEach((b) => b.addEventListener('click', () => {
+    const row = (S.data.invoices || []).find((x) => x.id === Number(b.dataset.invprint));
+    if (row && typeof invPrint === 'function') invPrint(row);
+  }));
+  root.querySelectorAll('[data-invfrom]').forEach((b) => b.addEventListener('click', () => {
+    if (typeof invFromQuote === 'function') invFromQuote(Number(b.dataset.invfrom));
+    else toast('Modul računov ni naložen.', 'err');
+  }));
   root.querySelectorAll('[data-notify]').forEach((b) => b.addEventListener('click', () => {
     const row = (S.data.schedule || []).find((x) => x.id === Number(b.dataset.notify));
     if (row && typeof openNotify === 'function') openNotify(row);

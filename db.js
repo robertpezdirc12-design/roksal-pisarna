@@ -636,15 +636,74 @@ function seed() {
   ].forEach((s) => insSch.run(...s));
 
   // ── računi ──────────────────────────────────────────────────────────────
-  const insInv = db.prepare('INSERT INTO invoices (project_id,client_id,number,amount,status,issued_date,due_date) VALUES (?,?,?,?,?,?,?)');
-  [
-    [projectIds[3], clientIds[3], 'RAČ-2026-071', 4380, 'placan', '2026-10-16', '2026-10-30'],
-    [projectIds[6], clientIds[6], 'RAČ-2026-064', 1980, 'placan', '2026-10-22', '2026-11-05'],
-    [projectIds[2], clientIds[2], 'RAČ-2026-069', 3600, 'placan', '2026-11-10', '2026-11-24'],
-    [projectIds[0], clientIds[0], 'RAČ-2026-074', 2400, 'izdan', '2026-11-25', '2026-12-09'],
-    [projectIds[5], clientIds[5], 'RAČ-2026-070', 4210, 'zapadel', '2026-11-05', '2026-11-19'],
-    [projectIds[10], clientIds[3], 'RAČ-2026-073', 2140, 'izdan', '2026-11-26', '2026-12-10'],
-  ].forEach((r) => insInv.run(...r));
+  // v3.36: računi imajo postavke z lastno stopnjo DDV — osnova, DDV in znesek
+  // se iz njih izračunajo, da je demo enak dejanskemu izračunu v aplikaciji.
+  const insInv = db.prepare(`INSERT INTO invoices
+    (project_id,client_id,number,amount,status,issued_date,due_date,kind,items,discount_pct,base,vat_amount,note,advance_amount)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+  const invSeed = [
+    { p: projectIds[3], c: clientIds[3], no: 'RAČ-2026-071', st: 'placan', iss: '2026-10-16', due: '2026-10-30',
+      note: 'Napušč Sunrose 7 — dobava in montaža v enem dnevu.',
+      items: [
+        { desc: 'Letve WoodCore 160 (opeka) — 42 m²', qty: 42, unit: 'm²', price: 52, vat: 22 },
+        { desc: 'Podkonstrukcija alu 60 × 40 — 38 m', qty: 38, unit: 'm', price: 7.9, vat: 22 },
+        { desc: 'Nerjaveč pritrdilni set A2', qty: 42, unit: 'kos', price: 6.4, vat: 22 },
+        { desc: 'Montaža napušča, ekipa 2 (9,5 % — stanovanjski objekt)', qty: 1, unit: 'kos', price: 780, vat: 9.5 },
+      ] },
+    { p: projectIds[6], c: clientIds[6], no: 'RAČ-2026-064', st: 'placan', iss: '2026-10-22', due: '2026-11-05',
+      note: '',
+      items: [
+        { desc: 'Deske WoodCore 140 — terasa 24 m²', qty: 24, unit: 'm²', price: 58, vat: 22 },
+        { desc: 'Alu podkonstrukcija z nastavki', qty: 24, unit: 'kos', price: 9.5, vat: 22 },
+        { desc: 'Montaža in čiščenje', qty: 1, unit: 'kos', price: 290, vat: 9.5 },
+      ] },
+    { p: projectIds[2], c: clientIds[2], no: 'RAČ-2026-069', st: 'placan', iss: '2026-11-10', due: '2026-11-24',
+      note: 'Pizzeria Olivia — terasa pred gostinskim lokalom.',
+      items: [
+        { desc: 'Deske WoodCore 140 — 34 m²', qty: 34, unit: 'm²', price: 62, vat: 22 },
+        { desc: 'Podkonstrukcija, pritrdila, vijaki', qty: 34, unit: 'kos', price: 11, vat: 22 },
+        { desc: 'Montaža 2 dni, ekipa 3', qty: 2, unit: 'dan', price: 420, vat: 22 },
+      ] },
+    { p: projectIds[0], c: clientIds[0], no: 'RAČ-2026-074', st: 'izdan', iss: '2026-11-25', due: '2026-12-09',
+      note: 'Terasa Zupan — 5 % popust za takojšnje plačilo.',
+      discount: 5,
+      items: [
+        { desc: 'Deske WoodCore 140 — 34 m²', qty: 34, unit: 'm²', price: 54, vat: 22 },
+        { desc: 'Alu pritrdila in distančniki', qty: 34, unit: 'kos', price: 4.2, vat: 22 },
+        { desc: 'Montaža terase', qty: 1, unit: 'kos', price: 320, vat: 9.5 },
+      ] },
+    { p: projectIds[5], c: clientIds[5], no: 'RAČ-2026-070', st: 'zapadel', iss: '2026-11-05', due: '2026-11-19',
+      note: 'Ogled zaključen, plačilo še ni prispelo.',
+      items: [
+        { desc: 'Ograja WoodCore, steklena polnila — 12 m', qty: 12, unit: 'm', price: 110, vat: 22 },
+        { desc: 'Deske WoodCore 140 — 48 m²', qty: 48, unit: 'm²', price: 56, vat: 22 },
+        { desc: 'Montaža ograje in terase', qty: 1, unit: 'kos', price: 420, vat: 9.5 },
+      ] },
+    // avansni račun: 30 % od posla, ločen dokument, ki se odšteje na končnem računu
+    { p: projectIds[0], c: clientIds[0], no: 'RAČ-2026-075', st: 'placan', iss: '2026-11-18', due: '2026-11-25',
+      kind: 'avans', note: 'Avans 30 % po ponudbi za teraso Zupan; odšteje se na končnem računu.',
+      items: [{ desc: 'Avans 30 % po ponudbi (terasa Zupan)', qty: 1, unit: 'kos', price: 640, vat: 22 }] },
+    // ta račun namenoma nima postavk: prikazuje zasilni izračun 22 % pri starih računih
+    { p: projectIds[10], c: clientIds[3], no: 'RAČ-2026-073', st: 'izdan', iss: '2026-11-26', due: '2026-12-10', amountOnly: 2140, note: 'Uvoz iz starega programa (brez postavk).' },
+  ];
+  const invTot = (items, disc) => {
+    const f = 1 - (Number(disc) || 0) / 100;
+    let net = 0;
+    let vat = 0;
+    items.forEach((it) => { const line = it.qty * it.price; net += line; vat += line * (it.vat / 100); });
+    const base = Math.round(net * f * 100) / 100;
+    const v = Math.round(vat * f * 100) / 100;
+    return { base, vat: v, amount: Math.round((base + v) * 100) / 100 };
+  };
+  invSeed.forEach((r) => {
+    if (r.amountOnly) {
+      insInv.run(r.p, r.c, r.no, r.amountOnly, r.st, r.iss, r.due, 'racun', '[]', 0, 0, 0, r.note || '', 0);
+      return;
+    }
+    const t = invTot(r.items, r.discount);
+    insInv.run(r.p, r.c, r.no, t.amount, r.st, r.iss, r.due, r.kind || 'racun', JSON.stringify(r.items),
+      Number(r.discount) || 0, t.base, t.vat, r.note || '', 0);
+  });
 
   // ── izmera iz fotografije (za prodajo) ──────────────────────────────────
   try {
@@ -1172,6 +1231,25 @@ function seedReturns() {
   } catch (e) { console.warn('demo vračilo materiala:', e.message); }
 }
 
+// migracija v3.36 mora teči pred semenom: demo računi imajo postavke
+// migracija v3.36: račun kot dokument (postavke, DDV po postavki, popust, avans)
+try {
+  const icols = db.prepare('PRAGMA table_info(invoices)').all().map((c) => c.name);
+  [
+    ['kind', "TEXT DEFAULT 'racun'"],
+    ['quote_id', 'INTEGER'],
+    ['items', "TEXT DEFAULT '[]'"],
+    ['discount_pct', 'REAL DEFAULT 0'],
+    ['base', 'REAL DEFAULT 0'],
+    ['vat_amount', 'REAL DEFAULT 0'],
+    ['note', "TEXT DEFAULT ''"],
+    ['advance_id', 'INTEGER'],
+    ['advance_amount', 'REAL DEFAULT 0'],
+  ].forEach(([name, type]) => {
+    if (!icols.includes(name)) db.exec(`ALTER TABLE invoices ADD COLUMN ${name} ${type}`);
+  });
+} catch (e) { console.error('migracija invoices (račun kot dokument):', e.message); }
+
 seed();
 seedSketches();
 seedDrawings();
@@ -1196,6 +1274,7 @@ try {
     if (!cols.includes(name)) db.exec(`ALTER TABLE sketches ADD COLUMN ${name} ${type}`);
   });
 } catch (e) { console.warn('migracija sketches:', e.message); }
+
 
 // migracija v3.2: pošiljanje ponudbe + povezava zajema z risbo in ponudbo
 try {

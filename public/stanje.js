@@ -1,4 +1,4 @@
-/* Roksal · stanje funkcij (v3.31)
+/* Roksal · stanje funkcij (v3.36)
    En seznam za javno stran in za pomoč v aplikaciji — brez dveh resnic.
    Oznake: danes = na voljo zdaj · delno = deluje z omejitvijo · razvoj = v razvoju · ni = ni v načrtu.  */
 (function () {
@@ -33,6 +33,10 @@
       note: 'Datoteka nastane v brskalniku, tudi brez povezave: vsote so formule, Excel jih ob odprtju preračuna.', group: 'Pisarna' },
     { name: 'Ponudba s potrditvijo prek povezave in naročilo dobavitelju', st: 'danes',
       note: 'Stranka potrdi v brskalniku; naročilo gre iz iste razrezne liste.', group: 'Pisarna' },
+    { name: 'Račun iz sprejete ponudbe — postavke, DDV po stopnji, popust, avans 30 %', st: 'danes',
+      note: 'Postavke se prepišejo iz ponudbe, plačan avans se odšteje na končnem računu, izvoz za računovodstvo bere DDV iz postavk.', group: 'Pisarna' },
+    { name: 'E-račun (e-SLOG 2.0 / EN 16931 XML)', st: 'razvoj',
+      note: 'Zakon ZIERDED zahteva strukturiran e-račun med podjetji od 1. 1. 2028 — pripravljamo izvoz s predhodnim pregledom podatkov; Peppol omrežje ni v načrtu.', group: 'V razvoju' },
     { name: 'Izmera na terenu, shrani in nadaljuj s kodo', st: 'danes',
       note: 'Koda XXX-XXX prenese delo med telefonom in pisarno.', group: 'Teren' },
     { name: 'Delo brez signala — terenski paket', st: 'danes',

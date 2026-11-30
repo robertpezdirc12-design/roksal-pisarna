@@ -33,18 +33,42 @@
       return true;
     }).slice().sort(function (a, b) { return String(a.issued_date).localeCompare(String(b.issued_date)); });
 
-    var header = ['Številka računa', 'Datum izdaje', 'Rok plačila', 'Kupec', 'Davčna številka',
-      'Projekt', 'Osnova (EUR)', 'DDV 22 % (EUR)', 'Skupaj (EUR)', 'Status'];
+    // v3.36: osnova in DDV se bereta iz postavk (DDV po stopnjah), ne iz zneska
+    var header = ['Številka računa', 'Vrsta', 'Datum izdaje', 'Rok plačila', 'Kupec', 'Davčna številka',
+      'Projekt', 'Osnova (EUR)', 'DDV 22 % (EUR)', 'DDV druge stopnje (EUR)', 'DDV skupaj (EUR)',
+      'Znesek za plačilo (EUR)', 'Odštet avans (EUR)', 'Stopnje DDV', 'Status'];
     var lines = [header.map(csvCell).join(';')];
     invoices.forEach(function (i) {
       var total = num(i.amount);
-      var base = Math.round((total / (1 + VAT)) * 100) / 100;
-      var vat = Math.round((total - base) * 100) / 100;
+      var base, vat, vat22 = 0, vatOther = 0, ratesTxt = '22';
+      var items = typeof window.invParseItems === 'function' ? window.invParseItems(i.items) : [];
+      var raw = items.length && typeof window.invTotals === 'function' ? window.invTotals(items, num(i.discount_pct)) : null;
+      if (raw && raw.total > 0) {
+        base = Math.round(raw.base * 100) / 100;
+        vat = Math.round(raw.vat * 100) / 100;
+        // delež po stopnjah uskladimo s skupnim DDV-jem (popust in odšteti avans)
+        var k = vat > 0 ? (num(i.vat_amount) > 0 ? num(i.vat_amount) / vat : 1) : 1;
+        raw.rates.forEach(function (r) {
+          var v = Math.round(r.vat_amount * k * 100) / 100;
+          if (Number(r.vat) === 22) vat22 += v; else vatOther += v;
+        });
+        if (num(i.vat_amount) > 0) vat = Math.round(num(i.vat_amount) * 100) / 100;
+        if (num(i.base) > 0) base = Math.round(num(i.base) * 100) / 100;
+        ratesTxt = raw.rates.map(function (r) { return String(r.vat).replace('.', ','); }).join(' + ') || 'brez DDV';
+      } else {
+        base = Math.round((total / (1 + VAT)) * 100) / 100;
+        vat = Math.round((total - base) * 100) / 100;
+        vat22 = vat;
+      }
+      vat22 = Math.round(vat22 * 100) / 100;
+      vatOther = Math.round(vatOther * 100) / 100;
       var client = (S.data.clients || []).find(function (c) { return Number(c.id) === Number(i.client_id); }) || {};
       var project = (S.data.projects || []).find(function (p) { return Number(p.id) === Number(i.project_id); }) || {};
       lines.push([
-        i.number || '', slDate(i.issued_date), slDate(i.due_date), client.name || '', client.tax_no || '',
-        project.title || '', eur(base), eur(vat), eur(total), STATUS_LABEL[i.status] || i.status || '',
+        i.number || '', i.kind === 'avans' ? 'Avansni račun' : 'Račun', slDate(i.issued_date), slDate(i.due_date),
+        client.name || '', client.tax_no || '', project.title || '',
+        eur(base), eur(vat22), eur(vatOther), eur(vat), eur(total), eur(num(i.advance_amount)), ratesTxt,
+        STATUS_LABEL[i.status] || i.status || '',
       ].map(csvCell).join(';'));
     });
 
@@ -86,7 +110,7 @@
             '<option value="placan">Samo plačani</option><option value="zapadel">Samo zapadli</option></select></div>' +
         '</div>' +
         '<div class="ax-preview" id="ax-preview"></div>' +
-        '<p class="hint">Zneski na računih so z DDV; osnova in DDV se izračunata po stopnji 22 %. ' +
+        '<p class="hint">Osnova in DDV se bereta iz postavk računa — vsaka postavka ima svojo stopnjo DDV, zato je v datoteki tudi stolpec s stopnjami (22 + 9,5 …). Pri starih računih brez postavk se DDV izračuna po 22 %. ' +
         'Datoteka ima podpičje kot ločilo in decimalno vejico — tako jo Excel v slovenski nastavitvi odpre brez preoblikovanja.</p>',
       footer: '<button class="btn btn-ghost" data-close>Prekliči</button>' +
         '<button class="btn btn-ghost" id="ax-copy">Kopiraj CSV</button>' +

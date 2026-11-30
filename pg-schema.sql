@@ -124,6 +124,15 @@ CREATE TABLE IF NOT EXISTS invoices (
   status text,
   issued_date text,
   due_date text,
+  kind text DEFAULT 'racun',
+  quote_id integer,
+  items text DEFAULT '[]',
+  discount_pct double precision DEFAULT 0,
+  base double precision DEFAULT 0,
+  vat_amount double precision DEFAULT 0,
+  note text DEFAULT '',
+  advance_id integer,
+  advance_amount double precision DEFAULT 0,
   created_at text DEFAULT to_char(now() AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI:SS')
 );
 

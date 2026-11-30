@@ -1548,6 +1548,9 @@ async function renderDashboard() {
       </div>
     </div>
 
+    <section class="dashboard-priorities" aria-label="Pisarniški dnevni pregled">
+      ${digest ? digestCard(digest) : `<div class="card"><div class="card-body"><b>Dnevnega povzetka ni bilo mogoče naložiti.</b><p class="muted">Opravila v povzetku niso preverjena. Preostali podatki spodaj so iz nadzorne plošče.</p><button class="btn btn-ghost btn-sm" id="dash-retry-digest" type="button">Poskusi znova</button></div></div>`}
+    </section>
     <div class="stat-grid">
       <div class="stat tone-amber">
         <div class="ico">${icon('folder', 17)}</div>
@@ -1616,8 +1619,6 @@ async function renderDashboard() {
       </div>
 
       <div class="stack">
-        ${typeof fieldPulseCard === 'function' ? fieldPulseCard(st) : ''}
-        ${digestCard(digest)}
 
         <div class="card">
           <div class="card-head"><div><h3>Prodajni lijak</h3><p class="sub">Naročila po statusu</p></div></div>
@@ -1677,6 +1678,7 @@ async function renderDashboard() {
   document.getElementById('dash-new-client').addEventListener('click', () => openForm(CLIENT_CFG));
   document.getElementById('dash-add-term')?.addEventListener('click', () => openForm(SCHEDULE_CFG));
   document.getElementById('dg-send')?.addEventListener('click', () => openDigestSend());
+  document.getElementById('dash-retry-digest')?.addEventListener('click', () => renderDashboard());
   if (typeof bindFieldInbox === 'function') bindFieldInbox(document.getElementById('view'));
 }
 
@@ -3136,22 +3138,22 @@ async function quoteSendReminder(id) {
 function digestCard(d) {
   if (!d) return '';
   const rows = [
-    { n: d.ponudbe.brezOdgovora, t: 'Ponudbe brez odgovora', s: d.ponudbe.brezOdgovora ? `najstarejša ${d.ponudbe.najstarejsa} dni` : 'vse odgovorjene', href: '#/quotes' },
-    { n: d.prijave.odprte, t: 'Garancijske prijave', s: `${d.prijave.opomnik} brez odgovora 7+ dni`, href: '#/garancije' },
+    { n: d.ponudbe.brezOdgovora, t: 'Ponudbe za preverjanje odziva', s: 'izpolnjujejo pogoje za opomnik', href: '#/quotes' },
+    { n: d.prijave.odprte, t: 'Garancijske prijave', s: `${d.prijave.opomnik} za opomnik`, href: '#/garancije' },
     { n: d.vracilaCakajo, t: 'Vračila za knjiženje', s: 'skladišče', href: '#/materials' },
     { n: d.zapadliRacuni, t: 'Zapadli računi', s: `${num(Math.round(Number(d.zapadliZnesek || 0)))} €`, href: '#/invoices' },
-    { n: d.odprtaSporocila, t: 'Sporočila s terena', s: 'čakajo odgovor', href: '#/dan' },
-  ].filter((r) => r.n > 0);
+    { n: d.odprtaSporocila, t: 'Odprta sporočila s terena', s: 'preglejte stanje', href: '#/dan' },
+  ].filter((r) => Number(r.n) > 0 && routeAllowed(r.href.slice(2)));
   const dateLbl = fmtDate(d.date);
   return `<div class="card pulse-card digest-card">
-    <div class="card-head"><div><h3>Dnevni povzetek</h3>
+    <div class="card-head"><div><h3>Pregled za pisarno</h3>
       <p class="sub">${dateLbl}${d.ocene && d.ocene.stevilo ? ` · ocene strank ${String(d.ocene.povprecje).replace('.', ',')}/5 (${d.ocene.stevilo})` : ''}</p></div>
       ${can('notifications', 'write') ? `<div class="right"><button class="btn btn-ghost btn-sm" id="dg-send">${icon('mail', 14)} Pošlji</button></div>` : ''}</div>
     <div class="card-body tight">
       ${rows.length ? rows.map((r) => `<a class="pulse-row on" href="${r.href}">
         <span class="pulse-main"><b>${esc(r.t)}</b><i>${esc(r.s)}</i></span>
         <span class="pulse-n">${r.n}</span></a>`).join('')
-      : `<div class="pulse-row"><span class="pulse-main"><b>Vse je urejeno</b><i>nobena postavka ne čaka pisarne</i></span>
+      : `<div class="pulse-row"><span class="pulse-main"><b>Ni odprtih postavk v tem pregledu</b><i>Preverjene so samo prikazane vrste opravil, do katerih imate dostop.</i></span>
           <span class="pulse-n" style="color:#15803d">✓</span></div>`}
       ${d.terminiDanes && d.terminiDanes.length ? `<div class="digest-terms">
         <div class="sub" style="margin:10px 0 4px">Danes na terenu (${d.terminiDanes.length})</div>

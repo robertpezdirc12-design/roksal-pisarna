@@ -67,6 +67,7 @@ jobs:
           node tests/material-mobile-ui.test.js
           node tests/sending-clarity.test.js
           node tests/workshop-clarity.test.js
+          node tests/dashboard-priority-ui.test.js
           node tests/offline-clarity-ui.test.js
           node tests/day-priority-ui.test.js
           node tests/capture-ux.test.js

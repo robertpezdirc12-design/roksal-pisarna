@@ -1547,3 +1547,7 @@ body.touch-big .day-outbox { font-size: 15px; padding: 14px 16px; }
   .material-mobile-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
   .material-mobile-actions button { min-height: 44px; }
 }
+
+/* Dnevni pregled naj bo pred številkami in dolgimi seznami. */
+.dashboard-priorities { margin-bottom: 16px; }
+.dashboard-priorities .digest-card .pulse-row { grid-template-columns: 1fr auto; }

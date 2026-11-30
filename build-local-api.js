@@ -98,6 +98,24 @@ const js = `/* Vgrajeno demo zaledje — posnema REST API aplikacije Roksal.
     return Math.max(0, Math.round((Date.parse(new Date().toISOString().slice(0, 10) + 'T00:00:00Z') - t) / 86400000));
   };
   const projectTitle = (id) => (DB.projects.find((p) => p.id === Number(id)) || {}).title || null;
+  // v3.37: enaka lestvica opomnikov kot na strežniku (demo)
+  const demoDueDays = (inv) => {
+    const t = Date.parse(String((inv && inv.due_date) || '').slice(0, 10) + 'T00:00:00Z');
+    if (!Number.isFinite(t)) return 0;
+    return Math.round((Date.parse(new Date().toISOString().slice(0, 10) + 'T00:00:00Z') - t) / 86400000);
+  };
+  const demoDunning = (inv) => {
+    const paid = String((inv && inv.status) || '') === 'placan';
+    const overdue = inv && inv.due_date ? demoDueDays(inv) : 0;
+    const sent = Number((inv && inv.reminder_level) || 0);
+    let next = 0;
+    if (inv && !paid) {
+      [[1, -3], [2, 3], [3, 14]].forEach(([lvl, off]) => { if (overdue >= off && sent < lvl) next = lvl; });
+    }
+    return { paid, overdue, sent, next, level: next || sent, counts: Number((inv && inv.reminder_count) || 0) };
+  };
+  const FINANCE_COMPANY = { name: 'Roksal d.o.o.', address: 'Ljubljanska cesta 24, Kranj', phone: '04 201 55 20',
+    email: 'info@roksal.si', bank: 'A Banka d.d.', iban: 'SI56 0000 0000 0000 000' };
 
   function normalize(field, value) {
     if (field.endsWith('_id')) return value === '' || value === undefined || value === null ? null : Number(value);
@@ -771,8 +789,76 @@ const js = `/* Vgrajeno demo zaledje — posnema REST API aplikacije Roksal.
     if (parts[0] === 'invoices' && parts[1] && parts[2] === 'pay') {
       const inv = DB.invoices.find((i) => i.id === Number(parts[1]));
       if (!inv) return [404, { error: 'Zapis ni najden.' }];
-      inv.status = 'placan'; log('označi račun ' + inv.number + ' kot plačan');
-      return [200, inv];
+      inv.status = 'placan'; if (!inv.paid_at) inv.paid_at = now();
+      log('označi račun ' + inv.number + ' kot plačan');
+      return [200, { ...inv, lateDays: Math.max(0, demoDueDays(inv)) }];
+    }
+    if (parts[0] === 'finance' && parts[1] === 'config') {
+      return [200, { review_url: '', company: FINANCE_COMPANY,
+        dunning: [{ level: 1, offset: -3, label: 'prijazen opomnik pred zapadlostjo' },
+          { level: 2, offset: 3, label: 'prvi opomnik po zapadlosti' },
+          { level: 3, offset: 14, label: 'drugo opozorilo' }] }];
+    }
+    if (parts[0] === 'invoices' && parts[1] && parts[2] === 'remind' && method === 'POST') {
+      if (!can('invoices', 'write')) return [403, { error: 'Za to vlogo ni dovoljenja.' }];
+      const inv = DB.invoices.find((i) => i.id === Number(parts[1]));
+      if (!inv) return [404, { error: 'Račun ni najden.' }];
+      if (inv.status === 'placan') return [409, { error: 'Račun je že plačan — opomnika ni več smiselno pošiljati.' }];
+      const level = Number(b.level);
+      if ([1, 2, 3].indexOf(level) < 0) return [409, { error: 'Izberite stopnjo opomnika (1–3).' }];
+      if (level <= Number(inv.reminder_level || 0)) return [409, { error: 'Stopnja ' + level + ' je že bila poslana.' }];
+      const recipient = String(b.recipient || (DB.clients.find((c) => c.id === Number(inv.client_id)) || {}).email || '').trim();
+      if (!recipient) return [400, { error: 'Stranka nima e-pošte — vnesite naslov.' }];
+      const rec = { id: nextId++, schedule_id: null, project_id: inv.project_id || null, client_id: inv.client_id || null,
+        channel: 'email', template: 'racun_opomnik_' + level, recipient, subject: String(b.subject || ''),
+        body: String(b.body || ''), status: 'demo', error: '', sent_at: now(), sent_by: USER.name, created_at: now() };
+      DB.notifications.unshift(rec);
+      inv.reminded_at = now(); inv.reminder_count = Number(inv.reminder_count || 0) + 1; inv.reminder_level = level;
+      log('zabeleži ' + level + '. opomnik za račun ' + inv.number);
+      return [201, { ok: true, kind: 'opomnik', level, recipient, subject: rec.subject, body: rec.body,
+        sms: 'Roksal: račun ' + inv.number + ' — opomnik.', delivered: 'demo', channel: 'demo', error: '',
+        invoice: inv, dunning: demoDunning(inv), notification: rec }];
+    }
+    if (parts[0] === 'invoices' && parts[1] && parts[2] === 'review' && method === 'POST') {
+      if (!can('invoices', 'write')) return [403, { error: 'Za to vlogo ni dovoljenja.' }];
+      const inv = DB.invoices.find((i) => i.id === Number(parts[1]));
+      if (!inv) return [404, { error: 'Račun ni najden.' }];
+      if (inv.status !== 'placan') return [409, { error: 'Prošnjo za oceno pošljite po plačilu računa.' }];
+      const link = String(b.link || '').trim();
+      if (!/^https?:\\/\\/[^\\s]+$/i.test(link)) return [400, { error: 'Povezava do ocen mora biti naslov http(s).' }];
+      inv.review_sent_at = now();
+      log('zabeleži prošnjo za oceno ob računu ' + inv.number);
+      return [201, { ok: true, kind: 'ocena', recipient: String(b.recipient || ''), subject: String(b.subject || ''),
+        body: String(b.body || ''), link, delivered: 'demo', channel: 'demo', error: '', review_sent_at: inv.review_sent_at }];
+    }
+    if (parts[0] === 'clients' && parts[1] && parts[2] === 'statement') {
+      const client = DB.clients.find((c) => c.id === Number(parts[1]));
+      if (!client) return [404, { error: 'Stranka ni najdena.' }];
+      const rows = DB.invoices.filter((i) => Number(i.client_id) === Number(client.id)).map((i) => {
+        const paid = String(i.status) === 'placan';
+        const paaAt = String(i.paid_at || '').slice(0, 10);
+        const due = String(i.due_date || '').slice(0, 10);
+        return { id: i.id, number: i.number, kind: i.kind === 'avans' ? 'avans' : 'racun',
+          issued_date: i.issued_date || '', due_date: i.due_date || '', paid_at: paaAt,
+          amount: Math.round(Number(i.amount || 0) * 100) / 100, status: i.status, paid,
+          overdue: paid ? 0 : Math.max(0, demoDueDays(i)), next_level: demoDunning(i).next,
+          reminders: Number(i.reminder_count || 0),
+          on_time: paid ? Boolean(paaAt && due && paaAt <= due) : null,
+          days_to_pay: paid && paaAt ? Math.max(0, Math.round((Date.parse(paaAt + 'T00:00:00Z') - Date.parse(String(i.issued_date || '').slice(0, 10) + 'T00:00:00Z')) / 86400000)) : null };
+      });
+      const open = rows.filter((r) => !r.paid), paidRows = rows.filter((r) => r.paid);
+      const sum = (l) => Math.round(l.reduce((a, r) => a + r.amount, 0) * 100) / 100;
+      const dpp = paidRows.filter((r) => r.days_to_pay !== null).map((r) => r.days_to_pay);
+      const onTime = paidRows.filter((r) => r.on_time !== null);
+      return [200, { client: { id: client.id, name: client.name, address: client.address || '', city: client.city || '', tax_no: client.tax_no || '', email: client.email || '' },
+        today: new Date().toISOString().slice(0, 10),
+        summary: { izdanih: rows.length, skupaj: sum(rows), placano: sum(paidRows), odprto: sum(open),
+          zapadlo: sum(open.filter((r) => r.overdue > 0)), zapadloRacunov: open.filter((r) => r.overdue > 0).length,
+          opomini: rows.reduce((a, r) => a + r.reminders, 0), opomnikiZdaj: open.filter((r) => r.next_level > 0).length,
+          povprecnoDni: dpp.length ? Math.round((dpp.reduce((a, b2) => a + b2, 0) / dpp.length) * 10) / 10 : null,
+          natancnost: onTime.length ? Math.round((onTime.filter((r) => r.on_time).length / onTime.length) * 100) : null,
+          najdaljsaZamuda: open.reduce((m, r) => Math.max(m, r.overdue), 0) },
+        rows }];
     }
     if (parts[0] === 'material_returns' && parts[1] && parts[2] === 'book' && method === 'POST') {
       if (!can('material_returns', 'update')) return [403, { error: 'Za to vlogo ni dovoljenja.' }];

@@ -704,6 +704,20 @@ function seed() {
     insInv.run(r.p, r.c, r.no, t.amount, r.st, r.iss, r.due, r.kind || 'racun', JSON.stringify(r.items),
       Number(r.discount) || 0, t.base, t.vat, r.note || '', 0);
   });
+  // v3.37: pri plačanih računih zapišemo datum plačila (za plačilno disciplino),
+  // pri zapadlem računu pa zgodovino opomnikov, da je lestvica vidna v demu.
+  const dayPlus = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 19).replace('T', ' ');
+  [
+    ['RAČ-2026-071', 9], ['RAČ-2026-064', 12], ['RAČ-2026-069', 16], ['RAČ-2026-075', 6],
+  ].forEach(([no, days]) => {
+    const row = db.prepare('SELECT id, issued_date FROM invoices WHERE number=?').get(no);
+    if (row) db.prepare("UPDATE invoices SET paid_at=? WHERE id=?").run(dayPlus(String(row.issued_date).slice(0, 10), days), row.id);
+  });
+  const late = db.prepare("SELECT id FROM invoices WHERE number='RAČ-2026-070'").get();
+  if (late) {
+    db.prepare("UPDATE invoices SET reminder_count=1, reminder_level=1, reminded_at=? WHERE id=?")
+      .run(dayPlus('2026-11-17', 0), late.id);
+  }
 
   // ── izmera iz fotografije (za prodajo) ──────────────────────────────────
   try {
@@ -1230,6 +1244,20 @@ function seedReturns() {
     console.log('✓ Demo vračilo materiala (čaka na knjiženje)');
   } catch (e) { console.warn('demo vračilo materiala:', e.message); }
 }
+
+// migracija v3.37: opomniki, datum plačila in prošnja za oceno pri računih
+try {
+  const icols37 = db.prepare('PRAGMA table_info(invoices)').all().map((c) => c.name);
+  [
+    ['paid_at', "TEXT DEFAULT ''"],
+    ['reminded_at', "TEXT DEFAULT ''"],
+    ['reminder_count', 'INTEGER DEFAULT 0'],
+    ['reminder_level', 'INTEGER DEFAULT 0'],
+    ['review_sent_at', "TEXT DEFAULT ''"],
+  ].forEach(([name, type]) => {
+    if (!icols37.includes(name)) db.exec(`ALTER TABLE invoices ADD COLUMN ${name} ${type}`);
+  });
+} catch (e) { console.error('migracija invoices (opomniki):', e.message); }
 
 // migracija v3.36 mora teči pred semenom: demo računi imajo postavke
 // migracija v3.36: račun kot dokument (postavke, DDV po postavki, popust, avans)

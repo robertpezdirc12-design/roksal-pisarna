@@ -1,4 +1,4 @@
-/* Roksal · stanje funkcij (v3.36)
+/* Roksal · stanje funkcij (v3.37)
    En seznam za javno stran in za pomoč v aplikaciji — brez dveh resnic.
    Oznake: danes = na voljo zdaj · delno = deluje z omejitvijo · razvoj = v razvoju · ni = ni v načrtu.  */
 (function () {
@@ -35,6 +35,12 @@
       note: 'Stranka potrdi v brskalniku; naročilo gre iz iste razrezne liste.', group: 'Pisarna' },
     { name: 'Račun iz sprejete ponudbe — postavke, DDV po stopnji, popust, avans 30 %', st: 'danes',
       note: 'Postavke se prepišejo iz ponudbe, plačan avans se odšteje na končnem računu, izvoz za računovodstvo bere DDV iz postavk.', group: 'Pisarna' },
+    { name: 'Opomniki za račune po lestvici (3 dni pred rokom, 3 in 14 dni po roku)', st: 'danes',
+      note: 'Vsaka stopnja se pošlje enkrat; plačilo računa ustavi vse nadaljnje opomnike. Aplikacija obresti ne obračuna sama — opozori in besedilo pripravi.', group: 'Pisarna' },
+    { name: 'Izkaz stranke in plačilna disciplina', st: 'danes',
+      note: 'Odprto, zapadlo, povprečni dnevi do plačila in delež pravočasnih plačil; natisne se A4 ali izvozi v CSV. Stanje plačil preverite na bančnem izpisku.', group: 'Pisarna' },
+    { name: 'Prošnja za oceno po plačilu', st: 'delno',
+      note: 'Sporočilo s povezavo do ocen se pošlje šele po plačilu; povezavo vnesete ročno ali z nastavitvijo GOOGLE_REVIEW_URL. Ocene se v aplikaciji ne zbirajo.', group: 'Pisarna' },
     { name: 'E-račun (e-SLOG 2.0 / EN 16931 XML)', st: 'razvoj',
       note: 'Zakon ZIERDED zahteva strukturiran e-račun med podjetji od 1. 1. 2028 — pripravljamo izvoz s predhodnim pregledom podatkov; Peppol omrežje ni v načrtu.', group: 'V razvoju' },
     { name: 'Izmera na terenu, shrani in nadaljuj s kodo', st: 'danes',

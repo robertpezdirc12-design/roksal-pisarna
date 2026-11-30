@@ -136,6 +136,10 @@ in statusom; prihajajoči termini so vedno na vrhu.
 **Skladišče** — zaloga WoodCore desk, profilov, podkonstrukcije in pribora z enotami (m², m, kos),
 ceno, minimalno zalogo in hitrim prilagajanjem zaloge (±) neposredno v tabeli.
 
+**Opomniki in izkaz** — zapadli računi dobijo opomnik po lestvici (3 dni pred rokom, 3 in 14 dni po roku),
+vsaka stopnja enkrat, plačilo pa jih ustavi; izkaz stranke pokaže odprto, zapadlo, povprečne dni do plačila
+in delež pravočasnih plačil, natisne se A4 ali izvozi v CSV (glej v3.37).
+
 **Računi** — račun je dokument, ne le številka: **postavke** z lastno stopnjo DDV, **popust na cel dokument**,
 osnova in DDV se izračunata sami (nikoli se ne prepisujeta ročno). Iz **sprejete ponudbe** nastane račun v
 enem kliku (**V račun**), iz nje tudi **avansni račun 30 %** — plačan avans se odšteje na končnem računu in
@@ -172,6 +176,31 @@ V urejevalniku (v1.8) so še: **vleka obstoječih točk** (z lupo in pripenjanje
 meter ali laser da številko; takšna mera dobi prednost in na listu oznako ✓). Meritveni list ima
 merilo in trak meritev. Podrobnosti in kaj smo prevzeli od ImageMeter, Photo Measures in pravil
 dimenzioniranja: `RAZISKAVA-meritve-UI.md`.
+
+### v3.37 — Opomniki, izkaz stranke in prošnja za oceno
+
+* **Opomniki po lestvici (P1-3).** Tri stopnje: **3 dni pred rokom** (prijazen opomnik),
+  **3 dni po roku** (prvi opomnik) in **14 dni po roku** (drugo opozorilo z opozorilom o zamudnih
+  obrestih in možni prekinitvi del). Vsaka stopnja se pošlje **enkrat**; ponoven poskus iste stopnje
+  strežnik zavrne (409). **Plačilo ustavi vse nadaljnje opomnike.** Sporočilo ima znesek, sklic, IBAN,
+  rok in številko računa; besedilo lahko pred pošiljanjem uredite, aplikacija pa **ne obračuna obresti
+  sama** — to pove tudi v namigu. Opomnik se zabeleži ob uspešni oddaji ponudniku pošte in tudi v
+  namestitvi brez pošte (takrat je pripravljeno za ročno pošiljanje).
+* **Nadzorna plošča in seznam.** Kartica *Računi za opomnik* pove, koliko računov je na vrsti in kako
+  stara je najdaljša zamuda; v seznamu računov stolpec **Zapade** pokaže zamudo, število in stopnjo
+  opomnikov ter gumb **Opomnik**.
+* **Izkaz stranke (P1-4).** Iz kartice kupca: izdano / plačano / odprto / zapadlo, **povprečni dnevi do
+  plačila**, **delež pravočasno plačanih** in najdaljša zamuda. Izkaz se natisne kot A4 (»Izkaz odprtih
+  postavk«) ali izvozi v CSV. Kartica kupca opozori tudi na zapadle račune. Datum plačila se zapiše ob
+  označitvi »plačano« in se kasneje ne prepiše.
+* **Prošnja za oceno (P2-8).** Gumb na plačanem računu pripravi kratko sporočilo s povezavo do ocen;
+  brez povezave (nastavitev `GOOGLE_REVIEW_URL` ali ročni vnos) sporočila ni mogoče poslati, pred
+  plačilom pa strežnik vrne 409. Ocene se v aplikaciji ne zbirajo — prošnja je samo sporočilo.
+* **Pošteno označeno:** *prošnja za oceno* je v javnem seznamu funkcij označena kot **delno**, ker
+  povezavo in pošiljanje pripravi pisarna, aplikacija pa odziva strank ne meri.
+* **Test `tests/racuni-opomini.test.js`**: lestvica 1–3, enkratna stopnja (409), plačilo ustavi opomnike,
+  izkaz (izdano 2 020 € · plačano 1 440 € · odprto 580 € · pravočasno 33 % · povprečno 20 dni),
+  prošnja za oceno le po plačilu in le s povezavo, UI (gumb, čipi stopenj, kazalniki in natisljiv izkaz).
 
 ### v3.36 — Denar: račun iz ponudbe, avans, DDV po postavki
 

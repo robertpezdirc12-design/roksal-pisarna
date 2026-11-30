@@ -12,7 +12,7 @@ const store = {
 };
 
 // ── stanje ───────────────────────────────────────────────────────────────────
-const APP_VERSION = 'v3.36.0';
+const APP_VERSION = 'v3.37.0';
 
 const S = {
   token: store.get('roksal_token') || null,
@@ -74,6 +74,7 @@ const ICONS = {
   menu: '<path d="M3 6h18M3 12h18M3 18h18"/>',
   chevron: '<path d="m6 9 6 6 6-6"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  star: '<path d="m12 3 2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.8 6.2 20.9l1.1-6.5L2.6 9.8l6.5-.9z"/>',
   stop: '<rect x="6" y="6" width="12" height="12" rx="2.5"/>',
   lock: '<rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',
   cart: '<circle cx="9" cy="20" r="1.6"/><circle cx="18" cy="20" r="1.6"/><path d="M2 3h3l2.6 11.4A2 2 0 0 0 9.5 16h8.4a2 2 0 0 0 2-1.6L21.5 7H6"/>',
@@ -1954,7 +1955,16 @@ const INVOICE_CFG = {
     { label: 'Kupec', render: (r) => clientName(r.client_id) !== '—' ? `<div style="display:flex;align-items:center;gap:8px">${avatar(clientName(r.client_id))}<span>${esc(clientName(r.client_id))}</span></div>` : '<span class="muted">—</span>' },
     { label: 'Status', render: (r) => badge(STATUS.invoice, r.status) },
     { label: 'Izdan', cls: 'num', render: (r) => fmtDate(r.issued_date) },
-    { label: 'Zapade', cls: 'num', render: (r) => `<span class="${r.status === 'zapadel' ? 'low' : ''}">${fmtDate(r.due_date)}</span>` },
+    // v3.37: kdaj je račun zapadel in katera stopnja opomnika je na vrsti
+    { label: 'Zapade', cls: 'num', render: (r) => {
+      const d = typeof dunInfo === 'function' ? dunInfo(r) : { overdue: 0, next: 0, counts: Number(r.reminder_count || 0) };
+      const late = d.overdue > 0;
+      const rem = d.counts;
+      return `<span class="${late ? 'low' : ''}">${fmtDate(r.due_date)}</span>
+        ${late ? `<div class="sub cl-remind">${d.overdue} ${d.overdue === 1 ? 'dan' : d.overdue === 2 ? 'dneva' : 'dni'} zamude</div>` : ''}
+        ${rem ? `<div class="sub">${rem}× opomnik${r.reminder_level ? ` · ${r.reminder_level}. stopnja` : ''}</div>` : ''}
+        ${d.next && can('invoices', 'write') ? `<button class="btn btn-ghost btn-sm" data-inv-remind="${r.id}" style="margin-top:4px">${icon('mail', 13)} Opomnik</button>` : ''}`;
+    } },
     { label: 'Znesek', cls: 'num', render: (r) => `<div class="strong">${money2(r.amount)}</div>${Number(r.advance_amount) > 0 ? `<div class="sub">z avansom ${money2(r.advance_amount)}</div>` : ''}` },
   ],
 };
@@ -2029,6 +2039,9 @@ function rowActions(endpoint, r) {
     btns.push(`<button data-invprint="${r.id}" title="Predogled in tisk računa">${icon('file', 15)}</button>`);
     if (can('invoices', 'write') && r.status !== 'placan') {
       btns.push(`<button data-pay="${r.id}" title="Označi kot plačano">${icon('check', 15)}</button>`);
+    }
+    if (can('invoices', 'write') && r.status === 'placan') {
+      btns.push(`<button data-inv-review="${r.id}" title="Prošnja za oceno stranke"${r.review_sent_at ? ' style="color:#b45309"' : ''}>${icon('star', 15)}</button>`);
     }
   }
   if (endpoint === 'quotes' && writable) {
@@ -2197,6 +2210,19 @@ function bindRowActions(root, endpoint) {
   root.querySelectorAll('[data-invprint]').forEach((b) => b.addEventListener('click', () => {
     const row = (S.data.invoices || []).find((x) => x.id === Number(b.dataset.invprint));
     if (row && typeof invPrint === 'function') invPrint(row);
+  }));
+  root.querySelectorAll('[data-inv-remind]').forEach((b) => b.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (typeof openInvoiceReminder === 'function') openInvoiceReminder(Number(b.dataset.invRemind));
+    else toast('Modul opomnikov ni naložen.', 'err');
+  }));
+  root.querySelectorAll('[data-inv-review]').forEach((b) => b.addEventListener('click', () => {
+    if (typeof openReviewRequest === 'function') openReviewRequest(Number(b.dataset.invReview));
+    else toast('Modul opomnikov ni naložen.', 'err');
+  }));
+  root.querySelectorAll('[data-client-statement]').forEach((b) => b.addEventListener('click', () => {
+    if (typeof openClientStatement === 'function') openClientStatement(Number(b.dataset.clientStatement));
+    else toast('Modul opomnikov ni naložen.', 'err');
   }));
   root.querySelectorAll('[data-invfrom]').forEach((b) => b.addEventListener('click', () => {
     if (typeof invFromQuote === 'function') invFromQuote(Number(b.dataset.invfrom));
@@ -2710,6 +2736,8 @@ async function renderClients() {
   view.innerHTML = skeletonPage();
   await loadResource('clients');
   await loadResource('projects');
+  // v3.37: izkaz stranke in opozorilo na zapadle račune
+  if (can('invoices', 'read')) { try { await loadResource('invoices'); } catch (e) { /* brez */ } }
   if (!S.ui.clients) S.ui.clients = { q: '' };
   const ui = S.ui.clients;
 
@@ -2761,9 +2789,20 @@ async function renderClients() {
           ${c.tax_no ? `<div>${icon('receipt')} ${esc(c.tax_no)}</div>` : ''}
         </div>
         ${c.notes ? `<div style="margin-top:11px;font-size:12.5px;color:var(--muted);border-left:2px solid var(--line);padding-left:9px">${esc(c.notes)}</div>` : ''}
+        ${(() => {
+          const invs = (S.data.invoices || []).filter((i) => Number(i.client_id) === Number(c.id));
+          const late = invs.filter((i) => i.status !== 'placan' && typeof dunInfo === 'function' && dunInfo(i).overdue > 0);
+          const openAmount = invs.filter((i) => i.status !== 'placan').reduce((s2, i) => s2 + Number(i.amount || 0), 0);
+          if (!invs.length) return '';
+          return `<div class="lines" style="border-top:1px solid var(--line);padding-top:9px;margin-top:2px">
+            <div>${icon('receipt')} ${invs.length} ${invs.length === 1 ? 'račun' : 'računov'} · odprto ${money(openAmount)}
+              ${late.length ? `<span class="badge b-red" style="margin-left:6px">${late.length} zapadlih</span>` : ''}</div>
+          </div>`;
+        })()}
         <div class="foot">
           <span class="mini">${plural(projs.length, 'naročilo', 'naročili', 'naročila', 'naročil')} · ${money(value)}</span>
           <div class="acts">
+            ${can('invoices', 'read') ? `<button class="btn btn-ghost btn-icon" data-client-statement="${c.id}" title="Izkaz stranke in plačilna disciplina">${icon('file', 14)}</button>` : ''}
             <button class="btn btn-ghost btn-icon" data-edit="${c.id}" title="Uredi">${icon('edit', 14)}</button>
             <button class="btn btn-ghost btn-icon" data-del="${c.id}" title="Izbriši" style="color:var(--red)">${icon('trash', 14)}</button>
           </div>
@@ -2776,6 +2815,10 @@ async function renderClients() {
       if (c) openForm(CLIENT_CFG, c);
     }));
     grid.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => deleteRow(CLIENT_CFG, Number(b.dataset.del))));
+    grid.querySelectorAll('[data-client-statement]').forEach((b) => b.addEventListener('click', () => {
+      if (typeof openClientStatement === 'function') openClientStatement(Number(b.dataset.clientStatement));
+      else toast('Modul izkazov ni naložen.', 'err');
+    }));
   };
 
   document.getElementById('add-client').addEventListener('click', () => openForm(CLIENT_CFG));
@@ -3230,7 +3273,7 @@ function digestCard(d) {
     { n: d.ponudbe.brezOdgovora, t: 'Ponudbe za preverjanje odziva', s: 'izpolnjujejo pogoje za opomnik', href: '#/quotes' },
     { n: d.prijave.odprte, t: 'Garancijske prijave', s: `${d.prijave.opomnik} za opomnik`, href: '#/garancije' },
     { n: d.vracilaCakajo, t: 'Vračila za knjiženje', s: 'skladišče', href: '#/materials' },
-    { n: d.zapadliRacuni, t: 'Zapadli računi', s: `${num(Math.round(Number(d.zapadliZnesek || 0)))} €`, href: '#/invoices' },
+    { n: d.zapadliRacuni, t: 'Zapadli računi', s: `${num(Math.round(Number(d.zapadliZnesek || 0)))} €${d.racuni && d.racuni.opomniki ? ` · ${d.racuni.opomniki} za opomnik` : ''}`, href: '#/invoices' },
     { n: d.odprtaSporocila, t: 'Odprta sporočila s terena', s: 'preglejte stanje', href: '#/dan' },
   ].filter((r) => Number(r.n) > 0 && routeAllowed(r.href.slice(2)));
   const dateLbl = fmtDate(d.date);

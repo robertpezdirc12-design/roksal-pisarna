@@ -200,7 +200,7 @@ app.get('/api/dashboard', auth, async (req, res) => {
     prihodkiMesec, zapadliRacuni, zapadliZnesek, nizkaZaloga, skupajStrank,
     skupnaVrednost, novaSporocila, odprtaSporocila, pipeline, upcoming, lowStock,
     recentProjects, activity, fieldMessages,
-    vracilaCakajo, prijaveOdprte, prijaveNove, odprtePrijave, poslanePonudbe,
+    vracilaCakajo, prijaveOdprte, prijaveNove, odprtePrijave, poslanePonudbe, odprtiRacuni,
   ] = await Promise.all([
     one("SELECT COUNT(*) c FROM projects WHERE status IN ('povprasevanje','ponudba','narocilo','dobava')"),
     one("SELECT COUNT(*) c FROM projects WHERE status='povprasevanje'"),
@@ -236,8 +236,11 @@ app.get('/api/dashboard', auth, async (req, res) => {
     one("SELECT COUNT(*) c FROM warranty_claims WHERE status='nova'"),
     all("SELECT id, number, date, status, reminded_at FROM warranty_claims WHERE status IN ('nova','v_obdelavi')"),
     all("SELECT id, number, group_no, status, created_at, sent_at, reminded_at FROM quotes WHERE status='poslano'"),
+    // v3.37: kateri računi so na vrsti za opomnik
+    all("SELECT id, number, amount, due_date, status, reminder_level, reminder_count FROM invoices WHERE status<>'placan'"), // odprtiRacuni
   ]);
 
+  const dunningList = odprtiRacuni.filter((r) => invoiceDunning(r).next > 0);
   const stats = {
     aktivniProjekti: aktivniProjekti.c,
     novePojave: novePojave.c,
@@ -257,6 +260,11 @@ app.get('/api/dashboard', auth, async (req, res) => {
     prijaveNove: prijaveNove.c,
     prijaveOpomnik: odprtePrijave.filter((r) => claimNeedsReminder(r)).length,
     prijaveNajstarejsa: odprtePrijave.reduce((m, r) => Math.max(m, openClaimDays(r)), 0),
+    // v3.37: opomniki za račune po lestvici
+    racuniOpomnik: dunningList.length,
+    racuniNajstarejsi: dunningList.reduce((m, r) => Math.max(m, Math.max(0, invoiceDunning(r).overdue)), 0),
+    racuniOdprti: odprtiRacuni.length,
+    racuniOdprtiZnesek: odprtiRacuni.reduce((a, r) => a + Number(r.amount || 0), 0),
     ...(() => {
       // različice iste ponudbe (A/B/C) štejejo enkrat — stranka odgovarja na skupino
       const groups = new Map();
@@ -286,7 +294,7 @@ async function digestPayload() {
     dbq.all("SELECT id, number, date, status, reminded_at FROM warranty_claims WHERE status IN ('nova','v_obdelavi')"),
     dbq.all("SELECT id, number, group_no, status, created_at, sent_at, reminded_at FROM quotes WHERE status='poslano'"),
     dbq.all("SELECT COUNT(*) c FROM material_returns WHERE status='za_knjizenje'"),
-    dbq.all("SELECT COUNT(*) c, COALESCE(SUM(amount),0) s FROM invoices WHERE status='zapadel'"),
+    dbq.all("SELECT id, number, amount, due_date, status, reminder_level, reminder_count FROM invoices WHERE status<>'placan'"),
     dbq.all("SELECT COUNT(*) c FROM field_messages WHERE status<>'reseno'"),
     dbq.all(`SELECT s.id, s.title, s.date, s.time, s.type, s.crew, p.address
       FROM schedule s LEFT JOIN projects p ON p.id=s.project_id WHERE s.date=? ORDER BY s.time`, today),
@@ -302,6 +310,7 @@ async function digestPayload() {
     if (!cur.sent_at) cur.sent_at = r.sent_at;
   }
   const qList = [...groups.values()];
+  const zapadliZnesek = invoices.reduce((a, r) => a + ((dayDelta(r.due_date) || 0) > 0 ? Number(r.amount || 0) : 0), 0);
   const ratingSum = ratings.reduce((a, r) => a + Number(r.rating || 0), 0);
   return {
     date: today,
@@ -315,8 +324,12 @@ async function digestPayload() {
       najstarejsa: claims.reduce((m, r) => Math.max(m, openClaimDays(r)), 0),
     },
     vracilaCakajo: returns[0].c,
-    zapadliRacuni: invoices[0].c,
-    zapadliZnesek: invoices[0].s,
+    zapadliRacuni: invoices.filter((r) => (dayDelta(r.due_date) || 0) > 0).length,
+    zapadliZnesek,
+    racuni: {
+      opomniki: invoices.filter((r) => invoiceDunning(r).next > 0).length,
+      najstarejsa: invoices.reduce((m, r) => Math.max(m, Math.max(0, invoiceDunning(r).overdue)), 0),
+    },
     odprtaSporocila: msgs[0].c,
     terminiDanes: todaySchedule,
     ocene: {
@@ -357,7 +370,7 @@ function digestText(d) {
     `Ponudbe brez odgovora: ${d.ponudbe.brezOdgovora}${d.ponudbe.brezOdgovora ? ` (najstarejša ${d.ponudbe.najstarejsa} dni)` : ''}`,
     `Garancijske prijave: ${d.prijave.odprte} ${slPlural(d.prijave.odprte, 'odprta', 'odprti', 'odprtih')}${d.prijave.opomnik ? `, ${d.prijave.opomnik} brez odgovora 7+ dni` : ''}`,
     `Vračila materiala za knjiženje: ${d.vracilaCakajo}`,
-    `Zapadli računi: ${d.zapadliRacuni}${d.zapadliRacuni ? ` (${slMoney(d.zapadliZnesek)} €)` : ''}`,
+    `Zapadli računi: ${d.zapadliRacuni}${d.zapadliRacuni ? ` (${slMoney(d.zapadliZnesek)} €)` : ''}${d.racuni && d.racuni.opomniki ? ` — ${d.racuni.opomniki} za opomnik, najstarejša zamuda ${d.racuni.najstarejsa} dni` : ''}`,
     `Sporočila s terena brez odgovora: ${d.odprtaSporocila}`,
     d.terminiDanes.length
       ? `Danes na terenu: ${d.terminiDanes.length} (${d.terminiDanes.slice(0, 3).map((t) => `${t.time || ''} ${t.title}`).join(' · ')})`
@@ -445,6 +458,104 @@ app.get('/api/search', auth, async (req, res) => {
 });
 
 // ── generični CRUD ───────────────────────────────────────────────────────────
+// ── v3.37: podatki podjetja, lestvica opomnikov in prošnja za oceno ─────────
+const COMPANY = {
+  name: 'Roksal d.o.o.',
+  address: 'Ljubljanska cesta 24, Kranj',
+  phone: '04 201 55 20',
+  email: 'info@roksal.si',
+  bank: process.env.COMPANY_BANK || 'A Banka d.d.',
+  iban: process.env.COMPANY_IBAN || 'SI56 0000 0000 0000 000',
+};
+const REVIEW_URL = () => String(process.env.GOOGLE_REVIEW_URL || '').trim();
+// Tri stopnje opomnikov: 3 dni pred rokom, 3 dni po roku, 14 dni po roku.
+// Vsaka stopnja se pošlje enkrat; plačilo ustavi vse nadaljnje.
+const INVOICE_DUNNING = [
+  { level: 1, offset: -3, label: 'prijazen opomnik pred zapadlostjo' },
+  { level: 2, offset: 3, label: 'prvi opomnik po zapadlosti' },
+  { level: 3, offset: 14, label: 'drugo opozorilo' },
+];
+// razlika v dneh: danes − datum (negativno = datum je v prihodnosti)
+function dayDelta(dateStr) {
+  const t = Date.parse(String(dateStr || '').slice(0, 10) + 'T00:00:00Z');
+  if (!Number.isFinite(t)) return null;
+  const today = Date.parse(new Date().toISOString().slice(0, 10) + 'T00:00:00Z');
+  return Math.round((today - t) / 86400000);
+}
+function invoiceDunning(inv) {
+  const paid = String((inv && inv.status) || '') === 'placan';
+  const overdue = inv ? dayDelta(inv.due_date) : null;
+  const sent = Number((inv && inv.reminder_level) || 0);
+  let next = 0;
+  if (inv && !paid && overdue !== null) {
+    for (const d of INVOICE_DUNNING) {
+      if (overdue >= d.offset && sent < d.level) next = d.level;
+    }
+  }
+  const level = next || sent;
+  return {
+    paid,
+    overdue: overdue === null ? 0 : overdue,
+    daysToDue: overdue === null ? null : -overdue,
+    sent,
+    next,
+    level,
+    label: (INVOICE_DUNNING.find((d) => d.level === level) || {}).label || '',
+    counts: inv ? Number(inv.reminder_count || 0) : 0,
+  };
+}
+function invoiceSklic(inv) {
+  return 'SI00 ' + String(inv.number || '').replace(/[^0-9]/g, '').slice(-8);
+}
+// datum v slovenščini (19. 11. 2026) — za e-pošto
+function slDateStr(v) {
+  const t = Date.parse(String(v || '').slice(0, 10) + 'T00:00:00Z');
+  if (!Number.isFinite(t)) return String(v || '');
+  const d = new Date(t);
+  return `${d.getUTCDate()}. ${d.getUTCMonth() + 1}. ${d.getUTCFullYear()}`;
+}
+function invoicePayBlock(inv) {
+  return [
+    `Znesek: ${Number(inv.amount || 0).toFixed(2).replace('.', ',')} €`,
+    `Sklic: ${invoiceSklic(inv)}`,
+    `IBAN: ${COMPANY.iban} (${COMPANY.bank})`,
+    inv.due_date ? `Rok plačila: ${slDateStr(inv.due_date)}` : '',
+    inv.number ? `Račun: ${inv.number}` : '',
+  ].filter(Boolean).join('\n');
+}
+function invoiceReminderText(level, inv) {
+  const pay = invoicePayBlock(inv);
+  const overdue = Math.max(0, dayDelta(inv.due_date) || 0);
+  const head = `Pozdravljeni,
+`;
+  if (level === 1) {
+    return [head,
+      `vljudno vas opozarjamo, da računu ${inv.number} poteče plačilni rok${inv.due_date ? ' ' + slDateStr(inv.due_date) : ''}` +
+        `${overdue < 0 ? ` (čez ${Math.abs(overdue)} ${Math.abs(overdue) === 1 ? 'dan' : 'dni'})` : ''}.`,
+      'Če ste račun že plačali, sporočilo prezrite — plačilo se bo prikazalo v naših evidencah.',
+      '', pay, '', 'Hvala za sodelovanje.', '', COMPANY.name, `${COMPANY.phone} · ${COMPANY.email}`,
+    ].filter((l) => l !== '').join('\n');
+  }
+  if (level === 2) {
+    return [head,
+      `račun ${inv.number} je zapadel${inv.due_date ? ' ' + slDateStr(inv.due_date) : ''}${overdue ? ` (${overdue} ${overdue === 1 ? 'dan' : 'dni'} zamude)` : ''}, plačila pa še nismo prejeli.`,
+      'Prosim, da ga poravnate v naslednjih 5 delovnih dneh. Če je pri plačilu težava (napačen sklic, odobritev, reklamacija), nam odgovorite na to sporočilo — dogovorimo se za rešitev.',
+      '', pay, '', 'Hvala za razumevanje.', '', COMPANY.name, `${COMPANY.phone} · ${COMPANY.email}`,
+    ].filter((l) => l !== '').join('\n');
+  }
+  return [head,
+    `kljub opomniku račun ${inv.number} še ni poravnan — zamuda je ${overdue} ${overdue === 1 ? 'dan' : 'dni'}.`,
+    'Prosimo, da znesek poravnate takoj. Po preteku roka smo dolžni obračunati zakonite zamudne obresti, nadaljnja dela na objektu pa lahko prekinemo do plačila.',
+    'Če menite, da je prišlo do nesporazuma, nas pokličite — raje uredimo dogovor kot opomin.',
+    '', pay, '', 'S spoštovanjem,', '', COMPANY.name, `${COMPANY.phone} · ${COMPANY.email}`,
+  ].filter((l) => l !== '').join('\n');
+}
+function invoiceReminderSubject(level, inv) {
+  if (level === 1) return `Plačilni rok računa ${inv.number}`;
+  if (level === 2) return `Opomnik: račun ${inv.number} je zapadel`;
+  return `Drugo opozorilo: račun ${inv.number} ni plačan`;
+}
+
 // ── v3.36: račun kot dokument — izračun osnove, DDV in skupaj iz postavk ─────
 const INV_VAT_DEFAULT = 22;
 function invItemsParse(raw) {
@@ -646,7 +757,8 @@ const RESOURCES = {
   invoices: {
     table: 'invoices',
     fields: ['project_id', 'client_id', 'number', 'amount', 'status', 'issued_date', 'due_date',
-      'kind', 'quote_id', 'items', 'discount_pct', 'base', 'vat_amount', 'note', 'advance_id', 'advance_amount'],
+      'kind', 'quote_id', 'items', 'discount_pct', 'base', 'vat_amount', 'note', 'advance_id', 'advance_amount',
+      'paid_at', 'reminded_at', 'reminder_count', 'reminder_level', 'review_sent_at'],
     required: ['number'],
     label: 'račun',
     beforeCreate: (req, body) => invNormalize(body),
@@ -2265,10 +2377,169 @@ app.post('/api/quotes/:id/invoice', auth, guard('invoices', 'create'), async (re
 });
 
 app.post('/api/invoices/:id/pay', auth, guard('invoices', 'write'), async (req, res) => {
-  await dbq.run("UPDATE invoices SET status='placan' WHERE id=?", req.params.id);
+  const before = await dbq.get('SELECT * FROM invoices WHERE id=?', req.params.id);
+  if (!before) return res.status(404).json({ error: 'Račun ni najden.' });
+  const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
+  // datum plačila se zapiše enkrat — kasnejši popravki ne prepišejo zgodovine
+  await dbq.run("UPDATE invoices SET status='placan', paid_at=CASE WHEN paid_at IS NULL OR paid_at='' THEN ? ELSE paid_at END WHERE id=?", now, req.params.id);
   const row = await dbq.get('SELECT * FROM invoices WHERE id=?', req.params.id);
   await logActivity(req.user, `označi račun ${row.number} kot plačan`);
-  res.json(row);
+  const late = dayDelta(row.due_date);
+  res.json({ ...row, lateDays: late !== null && late > 0 ? late : 0 });
+});
+
+// ── v3.37: opomnik za račun po lestvici (P1-3) ───────────────────────────────
+app.get('/api/finance/config', auth, async (req, res) => {
+  res.json({ review_url: REVIEW_URL(), company: COMPANY, dunning: INVOICE_DUNNING });
+});
+
+app.post('/api/invoices/:id/remind', auth, guard('invoices', 'write'), async (req, res) => {
+  const inv = await dbq.get('SELECT * FROM invoices WHERE id=?', req.params.id);
+  if (!inv) return res.status(404).json({ error: 'Račun ni najden.' });
+  if (String(inv.status) === 'placan') {
+    return res.status(409).json({ error: 'Račun je že plačan — opomnika ni več smiselno pošiljati.' });
+  }
+  const client = inv.client_id ? await dbq.get('SELECT * FROM clients WHERE id=?', inv.client_id) : null;
+  const b = req.body || {};
+  const recipient = String(b.recipient || (client && client.email) || '').trim();
+  if (!recipient) return res.status(400).json({ error: 'Stranka nima e-pošte — vnesite naslov.' });
+
+  const info = invoiceDunning(inv);
+  const level = Number(b.level) || info.next;
+  if (![1, 2, 3].includes(level)) {
+    return res.status(409).json({
+      error: info.next ? `Izberite stopnjo opomnika (${info.next}).` : 'Za ta račun opomnik še ni na vrsti (rok še ni blizu).',
+      next: info.next,
+    });
+  }
+  if (level <= Number(inv.reminder_level || 0)) {
+    return res.status(409).json({
+      error: `Stopnja ${level} je že bila poslana ${String(inv.reminded_at || '').slice(0, 10)}. Naslednja je stopnja ${Number(inv.reminder_level || 0) + 1}.`,
+      sent: Number(inv.reminder_level || 0),
+    });
+  }
+  const subject = String(b.subject || invoiceReminderSubject(level, inv)).slice(0, 160);
+  const bodyText = String(b.body || invoiceReminderText(level, inv));
+  if (bodyText.length > 2000) return res.status(400).json({ error: 'Sporočilo je predolgo (največ 2000 znakov).' });
+  const sms = `Roksal: račun ${inv.number}${Number(inv.amount) ? ` (${Number(inv.amount).toFixed(2).replace('.', ',')} €)` : ''} — ${level === 1 ? 'rok plačila se bliža' : level === 2 ? 'je zapadel' : 'še ni plačan'}. ${COMPANY.phone}`.slice(0, 300);
+
+  const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
+  const inserted = await dbq.run(`INSERT INTO notifications (schedule_id, project_id, client_id, channel, template, recipient,
+      subject, body, status, error, sent_at, sent_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+    null, inv.project_id || null, inv.client_id || null, 'email', `racun_opomnik_${level}`, recipient,
+    subject, bodyText, 'demo', '', now, req.user?.name || '');
+  const rec = await dbq.get('SELECT * FROM notifications WHERE id=?', inserted.lastInsertRowid);
+  const result = await deliverNotification(rec);
+  await dbq.run('UPDATE notifications SET status=?, error=? WHERE id=?', result.status, result.error || '', rec.id);
+  // Stopnja se zabeleži ob uspešni oddaji ponudniku IN ob namestitvi brez pošte
+  // (»demo«): takrat je sporočilo pripravljeno za ročno pošiljanje, opomnik pa je
+  // vseeno opravljen — brez tega bi v namestitvi brez pošte lestvica obstala.
+  const recorded = result.status === 'poslano' || result.status === 'demo';
+  if (recorded) {
+    await dbq.run('UPDATE invoices SET reminded_at=?, reminder_count=COALESCE(reminder_count,0)+1, reminder_level=? WHERE id=?', now, level, inv.id);
+  }
+  await logActivity(req.user, `${result.status === 'poslano' ? 'odda ponudniku' : 'zabeleži poskus'} opomnika ${level}. stopnje za račun ${inv.number} (${result.status})`);
+  const fresh = await dbq.get('SELECT * FROM invoices WHERE id=?', inv.id);
+  res.status(201).json({
+    ok: true, kind: 'opomnik', level, label: (INVOICE_DUNNING.find((d) => d.level === level) || {}).label || '',
+    recipient, subject, body: bodyText, sms, delivered: result.status, recorded, channel: mailChannel(),
+    error: result.error || '', invoice: fresh, dunning: invoiceDunning(fresh),
+    notification: await dbq.get('SELECT * FROM notifications WHERE id=?', rec.id),
+  });
+});
+
+// ── v3.37: prošnja za oceno po plačilu (P2-8) ───────────────────────────────
+app.post('/api/invoices/:id/review', auth, guard('invoices', 'write'), async (req, res) => {
+  const inv = await dbq.get('SELECT * FROM invoices WHERE id=?', req.params.id);
+  if (!inv) return res.status(404).json({ error: 'Račun ni najden.' });
+  if (String(inv.status) !== 'placan') {
+    return res.status(409).json({ error: 'Prošnjo za oceno pošljite po plačilu računa — tako ne pride pred računom.' });
+  }
+  const client = inv.client_id ? await dbq.get('SELECT * FROM clients WHERE id=?', inv.client_id) : null;
+  const b = req.body || {};
+  const recipient = String(b.recipient || (client && client.email) || '').trim();
+  if (!recipient) return res.status(400).json({ error: 'Stranka nima e-pošte — vnesite naslov.' });
+  const link = String(b.link || REVIEW_URL()).trim();
+  if (!link) return res.status(400).json({ error: 'Povezava do ocen še ni nastavljena — vnesite jo (nastavitev GOOGLE_REVIEW_URL ali ročni vnos).' });
+  if (!/^https?:\/\/[^\s]+$/i.test(link)) return res.status(400).json({ error: 'Povezava do ocen mora biti naslov http(s).' });
+  const name = String((client && client.name) || '').trim();
+  const subject = String(b.subject || 'Kako vam je bila všeč izvedba?').slice(0, 160);
+  const bodyText = String(b.body || [
+    'Pozdravljeni' + (name ? ` ${name}` : '') + ',',
+    '',
+    'hvala za zaupanje in za plačilo računa. Upamo, da ste z izvedbo zadovoljni.',
+    'Če si vzamete minuto, nam z oceno pomagate, da nas najdejo tudi drugi:',
+    link,
+    '',
+    'Če s čim niste zadovoljni, nam raje pišite na ' + COMPANY.email + ' — radi pridemo pogledat in uredimo.',
+    '',
+    'Lep dan,',
+    COMPANY.name,
+    `${COMPANY.phone} · ${COMPANY.email}`,
+  ].filter((l) => l !== '').join('\n'));
+  const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
+  const inserted = await dbq.run(`INSERT INTO notifications (schedule_id, project_id, client_id, channel, template, recipient,
+      subject, body, status, error, sent_at, sent_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+    null, inv.project_id || null, inv.client_id || null, 'email', 'ocena', recipient,
+    subject, bodyText, 'demo', '', now, req.user?.name || '');
+  const rec = await dbq.get('SELECT * FROM notifications WHERE id=?', inserted.lastInsertRowid);
+  const result = await deliverNotification(rec);
+  await dbq.run('UPDATE notifications SET status=?, error=? WHERE id=?', result.status, result.error || '', rec.id);
+  const recorded = result.status === 'poslano' || result.status === 'demo';
+  if (recorded) await dbq.run('UPDATE invoices SET review_sent_at=? WHERE id=?', now, inv.id);
+  await logActivity(req.user, `${result.status === 'poslano' ? 'odda ponudniku' : 'zabeleži poskus'} prošnje za oceno ob računu ${inv.number} (${result.status})`);
+  res.status(201).json({
+    ok: true, kind: 'ocena', recipient, subject, body: bodyText, link,
+    delivered: result.status, channel: mailChannel(), error: result.error || '',
+    review_sent_at: recorded ? now : '',
+    notification: await dbq.get('SELECT * FROM notifications WHERE id=?', rec.id),
+  });
+});
+
+// ── v3.37: izkaz stranke in plačilna disciplina (P1-4) ─────────────────────
+app.get('/api/clients/:id/statement', auth, guard('invoices', 'read'), async (req, res) => {
+  const client = await dbq.get('SELECT * FROM clients WHERE id=?', req.params.id);
+  if (!client) return res.status(404).json({ error: 'Stranka ni najdena.' });
+  const rows0 = await dbq.all('SELECT * FROM invoices WHERE client_id=? ORDER BY issued_date, id', client.id);
+  const rows = rows0.map((i) => {
+    const paid = String(i.status) === 'placan';
+    const paaAt = String(i.paid_at || '').slice(0, 10);
+    const due = String(i.due_date || '').slice(0, 10);
+    const overdue = paid ? 0 : Math.max(0, dayDelta(i.due_date) || 0);
+    const d = invoiceDunning(i);
+    return {
+      id: i.id, number: i.number, kind: i.kind === 'avans' ? 'avans' : 'racun',
+      issued_date: i.issued_date || '', due_date: i.due_date || '', paid_at: paaAt,
+      amount: Math.round(Number(i.amount || 0) * 100) / 100, status: i.status,
+      paid, overdue, next_level: d.next, reminders: Number(i.reminder_count || 0),
+      // plačano pravočasno? (primerja se datum plačila z rokom)
+      on_time: paid ? Boolean(paaAt && due && paaAt <= due) : null,
+      days_to_pay: paid && paaAt ? Math.max(0, (Date.parse(paaAt + 'T00:00:00Z') - Date.parse(String(i.issued_date || '').slice(0, 10) + 'T00:00:00Z')) / 86400000) : null,
+    };
+  });
+  const open = rows.filter((r) => !r.paid);
+  const paidRows = rows.filter((r) => r.paid);
+  const sum = (list) => Math.round(list.reduce((a, r) => a + r.amount, 0) * 100) / 100;
+  const dpp = paidRows.filter((r) => r.days_to_pay !== null).map((r) => r.days_to_pay);
+  const onTimeKnown = paidRows.filter((r) => r.on_time !== null);
+  res.json({
+    client: { id: client.id, name: client.name, address: client.address || '', city: client.city || '', tax_no: client.tax_no || '', email: client.email || '' },
+    today: new Date().toISOString().slice(0, 10),
+    summary: {
+      izdanih: rows.length,
+      skupaj: sum(rows),
+      placano: sum(paidRows),
+      odprto: sum(open),
+      zapadlo: sum(open.filter((r) => r.overdue > 0)),
+      zapadloRacunov: open.filter((r) => r.overdue > 0).length,
+      opomini: rows.reduce((a, r) => a + r.reminders, 0),
+      opomnikiZdaj: open.filter((r) => r.next_level > 0).length,
+      povprecnoDni: dpp.length ? Math.round((dpp.reduce((a, b) => a + b, 0) / dpp.length) * 10) / 10 : null,
+      natancnost: onTimeKnown.length ? Math.round((onTimeKnown.filter((r) => r.on_time).length / onTimeKnown.length) * 100) : null,
+      najdaljsaZamuda: open.reduce((m, r) => Math.max(m, r.overdue), 0),
+    },
+    rows,
+  });
 });
 
 app.post('/api/materials/:id/adjust', auth, guard('materials', 'write'), async (req, res) => {

@@ -133,6 +133,11 @@ CREATE TABLE IF NOT EXISTS invoices (
   note text DEFAULT '',
   advance_id integer,
   advance_amount double precision DEFAULT 0,
+  paid_at text DEFAULT '',
+  reminded_at text DEFAULT '',
+  reminder_count integer DEFAULT 0,
+  reminder_level integer DEFAULT 0,
+  review_sent_at text DEFAULT '',
   created_at text DEFAULT to_char(now() AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI:SS')
 );
 

@@ -1726,3 +1726,22 @@ body.touch-big .day-outbox { font-size: 15px; padding: 14px 16px; }
   .inv-row .inv-unit { display:none; }
   .inv-row .inv-del { display:none; }
 }
+
+
+/* ── v3.37: stopnje opomnikov in izkaz stranke ─────────────────────────── */
+.dun-levels { display:flex; gap:8px; flex-wrap:wrap; margin:4px 0 6px; }
+.dun-chip { border:1px solid var(--line); }
+.dun-chip.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+.dun-chip:disabled { opacity:.45; }
+.stmt-kpi { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
+.stmt-kpi > div { border:1px solid var(--line); border-radius:12px; padding:10px 12px; }
+.stmt-kpi i { display:block; font-style:normal; font-size:11px; color:var(--mut); text-transform:uppercase; letter-spacing:.05em; }
+.stmt-kpi b { display:block; font-size:17px; margin:2px 0; font-variant-numeric:tabular-nums; }
+.stmt-kpi b.ok { color:#15703a; }
+.stmt-kpi b.bad { color:#b42318; }
+.stmt-kpi span { font-size:11.5px; color:var(--mut); }
+.tbl { width:100%; border-collapse:collapse; font-size:13px; }
+.tbl th, .tbl td { padding:6px 8px; border-bottom:1px solid var(--line); text-align:left; }
+.tbl th { font-size:10.5px; text-transform:uppercase; letter-spacing:.05em; color:var(--mut); }
+.tbl td.num, .tbl th.num { text-align:right; font-variant-numeric:tabular-nums; }
+@media (max-width: 640px) { .stmt-kpi { grid-template-columns:1fr 1fr; } }

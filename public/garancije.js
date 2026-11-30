@@ -51,6 +51,7 @@ function fieldPulseCard(st) {
     { key: 'prijave', n: Number(s.prijaveOdprte || 0), t: 'Garancijske prijave', d: `${Number(s.prijaveNove || 0)} novih · odprte`, href: '#/garancije', icon: 'alert' },
     { key: 'opomniki', n: Number(s.prijaveOpomnik || 0), t: 'Prijave brez odgovora', d: `${Number(s.prijaveNajstarejsa || 0)} dni najstarejša · pošlji opomnik`, href: '#/garancije', icon: 'clock' },
     { key: 'ponudbe', n: Number(s.ponudbeBrezOdgovora || 0), t: 'Ponudbe brez odgovora', d: `${Number(s.ponudbeNajstarejsa || 0)} dni najstarejša · opomnik`, href: '#/quotes', icon: 'mail' },
+    { key: 'racuni', n: Number(s.racuniOpomnik || 0), t: 'Računi za opomnik', d: `${Number(s.racuniNajstarejsi || 0)} dni najstarejša zamuda · lestvica`, href: '#/invoices', icon: 'receipt' },
     { key: 'sporocila', n: Number(s.odprtaSporocila || 0), t: 'Sporočila s terena', d: 'monterji čakajo na odgovor', href: '#/dan', icon: 'bell' },
   ];
   const total = rows.reduce((a, r) => a + r.n, 0);

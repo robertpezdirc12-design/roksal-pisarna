@@ -1926,6 +1926,18 @@ function stockCell(m) {
   </div>`;
 }
 
+// Enak vir kartic se uporablja pri prvem izrisu in ponovnem prikazu po popravku zaloge.
+function materialMobileCards(rows) {
+  const role = (S.user || {}).role;
+  return `<div class="material-mobile" aria-label="Materiali in zaloga">${rows.map((r) => `
+    <article class="material-mobile-card" data-material-card="${r.id}">
+      <div class="material-mobile-top"><div><h3>${esc(r.name)}</h3><div class="sub">${esc(r.sku || 'Brez kode')} · ${esc(r.category || 'Brez kategorije')}</div></div></div>
+      <div class="material-mobile-stock"><span>Zaloga</span>${stockCell(r)}</div>
+      <div class="material-mobile-meta"><span>Minimum: ${num(r.min_stock)} ${esc(r.unit)}</span>${role !== 'monter' ? `<span>Cena: ${money2(r.price)} / ${esc(r.unit)}</span>` : ''}</div>
+      ${rowActions('materials', r) ? `<div class="material-mobile-actions">${rowActions('materials', r)}</div>` : ''}
+    </article>`).join('')}</div>`;
+}
+
 // ── seznam (generična stran) ─────────────────────────────────────────────────
 // ── akcije v vrstici tabele (en vir za oba izrisa) ─────────────────────────
 function rowActions(endpoint, r) {
@@ -2216,12 +2228,12 @@ async function renderListPage(cfg) {
       return;
     }
 
-    body.innerHTML = `<table class="tbl">
+    body.innerHTML = `<table class="tbl ${cfg.endpoint === 'materials' ? 'material-desktop-table' : ''}">
       <thead><tr>${visibleFor(cfg.columns, (S.user || {}).role).map((c) => `<th ${c.cls ? `style="text-align:right"` : ''}>${esc(c.label)}</th>`).join('')}<th></th></tr></thead>
       <tbody>${rows.map((r) => `<tr data-row="${r.id}">
         ${visibleFor(cfg.columns, (S.user || {}).role).map((c) => `<td class="${c.cls || ''}">${c.render(r)}</td>`).join('')}
         <td class="actions"><div class="row-actions">${rowActions(cfg.endpoint, r)}</div></td>
-      </tr>`).join('')}</tbody></table>`;
+      </tr>`).join('')}</tbody></table>${cfg.endpoint === 'materials' ? materialMobileCards(rows) : ''}`;
 
     bindRowActions(body, cfg.endpoint);
     if (typeof cfg.afterDraw === 'function') cfg.afterDraw(body);
@@ -2963,12 +2975,12 @@ function redrawList(endpoint) {
     });
     if (!rows.length) { renderListPage(cfg); return; }
     rows = sortRows(endpoint, rows);
-    body.innerHTML = `<table class="tbl">
+    body.innerHTML = `<table class="tbl ${cfg.endpoint === 'materials' ? 'material-desktop-table' : ''}">
       <thead><tr>${visibleFor(cfg.columns, (S.user || {}).role).map((c) => `<th ${c.cls ? 'style="text-align:right"' : ''}>${esc(c.label)}</th>`).join('')}<th></th></tr></thead>
       <tbody>${rows.map((r) => `<tr data-row="${r.id}">
         ${visibleFor(cfg.columns, (S.user || {}).role).map((c) => `<td class="${c.cls || ''}">${c.render(r)}</td>`).join('')}
         <td class="actions"><div class="row-actions">${rowActions(endpoint, r)}</div></td>
-      </tr>`).join('')}</tbody></table>`;
+      </tr>`).join('')}</tbody></table>${cfg.endpoint === 'materials' ? materialMobileCards(rows) : ''}`;
     bindRowActions(body, endpoint);
   }
 }

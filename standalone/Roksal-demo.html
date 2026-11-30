@@ -1540,6 +1540,21 @@ body.touch-big .day-outbox { font-size: 15px; padding: 14px 16px; }
   .fr-check-num { width: 68px; }
 }
 
+/* Skladišče: na telefonu je stanje vidno brez vodoravnega pomikanja. */
+.material-mobile { display: none; }
+@media (max-width: 760px) {
+  .material-desktop-table { display: none; }
+  .material-mobile { display: grid; gap: 10px; padding: 6px 0; }
+  .material-mobile-card { min-width: 0; border: 1px solid var(--line); border-radius: 12px; padding: 14px; background: var(--panel); }
+  .material-mobile-card h3 { font-size: 15px; line-height: 1.3; margin: 0 0 4px; overflow-wrap: anywhere; }
+  .material-mobile-card .sub { color: var(--ink-soft); font-size: 12px; overflow-wrap: anywhere; }
+  .material-mobile-stock { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 12px; font-weight: 600; }
+  .material-mobile-stock [data-stock] { min-width: 44px !important; min-height: 44px !important; }
+  .material-mobile-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; color: var(--ink-soft); font-size: 12px; }
+  .material-mobile-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .material-mobile-actions button { min-height: 44px; }
+}
+
 </style>
 </head>
 <body>
@@ -12233,6 +12248,18 @@ function stockCell(m) {
   </div>`;
 }
 
+// Enak vir kartic se uporablja pri prvem izrisu in ponovnem prikazu po popravku zaloge.
+function materialMobileCards(rows) {
+  const role = (S.user || {}).role;
+  return `<div class="material-mobile" aria-label="Materiali in zaloga">${rows.map((r) => `
+    <article class="material-mobile-card" data-material-card="${r.id}">
+      <div class="material-mobile-top"><div><h3>${esc(r.name)}</h3><div class="sub">${esc(r.sku || 'Brez kode')} · ${esc(r.category || 'Brez kategorije')}</div></div></div>
+      <div class="material-mobile-stock"><span>Zaloga</span>${stockCell(r)}</div>
+      <div class="material-mobile-meta"><span>Minimum: ${num(r.min_stock)} ${esc(r.unit)}</span>${role !== 'monter' ? `<span>Cena: ${money2(r.price)} / ${esc(r.unit)}</span>` : ''}</div>
+      ${rowActions('materials', r) ? `<div class="material-mobile-actions">${rowActions('materials', r)}</div>` : ''}
+    </article>`).join('')}</div>`;
+}
+
 // ── seznam (generična stran) ─────────────────────────────────────────────────
 // ── akcije v vrstici tabele (en vir za oba izrisa) ─────────────────────────
 function rowActions(endpoint, r) {
@@ -12523,12 +12550,12 @@ async function renderListPage(cfg) {
       return;
     }
 
-    body.innerHTML = `<table class="tbl">
+    body.innerHTML = `<table class="tbl ${cfg.endpoint === 'materials' ? 'material-desktop-table' : ''}">
       <thead><tr>${visibleFor(cfg.columns, (S.user || {}).role).map((c) => `<th ${c.cls ? `style="text-align:right"` : ''}>${esc(c.label)}</th>`).join('')}<th></th></tr></thead>
       <tbody>${rows.map((r) => `<tr data-row="${r.id}">
         ${visibleFor(cfg.columns, (S.user || {}).role).map((c) => `<td class="${c.cls || ''}">${c.render(r)}</td>`).join('')}
         <td class="actions"><div class="row-actions">${rowActions(cfg.endpoint, r)}</div></td>
-      </tr>`).join('')}</tbody></table>`;
+      </tr>`).join('')}</tbody></table>${cfg.endpoint === 'materials' ? materialMobileCards(rows) : ''}`;
 
     bindRowActions(body, cfg.endpoint);
     if (typeof cfg.afterDraw === 'function') cfg.afterDraw(body);
@@ -13270,12 +13297,12 @@ function redrawList(endpoint) {
     });
     if (!rows.length) { renderListPage(cfg); return; }
     rows = sortRows(endpoint, rows);
-    body.innerHTML = `<table class="tbl">
+    body.innerHTML = `<table class="tbl ${cfg.endpoint === 'materials' ? 'material-desktop-table' : ''}">
       <thead><tr>${visibleFor(cfg.columns, (S.user || {}).role).map((c) => `<th ${c.cls ? 'style="text-align:right"' : ''}>${esc(c.label)}</th>`).join('')}<th></th></tr></thead>
       <tbody>${rows.map((r) => `<tr data-row="${r.id}">
         ${visibleFor(cfg.columns, (S.user || {}).role).map((c) => `<td class="${c.cls || ''}">${c.render(r)}</td>`).join('')}
         <td class="actions"><div class="row-actions">${rowActions(endpoint, r)}</div></td>
-      </tr>`).join('')}</tbody></table>`;
+      </tr>`).join('')}</tbody></table>${cfg.endpoint === 'materials' ? materialMobileCards(rows) : ''}`;
     bindRowActions(body, endpoint);
   }
 }

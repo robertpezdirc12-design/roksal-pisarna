@@ -36,5 +36,9 @@ async function call(path,token,method='GET',body){const r=await fetch(BASE+'/api
   const [a,b]=await Promise.all([call('/public/quote/'+rt+'/accept',null,'POST',{name:'Test Stranka',confirm_typed:true,terms_hash:old}),call(`/quotes/${race.id}`,token,'PUT',{notes:'spremenjeno'})]);
   assert((a.status===200 && b.status===409)||(a.status===409 && b.status===200),`tekma potrditev/urejanje: ${a.status}/${b.status}`);
  }
+ // čiščenje: demo baza se ne sme polniti s testnimi načrti in projekti
+ await call('/drawings/'+drawing.id,token,'DELETE');
+ await call('/projects/'+project.id,token,'DELETE');
+ await call('/clients/'+client.id,token,'DELETE');
  console.log('✅ Ponudba: zastarela vsebina, kupec in projekt zavrnjeni; posnetek ostane nespremenjen.');
 })().catch(e=>{console.error(e);process.exitCode=1});

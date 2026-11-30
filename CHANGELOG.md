@@ -5,6 +5,14 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.34.1 — 29. 11. 2026
+**Notranje: testi ne puščajo več smeti v demo bazi.**
+
+- `tests/quote-terms.test.js` je za seboj ustvarjal načrt, projekt in stranko, ki so ostali v demo bazi — zdaj jih ob koncu pobriše. V demu so po več zagonih nastajali načrti z imenom »Načrt 9dbaec87…«, ki jih uporabnik vidi kot prazne kartice.
+- Demo baza je osvežena iz semena (`db.js → seed()`): 4 uporabniki, 10 strank, 11 projektov, 8 ponudb, 3 načrti, 2 meritvi, 4 odrezki s police — brez testnih ostankov.
+- Nov `scripts/demo-reset.sh`: ustavi strežnik, zavrže demo bazo in jo znova naloži iz semena (uporabno po vsaki daljši testni seriji).
+- Brez sprememb v izračunu ali videzu.
+
 ## v3.34.0 — 29. 11. 2026
 **P2-6: skupni rezi glava–rep pri 45° zaključkih.**
 

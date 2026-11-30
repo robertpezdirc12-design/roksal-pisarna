@@ -15574,8 +15574,8 @@ async function renderClients() {
           const openAmount = invs.filter((i) => i.status !== 'placan').reduce((s2, i) => s2 + Number(i.amount || 0), 0);
           if (!invs.length) return '';
           return `<div class="lines" style="border-top:1px solid var(--line);padding-top:9px;margin-top:2px">
-            <div>${icon('receipt')} ${invs.length} ${invs.length === 1 ? 'račun' : 'računov'} · odprto ${money(openAmount)}
-              ${late.length ? `<span class="badge b-red" style="margin-left:6px">${late.length} zapadlih</span>` : ''}</div>
+            <div>${icon('receipt')} ${plural(invs.length, 'račun', 'računa', 'računi', 'računov')} · odprto ${money(openAmount)}
+              ${late.length ? `<span class="badge b-red" style="margin-left:6px">${late.length} ${late.length === 1 ? 'zapadel' : late.length === 2 ? 'zapadla' : 'zapadlih'}</span>` : ''}</div>
           </div>`;
         })()}
         <div class="foot">

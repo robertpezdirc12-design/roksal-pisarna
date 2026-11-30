@@ -66,6 +66,188 @@ const SK_STATUS = {
 
 const SK_DEFAULTS = () => ({ px_per_m: 60, grid_cm: 25, snap: true, grid: true });
 
+// ── v3.23: KATALOG ŠABLON ───────────────────────────────────────────────────
+// Monter ne začne s praznim listom: izbere šablono, ta vstavi obris, deske,
+// stebre, kote in opombo s pravili. Nato popravi 2–3 mere z metra.
+const skEl = {
+  rect: (x1, y1, x2, y2) => ({ type: 'rect', x1, y1, x2, y2 }),
+  line: (x1, y1, x2, y2) => ({ type: 'line', x1, y1, x2, y2 }),
+  board: (x1, y1, x2, y2, w = 150) => ({ type: 'board', x1, y1, x2, y2, w, nolegend: true, thin: true }),
+  dim: (x1, y1, x2, y2, value) => ({ type: 'dim', x1, y1, x2, y2, value }),
+  post: (x, y) => ({ type: 'post', x, y }),
+  text: (x, y, text) => ({ type: 'text', x, y, text }),
+  sym: (x, y, kind) => ({ type: 'symbol', x, y, kind }),
+};
+
+const SK_TEMPLATES = [
+  {
+    key: 'terasa43', label: 'Terasa 4 × 3 m', icon: '▭', system: 'terasa',
+    brings: 'obris 400 × 300 · deske 15 cm · koti · reža 6 mm ob zidu · padec 1 cm/m',
+    notes: 'Terasa 4 × 3 m: reža 6 mm ob zidu, padec ≥ 1 cm/m, V1 na vsakem križišču.',
+    build(k, ox, oy) {
+      const W = 400, H = 300, els = [];
+      els.push(skEl.rect(ox, oy, ox + W * k, oy + H * k));
+      for (let y = 7.5; y < H; y += 15) els.push(skEl.board(ox, oy + y * k, ox + W * k, oy + y * k));
+      els.push(skEl.dim(ox, oy + H * k + 30, ox + W * k, oy + H * k + 30, W));
+      els.push(skEl.dim(ox - 36, oy, ox - 36, oy + H * k, H));
+      els.push(skEl.text(ox, oy - 12, 'reža 6 mm ob zidu · padec ≥ 1 cm/m'));
+      return { els, maxCm: W + 90 };
+    },
+  },
+  {
+    key: 'terasa64', label: 'Terasa 6 × 4 m (z spojem)', icon: '▬', system: 'terasa',
+    brings: 'obris 600 × 400 · dve polji desk · dolžinski spoj · alu cev +3 cm',
+    notes: 'Dolžinski spoj: dve deski nasprotno, alu cev 3 cm daljša; V3 na vsakem stiku letve.',
+    build(k, ox, oy) {
+      const W = 600, H = 400, els = [];
+      els.push(skEl.rect(ox, oy, ox + W * k, oy + H * k));
+      for (let y = 7.5; y < H; y += 15) {
+        els.push(skEl.board(ox, oy + y * k, ox + 300 * k - 3, oy + y * k));
+        els.push(skEl.board(ox + 300 * k + 3, oy + y * k, ox + W * k, oy + y * k));
+      }
+      els.push(skEl.line(ox + 300 * k, oy, ox + 300 * k, oy + H * k));
+      els.push(skEl.dim(ox, oy + H * k + 30, ox + W * k, oy + H * k + 30, W));
+      els.push(skEl.dim(ox - 36, oy, ox - 36, oy + H * k, H));
+      els.push(skEl.text(ox, oy - 12, 'dolžinski spoj: deski nasprotno, alu cev +3 cm'));
+      return { els, maxCm: W + 90 };
+    },
+  },
+  {
+    key: 'ograja8', label: 'Ograja 8 m ravna', icon: '│', system: 'ograja',
+    brings: 'linija 800 cm · stebri na 130 cm · kot 800 · ročaj na 50 cm',
+    notes: 'Ograja 8 m: stebri ≤ 130 cm, ročaj na 50 cm, V4 vidno / V7 skrito (romb).',
+    build(k, ox, oy) {
+      const L = 800, els = [];
+      els.push(skEl.line(ox, oy, ox + L * k, oy));
+      for (let x = 0; x <= L; x += 130) els.push(skEl.post(ox + x * k, oy));
+      if (L % 130) els.push(skEl.post(ox + L * k, oy));
+      els.push(skEl.dim(ox, oy + 34, ox + L * k, oy + 34, L));
+      els.push(skEl.text(ox, oy - 16, 'stebri na 130 cm · ročaj na 50 cm · V4 vidno / V7 skrito'));
+      return { els, maxCm: L + 70 };
+    },
+  },
+  {
+    key: 'ograja90', label: 'Ograja z lomom 90°', icon: '⌐', system: 'ograja',
+    brings: 'dve liniji 600 + 400 · vogalni steber · koti · opozorilo za kot',
+    notes: 'Lom 90°: vogalni steber je skupen, v kotu 1 mm reža; stebri ≤ 130 cm.',
+    build(k, ox, oy) {
+      const A = 600, B = 400, els = [];
+      els.push(skEl.line(ox, oy, ox + A * k, oy));
+      els.push(skEl.line(ox + A * k, oy, ox + A * k, oy + B * k));
+      for (let x = 0; x <= A; x += 130) els.push(skEl.post(ox + x * k, oy));
+      for (let y = 130; y <= B; y += 130) els.push(skEl.post(ox + A * k, oy + y * k));
+      els.push(skEl.dim(ox, oy + 34, ox + A * k, oy + 34, A));
+      els.push(skEl.dim(ox + A * k + 34, oy, ox + A * k + 34, oy + B * k, B));
+      els.push(skEl.text(ox, oy - 16, 'vogalni steber skupen · v kotu 1 mm reža'));
+      return { els, maxCm: A + 90 };
+    },
+  },
+  {
+    key: 'stopnice5', label: 'Stopnice 5 stopnic', icon: '⌷', system: 'terasa',
+    brings: '5 stopnic 17/30 · 2 nosilca · kot višine in gaza',
+    notes: 'Stopnice: višina 17 cm, gaz 30 cm, V1 na vsakem nosilcu, ročaj ob stopnicah.',
+    build(k, ox, oy) {
+      const n = 5, g = 30, r = 17, els = [];
+      for (let i = 0; i < n; i++) {
+        const x0 = ox + i * g * k, y0 = oy + (n - 1 - i) * r * k;
+        els.push(skEl.rect(x0, y0, x0 + g * k, y0 + r * k));
+      }
+      els.push(skEl.line(ox, oy + n * r * k, ox + n * g * k, oy + n * r * k));
+      els.push(skEl.dim(ox, oy + n * r * k + 28, ox + n * g * k, oy + n * r * k + 28, n * g));
+      els.push(skEl.dim(ox - 34, oy, ox - 34, oy + n * r * k, n * r));
+      els.push(skEl.text(ox, oy - 12, '5 stopnic · višina 17 cm · gaz 30 cm · 2 nosilca'));
+      return { els, maxCm: n * g + 90 };
+    },
+  },
+  {
+    key: 'klop2', label: 'Klop 2 m', icon: '▤', system: 'terasa',
+    brings: 'sedišče 200 × 45 · naslon · noge · reža 5 mm',
+    notes: 'Klop 2 m: 3 deske 150×25, reža 5 mm, V1 na vsaki nogi.',
+    build(k, ox, oy) {
+      const L = 200, D = 45, els = [];
+      els.push(skEl.rect(ox, oy, ox + L * k, oy + D * k));
+      els.push(skEl.line(ox, oy - 28 * k, ox + L * k, oy - 28 * k));
+      els.push(skEl.post(ox + 20 * k, oy + D * k));
+      els.push(skEl.post(ox + (L - 20) * k, oy + D * k));
+      els.push(skEl.dim(ox, oy + D * k + 28, ox + L * k, oy + D * k + 28, L));
+      els.push(skEl.text(ox, oy - 38 * k, '3 deske 150×25 · reža 5 mm · naslon 28 cm'));
+      return { els, maxCm: L + 60 };
+    },
+  },
+  {
+    key: 'fasadaOkno', label: 'Fasada z odprtino', icon: '◫', system: 'fasada',
+    brings: 'stena 600 × 300 · okno · morale na 75 cm · klip',
+    notes: 'Fasada: morale 40×60 na 70–80 cm, klip V6, odprtino odštej od površine.',
+    build(k, ox, oy) {
+      const W = 600, H = 300, els = [];
+      els.push(skEl.rect(ox, oy, ox + W * k, oy + H * k));
+      els.push(skEl.rect(ox + 200 * k, oy + 110 * k, ox + 320 * k, oy + 230 * k));
+      for (let x = 0; x <= W; x += 75) els.push(skEl.line(ox + x * k, oy, ox + x * k, oy + H * k));
+      els.push(skEl.dim(ox, oy + H * k + 30, ox + W * k, oy + H * k + 30, W));
+      els.push(skEl.dim(ox - 36, oy, ox - 36, oy + H * k, H));
+      els.push(skEl.text(ox, oy - 12, 'morale na 75 cm · klip V6 · odprtina 120 × 120 cm'));
+      return { els, maxCm: W + 90 };
+    },
+  },
+  {
+    key: 'napusc', label: 'Napušč / pergola', icon: '▱', system: 'napusc',
+    brings: 'strop 500 × 300 · nosilci na 40 cm · kapnica',
+    notes: 'Napušč: nosilci na 40 cm, kapnica, padec stran od hiše.',
+    build(k, ox, oy) {
+      const W = 500, H = 300, els = [];
+      els.push(skEl.rect(ox, oy, ox + W * k, oy + H * k));
+      for (let y = 0; y <= H; y += 40) els.push(skEl.line(ox, oy + y * k, ox + W * k, oy + y * k));
+      els.push(skEl.line(ox, oy + H * k, ox + W * k, oy + H * k));
+      els.push(skEl.dim(ox, oy + H * k + 30, ox + W * k, oy + H * k + 30, W));
+      els.push(skEl.dim(ox - 36, oy, ox - 36, oy + H * k, H));
+      els.push(skEl.text(ox, oy - 12, 'nosilci na 40 cm · kapnica spredaj · padec stran od hiše'));
+      return { els, maxCm: W + 90 };
+    },
+  },
+  {
+    key: 'prazna', label: 'Prazna mreža', icon: '▦', system: 'ograja',
+    brings: 'nič — za posebne primere, rišeš s prstom',
+    notes: '',
+    build() { return { els: [], maxCm: 400 }; },
+  },
+];
+
+// šablona se prilega listu: izbere merilo iz nabora in obris centrira
+function skApplyTemplate(key) {
+  const t = SK_TEMPLATES.find((x) => x.key === key);
+  if (!t) return;
+  if (SK.elements.length && typeof confirm === 'function' && !confirm('Zamenjam vsebino risbe s šablono »' + t.label + '«?')) return;
+  const stage = document.getElementById('sk-stage');
+  const sw = (stage && stage.clientWidth) || 900;
+  const probe = t.build(1, 0, 0);
+  const fit = Math.max(20, Math.min(120, Math.floor((sw - 110) / (probe.maxCm / 100))));
+  const scale = [30, 40, 60, 80, 100].reduce((a, b) => (Math.abs(b - fit) < Math.abs(a - fit) ? b : a), 60);
+  SK.setup.px_per_m = scale;
+  const k = scale / 100;
+  const ox = Math.max(48, (sw - probe.maxCm * k) / 2);
+  const oy = 96;
+  const out = t.build(k, ox, oy);
+  SK.elements = out.els;
+  SK.redo = [];
+  SK.system = t.system || SK.system;
+  if (t.notes) SK.notes = t.notes;
+  // naslov: prevzemi ime šablone, razen če je uporabnik vpisal svojega
+  if (!SK.title || SK_TEMPLATES.some((x) => x.label === SK.title)) SK.title = t.label;
+  const sysSel = document.getElementById('sk-system');
+  if (sysSel) sysSel.value = SK.system;
+  const ttl = document.getElementById('sk-title');
+  if (ttl) ttl.value = SK.title;
+  const sc = document.getElementById('sk-scale');
+  if (sc) sc.value = String(scale);
+  const nts = document.getElementById('sk-notes');
+  if (nts && t.notes) nts.value = t.notes;
+  skPaint();
+  skPaintSummary();
+  if (typeof toast === 'function') toast(`Šablona »${t.label}« vstavljena — popravi mere z metra.`, 'ok');
+}
+
+
+
 // ── vstopna točka ──────────────────────────────────────────────────────────
 async function renderSketch() {
   const view = document.getElementById('view');
@@ -99,6 +281,11 @@ async function renderSketch() {
           <button class="sk-tool sk-undo" id="sk-undo" title="Razveljavi">↶</button>
           <button class="sk-tool sk-undo" id="sk-redo" title="Ponovi">↷</button>
           <button class="sk-tool sk-clear" id="sk-clear" title="Počisti risbo">🗑</button>
+        </div>
+        <div class="sk-tpl-band" id="sk-tpl">
+          <span class="sk-tpl-lbl">Šablona:</span>
+          ${SK_TEMPLATES.map((t) => `<button class="sk-tpl" data-tpl="${t.key}" title="${esc(t.brings)}">
+            <span class="ico">${t.icon}</span><span>${t.label}</span></button>`).join('')}
         </div>
         <div class="sk-subbar">
           <label class="sk-mini">Simbol:
@@ -232,6 +419,7 @@ function skBind(projects) {
     const svg = document.getElementById('sk-svg');
     if (svg) svg.style.cursor = SK.tool === 'erase' ? 'not-allowed' : 'crosshair';
   });
+  on('#sk-tpl [data-tpl]', 'click', (e) => { e.preventDefault(); skApplyTemplate(e.currentTarget.dataset.tpl); });
   on('#sk-symbol', 'change', (e) => { SK.symbol = e.currentTarget.value; });
   on('#sk-grid', 'change', (e) => {
     const v = Number(e.currentTarget.value);
@@ -431,9 +619,10 @@ function skRender(el, i, live) {
         <text x="${x + 5}" y="${y + 16}" font-size="11.5" fill="#78716c">${skNum(skCm(w))} × ${skNum(skCm(h))} cm</text>`;
     }
     case 'board': {
-      const wpx = Math.max(5, skPx((el.w || 140) / 10));
-      return `<line ${op} x1="${el.x1}" y1="${el.y1}" x2="${el.x2}" y2="${el.y2}" stroke="#b45309" stroke-width="${wpx}" stroke-linecap="butt" opacity=".82"/>
-        <text x="${(el.x1 + el.x2) / 2}" y="${(el.y1 + el.y2) / 2 - wpx / 2 - 4}" font-size="11" fill="#92400e" text-anchor="middle">deska ${skNum(skCm(Math.hypot(el.x2 - el.x1, el.y2 - el.y1)))} cm</text>`;
+      // v3.23: v šablonah je deska tanka črta (vzorec desk), sicer polna deska
+      const wpx = el.thin ? 1.1 : Math.max(5, skPx((el.w || 140) / 10));
+      return `<line ${op} x1="${el.x1}" y1="${el.y1}" x2="${el.x2}" y2="${el.y2}" stroke="#b45309" stroke-width="${wpx}" stroke-linecap="butt" opacity="${el.thin ? '.5' : '.82'}"/>
+        ${el.nolegend ? '' : `<text x="${(el.x1 + el.x2) / 2}" y="${(el.y1 + el.y2) / 2 - wpx / 2 - 4}" font-size="11" fill="#92400e" text-anchor="middle">deska ${skNum(skCm(Math.hypot(el.x2 - el.x1, el.y2 - el.y1)))} cm</text>`}`;
     }
     case 'post':
       return `<rect ${op} x="${el.x - 6}" y="${el.y - 6}" width="12" height="12" rx="2" fill="#1c1917" stroke="#fff" stroke-width="1.5"/>

@@ -5,6 +5,34 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.23.0 — 30. 11. 2026
+
+**Katalog šablon v skici s terena** — monter ne začne več s praznim listom: izbere
+šablono in ima v enem kliku obris, deske, stebre, kote in opombo s pravili.
+
+### Devet šablon (`SK_TEMPLATES`)
+| Šablona | Kaj vstavi | Kaj prinese s seboj |
+|---|---|---|
+| Terasa 4 × 3 m | obris 400 × 300, 20 desk | koti, reža 6 mm ob zidu, padec 1 cm/m |
+| Terasa 6 × 4 m (z spojem) | obris 600 × 400, dve polji desk | dolžinski spoj, alu cev +3 cm |
+| Ograja 8 m ravna | linija 800, stebri na 130 cm | kot 800, ročaj na 50 cm, V4 / V7 |
+| Ograja z lomom 90° | dve liniji 600 + 400, vogalni steber | 1 mm reža v kotu, stebri ≤ 130 cm |
+| Stopnice 5 stopnic | 5 stopnic, tla | 17 / 30 cm, V1 na vsakem nosilcu |
+| Klop 2 m | sedišče 200 × 45, naslon, noge | 3 deske 150×25, reža 5 mm |
+| Fasada z odprtino | stena 600 × 300 + okno, morale | morale na 75 cm, klip V6, odštej odprtino |
+| Napušč / pergola | strop 500 × 300, nosilci | nosilci na 40 cm, kapnica |
+| Prazna mreža | — | za posebne primere |
+
+### Kako deluje
+- Trak **»Šablona:«** nad risalnim listom — 9 velikih gumbov (46 px, na telefonu 56 px),
+  berljivih tudi z rokavicami; vsak gumb ima namig »kaj prinese«.
+- Ob kliku se **merilo samodejno prilega listu** (30–100 px/m), obris se centrira.
+- Šablona napolni **naziv, sistem in opombo s terena** s pravili (npr. »reža 6 mm ob zidu,
+  padec ≥ 1 cm/m, V1 na vsakem križišču«), da pisarna dobi iste številke kot monter.
+- Deske so v šabloni narisane kot tanek vzorec (20–27 črt), da tloris ostane berljiv;
+  povzetek takoj pokaže »Deske 20 · skupaj 8000 cm«.
+- Če je na listu že kaj narisanega, aplikacija pred zamenjavo vpraša.
+
 ## v3.22.0 — 30. 11. 2026
 
 Register profilov usklajen s programom Roksal in **sloj pritrdil na delavniški risbi**:

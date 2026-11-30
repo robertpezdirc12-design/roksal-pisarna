@@ -5,6 +5,43 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.27.0 — 29. 11. 2026
+
+**Specifikacija materiala** — samostojen dokument formata A4, ki gre lahko stranki ali
+na mizo v delavnico, ne da bi moral kdorkoli prepisovati številke. Tretja od štirih
+načrtovanih točk (sledi: shrani in nadaljuj s kodo).
+
+### Kaj je na dokumentu (2 lista A4 pokončno)
+1. **Glava** — ROKSAL · WoodCore, **številka specifikacije** (npr. `SP-ORG-3011-296`),
+   datum, sistem; podnaslov z naročilom, kupcem in monterjem.
+2. **Izmera in izračun** — vse mere, ki so bile vnesene, in izračun: kosi, obseg,
+   površina v m², palice, odpad %, masa, material, montaža, skupaj (ocena).
+3. **Pravila montaže** — ista pravila R1–R6 kot na zaslonu, z ✓ oz. ⚠ in kratkim virom.
+4. **Naročilo materiala** — koda, artikel, minimum, **naroči** (zaokroženo na pakiranje),
+   skupaj kosov; pod tabelo **pritrdila in svedri** (V2/V4/V5 … kje, razmak, sveder).
+5. **Masa pošiljke** — palice, masa palic, drobne postavke.
+6. **Opombe in podpisi** — pakiranja so predpostavka (»potrdi pri dobavitelju«), masa je
+   masa palic, pravilnik ni statični izračun; črti za »Izmeril / monter« in »Naročnik«.
+
+### Povezava z risbo
+- Risba in specifikacija nosita **isto številko** — v naslovnem bloku risbe je nova vrstica
+  »Specifikacija« (naslovni blok je zato gostejši, a še vedno nad črto žiga).
+
+### Kako se uporablja
+- V 3. koraku Načina Monter sta dva gumba: **Specifikacija — natisni / shrani PDF** in
+  **Prenesi specifikacijo (HTML, brez signala)**; prejšnji »Natisni risbo A4« ostane.
+- Dokument je samostojna HTML stran z vgrajenim CSS — brez knjižnic, brez interneta,
+  tisk prek pogovora brskalnika (»Shrani kot PDF«).
+
+### Testi
+- Nov `tests/specifikacija.test.js` (8 sklopov): glava in številka, izmera + izračun,
+  pravila z ✓/⚠, naročilo (naroči ≥ min), pritrdila = model, masa, **PDF natanko 2 strani**,
+  ista številka na risbi, prenos HTML (10 kB), terasa z lastno številko in predlogom 35 cm.
+- Regresija: `pravila-pakiranja`, `nacin-monter`, `risba-oznake`, `risba-pritrdila`,
+  `stopnice-klop`, `sablone`, `demo-vloge`, `smoke-test.js` — vse zeleno.
+
+---
+
 ## v3.26.1 — 29. 11. 2026
 
 **Razmik nosilcev: predlog aplikacije + tri hitre izbire** (odgovor na vprašanje

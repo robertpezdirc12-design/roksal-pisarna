@@ -266,6 +266,8 @@ function moStep3() {
         <div id="mo-preview">${moPreviewSvg()}</div>
         <div id="mo-sum">${moSummary()}</div>
         <div class="mo-actions mo-actions-col">
+          <button class="btn btn-ghost btn-block btn-lg" id="mo-spec">Specifikacija — natisni / shrani PDF</button>
+          <button class="btn btn-ghost btn-block" id="mo-spec-html">Prenesi specifikacijo (HTML, brez signala)</button>
           <button class="btn btn-ghost btn-block btn-lg" id="mo-print">Natisni risbo A4</button>
           <button class="btn btn-ghost btn-block" id="mo-svg">Prenesi SVG (deluje tudi brez signala)</button>
           <button class="btn btn-ghost btn-block" id="mo-copy">Kopiraj povzetek</button>
@@ -395,6 +397,10 @@ function moBindBody() {
   // zaključek, tisk, izvoz
   const fin = document.getElementById('mo-finish');
   if (fin) fin.addEventListener('click', moSave);
+  const sp = document.getElementById('mo-spec');
+  if (sp) sp.addEventListener('click', moSpecPrint);
+  const sph = document.getElementById('mo-spec-html');
+  if (sph) sph.addEventListener('click', moSpecDownload);
   const pr = document.getElementById('mo-print');
   if (pr) pr.addEventListener('click', moPrint);
   const sv = document.getElementById('mo-svg');
@@ -460,6 +466,27 @@ function moDrawing() {
     project_id: MO.project_id || '',
   };
   return { d, m: wsCompute(d) };
+}
+
+// v3.27: podatki, ki jih specifikacija potrebuje (naročilo, kupec, monter)
+function moSpecCtx() {
+  const proj = (S.data && S.data.projects || []).find((p) => String(p.id) === String(MO.project_id));
+  const client = (S.data && S.data.clients || []).find((c) => String(c.id) === String(proj && proj.client_id));
+  const u = (S.user && (S.user.name || S.user.email)) || '';
+  return { project: proj ? proj.title : '', client: client ? client.name : '', monter: u };
+}
+
+function moSpecPrint() {
+  const { d, m } = moDrawing();
+  if (!m) return toast('Najprej vnesi mere.', 'err');
+  wsPrintSpec(d, m, moSpecCtx());
+  toast('Specifikacija je odprta — v pogovoru za tisk izberi »Shrani kot PDF«.', 'ok');
+}
+
+function moSpecDownload() {
+  const { d, m } = moDrawing();
+  if (!m) return toast('Najprej vnesi mere.', 'err');
+  wsDownloadSpec(d, m, moSpecCtx());
 }
 
 function moPrint() {

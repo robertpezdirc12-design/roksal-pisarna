@@ -84,7 +84,7 @@ const WS_SYSTEMS = {
   terasa: {
     label: 'Terasa', kind: 'deck',
     dims: { l: 'Dolžina (cm)', h: 'Globina (cm)', s: 'Razmik nosilcev (cm)' },
-    defaults: { length_cm: 600, height_cm: 400, post_spacing: 40, board_w: 150, board_gap: 5, post_size: 30, board_dir: 'vzdolz' },
+    defaults: { length_cm: 600, height_cm: 400, post_spacing: 35, board_w: 150, board_gap: 5, post_size: 30, board_dir: 'vzdolz' },
     montaza: { unit: 'm²', price: 25 },
   },
   fasada: {
@@ -246,6 +246,15 @@ function wsRules(d, m) {
 // OPOMBA: velikosti pakiranj so PREDPOSTAVKA (200/100, 50/25 …). V aplikaciji
 // so označene z † in jih je treba potrditi pri dobavitelju, preden se uporabijo
 // za resnično naročilo.
+// Predlagani razmiki (cm) za monterja: aplikacija ponudi standard, monter izbere.
+// `ok` je vrednost, ki jo aplikacija nastavi sama (predlog); `list` so hitre izbire.
+const WS_SPACING_PRESET = {
+  terasa: { ok: 35, list: [33, 35, 38, 40], note: 'Predlog 35 cm. Priporočilo 33–35 cm, dovoljeno do 38 cm; 40 cm = opozorilo.' },
+  ograja: { ok: 133, list: [120, 133, 145], note: 'Predlog 133 cm. Prečno 133–145 cm, pokončno do 200 cm.' },
+  fasada: { ok: 50, list: [50, 80, 100], note: 'Predlog 50 cm (polna deska). Romb do 80 cm, Kubo do 100 cm.' },
+  napusc: { ok: 35, list: [33, 35, 40], note: 'Predlog 35 cm. Priporočilo 33–35 cm, dovoljeno do 38 cm.' },
+};
+
 const WS_PACK = {
   spona:     { pack: 200, half: 100 },
   vijak39:   { pack: 200, half: 100 },

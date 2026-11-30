@@ -5,6 +5,27 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.26.1 — 29. 11. 2026
+
+**Razmik nosilcev: predlog aplikacije + tri hitre izbire** (odgovor na vprašanje
+»ali monter sam prilagaja razmike ali naj jih pripravi aplikacija«).
+
+- **Aplikacija predlaga standard** — pri terasi se mere odprejo s **35 cm** (prej 40 cm);
+  pri ograji s **133 cm**, pri fasadi s **50 cm**. Monterju ni treba ničesar računati.
+- **Tri (do štiri) hitre izbire** pod poljem: terasa **33 / 35 / 38 / 40 cm**,
+  ograja **120 / 133 / 145 cm**, fasada **50 / 80 / 100 cm**; predlog je označen.
+- Pod izbiro je ena vrstica razlage: »Priporočilo 33–35 cm, dovoljeno do 38 cm;
+  40 cm = opozorilo.« Vrednost nad mejo ostane mogoča (monter vidi situacijo),
+  a pravilnik R2 jo obarva oranžno.
+- Popravek: na telefonu so bila polja z merami v dveh kolonah in so se številke
+  odrezale — zdaj je pri ≤ 560 px **ena kolona** s polno širino.
+
+Testi: `pravila-pakiranja` (predlog 35 cm brez opozorila, izbira 40 cm → opozorilo,
+hitre izbire 33/35/38/40), `nacin-monter`, `risba-pritrdila`, `risba-oznake`,
+`stopnice-klop`, `sablone`, `smoke-test.js` — vse zeleno.
+
+---
+
 ## v3.26.0 — 29. 11. 2026
 
 **Pravila WoodCore in naročilo materiala** — monterju na terenu in prodajalcu v pisarni

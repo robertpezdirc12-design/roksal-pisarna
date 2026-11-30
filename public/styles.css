@@ -1578,6 +1578,8 @@ body.touch-big .day-outbox { font-size: 15px; padding: 14px 16px; }
 .mo-sys-btn:hover { border-color: #b45309; background: #fff7ed; }
 .mo-sys-btn.on { border-color: #b45309; background: #fff7ed; box-shadow: 0 0 0 2px rgba(180,83,9,.12); }
 .mo-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 14px; }
+.mo-field { min-width: 0; }
+@media (max-width: 560px) { .mo-fields { grid-template-columns: 1fr; } }
 .mo-field { display: flex; flex-direction: column; gap: 5px; }
 .mo-field.span2 { grid-column: 1 / -1; }
 .mo-field label { font-size: 12.5px; font-weight: 600; color: #57534e; }
@@ -1599,6 +1601,18 @@ body.touch-big .day-outbox { font-size: 15px; padding: 14px 16px; }
 .mo-kpi b { font-size: 15px; }
 
 /* ── v3.26: pravila WoodCore in naročilo po pakiranjih ───────────────────── */
+/* hitre izbire razmika (v3.26.1) */
+.mo-sp { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.mo-sp button { display: inline-flex; align-items: center; gap: 5px; min-height: 44px; padding: 0 12px;
+  border: 1px solid #e7e3de; background: #fff; border-radius: 999px; font: inherit; font-size: 13px;
+  font-weight: 600; color: #44403c; cursor: pointer; }
+.mo-sp button em { font-style: normal; font-weight: 500; font-size: 11px; color: #78716c; }
+.mo-sp button:hover { border-color: #cfc9c2; }
+.mo-sp button.on { background: #1f3d2b; border-color: #1f3d2b; color: #fff; }
+.mo-sp button.on em { color: #d6e4d9; }
+.mo-sp-note { margin-top: 7px; font-size: 11.5px; color: #78716c; line-height: 1.35; }
+@media (max-width: 720px) { .mo-sp button { min-height: 48px; } }
+
 .mo-rulescard { margin-top: 14px; }
 .mo-rules { display: grid; gap: 8px; padding: 0 14px; }
 .mo-rule { display: flex; gap: 10px; align-items: flex-start; background: #fbfaf9;

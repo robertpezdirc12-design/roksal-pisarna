@@ -131,7 +131,7 @@ function moStep2() {
         <div class="card-head"><h3>Mere z metra</h3><span class="muted">${esc(wsSys(MO.system).label)}</span></div>
         <div class="mo-fields">
           ${fields.map((f) => `
-            <div class="mo-field">
+            <div class="mo-field ${f.k === 'post_spacing' && WS_SPACING_PRESET[MO.system] ? 'span2' : ''}">
               <label>${esc(f.l)}</label>
               <div class="mo-input">
                 <button type="button" class="mo-pm" data-dec="${f.k}" data-step="${f.step}" aria-label="manj">−</button>
@@ -139,6 +139,13 @@ function moStep2() {
                        step="${f.step}" min="${f.min}" data-mo="${f.k}" />
                 <button type="button" class="mo-pm" data-inc="${f.k}" data-step="${f.step}" aria-label="več">+</button>
               </div>
+              ${f.k === 'post_spacing' && WS_SPACING_PRESET[MO.system] ? `
+              <div class="mo-sp">
+                ${WS_SPACING_PRESET[MO.system].list.map((v) => `
+                  <button type="button" class="${Number(d.post_spacing) === v ? 'on' : ''} ${v === WS_SPACING_PRESET[MO.system].ok ? 'rec' : ''}"
+                          data-sp="${v}">${v} cm${v === WS_SPACING_PRESET[MO.system].ok ? ' <em>predlog</em>' : ''}</button>`).join('')}
+              </div>
+              <div class="mo-sp-note">${esc(WS_SPACING_PRESET[MO.system].note)}</div>` : ''}
             </div>`).join('')}
           ${MO.system === 'ograja' ? `
           <div class="mo-field span2">
@@ -339,6 +346,16 @@ function moBindBody() {
       else { MO.d[k] = Number(el.value) || 0; moRefresh(); }
     });
     el.addEventListener('change', () => { if (el.dataset.mo === 'title') MO.title = el.value; });
+  });
+  body.querySelectorAll('[data-sp]').forEach((b) => {
+    b.addEventListener('click', () => {
+      const v = Number(b.dataset.sp);
+      MO.d.post_spacing = v;
+      const inp = body.querySelector('input[data-mo="post_spacing"]');
+      if (inp) inp.value = v;
+      body.querySelectorAll('[data-sp]').forEach((x) => x.classList.toggle('on', Number(x.dataset.sp) === v));
+      moRefresh();
+    });
   });
   body.querySelectorAll('[data-inc],[data-dec]').forEach((b) => {
     b.addEventListener('click', () => {

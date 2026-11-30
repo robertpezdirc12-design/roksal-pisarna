@@ -93,19 +93,45 @@ const BASE = process.env.BASE || 'http://127.0.0.1:3000';
   await page.waitForSelector('[data-sys="terasa"]', { timeout: 20000 });
   await page.click('[data-sys="terasa"]');
   await page.waitForTimeout(800);
+  // aplikacija sama predlaga 35 cm — brez opozorila
+  const preset = await page.$$eval('.mo-sp button', (e) => e.map((x) => ({ v: Number(x.dataset.sp), on: x.classList.contains('on'), rec: x.classList.contains('rec') })));
+  assert.deepStrictEqual(preset.map((x) => x.v), [33, 35, 38, 40], 'terasa ponudi 33/35/38/40 cm');
+  const rec = preset.find((x) => x.rec);
+  assert.strictEqual(rec.v, 35, 'predlog aplikacije je 35 cm');
+  assert.strictEqual(preset.find((x) => x.on).v, 35, 'privzeto je izbran predlog');
+  assert.strictEqual(await page.evaluate(() => Number(MO.d.post_spacing)), 35, 'model ima 35 cm');
+  await page.click('[data-goto="3"]');
+  await page.waitForTimeout(800);
+  assert.strictEqual(await page.$$eval('.mo-rule.bad', (e) => e.length), 0, 'pri 35 cm ni opozoril');
+  // monter izbere 40 cm → opozorilo
+  await page.click('[data-goto="2"]');
+  await page.waitForTimeout(600);
+  await page.click('.mo-sp button[data-sp="40"]');
+  await page.waitForTimeout(500);
+  assert.strictEqual(await page.evaluate(() => Number(MO.d.post_spacing)), 40, 'klik nastavi 40 cm');
   await page.click('[data-goto="3"]');
   await page.waitForTimeout(800);
   const deckBad = await page.$$eval('.mo-rule.bad', (e) => e.map((x) => x.innerText.replace(/\s+/g, ' ')));
   assert.strictEqual(deckBad.length, 1, 'pri 40 cm nosilcev je eno opozorilo');
   assert.ok(/Nosilci na 40 cm/.test(deckBad[0]), 'opozorilo navaja razmik 40 cm');
   await page.fill(inp, '600').catch(() => {});
-  console.log('  ✔ terasa: opozorilo o razmiku nosilcev (33–35 cm)');
+  console.log('  ✔ terasa: predlog 35 cm → brez opozorila; izbira 40 cm → opozorilo');
 
   // ── 7) telefon: ena kolona, brez prelivanja
+  await page.click('[data-goto="2"]');
+  await page.waitForSelector('.mo-fields', { timeout: 15000 });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(1200);
   const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   assert.ok(over <= 2, 'na telefonu ni vodoravnega prelivanja (' + over + ' px)');
+  const cols = await page.$eval('.mo-fields', (e) => getComputedStyle(e).gridTemplateColumns.split(' ').length);
+  assert.strictEqual(cols, 1, 'mere so na telefonu v eni koloni (' + cols + ')');
+  const cut = await page.$$eval('.mo-fields input[type="number"]', (e) => e.filter((x) => x.scrollWidth > x.clientWidth + 2).length);
+  assert.strictEqual(cut, 0, 'številke v poljih se ne odrežejo (' + cut + ')');
+  console.log('  ✔ telefon: ena kolona, polja s številkami cela');
+  await page.click('[data-goto="3"]');
+  await page.waitForSelector('.mo-order', { timeout: 15000 });
+  await page.waitForTimeout(600);
   const ruleW = await page.$eval('.mo-order', (e) => e.getBoundingClientRect().width);
   assert.ok(ruleW <= 390, 'tabela naročila se prilega zaslonu (' + Math.round(ruleW) + ' px)');
   console.log('  ✔ telefon (390 px): brez prelivanja, tabela ' + Math.round(ruleW) + ' px');

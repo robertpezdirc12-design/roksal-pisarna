@@ -779,7 +779,7 @@ function seedOffcuts() {
     const dr = db.prepare("SELECT id FROM drawings WHERE title LIKE 'Terasa%' LIMIT 1").get() || {};
     const rows = [
       ['nosilec', 'P40-2000', 2000, 6, 'polica A2', 'ostanek podkonstrukcije'],
-      ['deska140', 'D150-1000', 1000, 24, 'polica A1', 'ostanek desk pri terasi 34 m²'],
+      ['deska140', 'D150-1200', 1200, 8, 'polica A1', 'ostanek desk pri ograji 18 m'],
       ['letva60', 'Z45-900', 900, 4, 'polica A3', 'ostanek zaključnih letev'],
       ['steber68', 'S68-700', 700, 2, 'polica B1', 'ostanek stebrov'],
     ];

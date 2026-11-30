@@ -1695,8 +1695,10 @@ function wsCompute(d) {
   const system = WS_SYSTEMS[d.system] ? d.system : 'ograja';
   // odrezki se upoštevajo le, ko uporabnik to želi (in ko so naloženi)
   try {
-    const list = (d.use_offcuts && typeof S !== 'undefined' && S.data && Array.isArray(S.data.offcuts)) ? S.data.offcuts : [];
-    WS_OFFCUT_POOL = list.map((x) => ({ key: x.profile, len: Number(x.len_mm) || 0, qty: Number(x.qty) || 1 }));
+    // register odrezkov: v pisarni S.data.offcuts, na terenu pa MO.offcuts.rows
+    let list = (typeof S !== 'undefined' && S.data && Array.isArray(S.data.offcuts) && S.data.offcuts.length) ? S.data.offcuts : null;
+    if (!list && typeof MO !== 'undefined' && MO && MO.offcuts && Array.isArray(MO.offcuts.rows)) list = MO.offcuts.rows;
+    WS_OFFCUT_POOL = (d.use_offcuts && list) ? list.map((x) => ({ key: x.profile, len: Number(x.len_mm) || 0, qty: Number(x.qty) || 1 })) : [];
   } catch (e) { WS_OFFCUT_POOL = []; }
   const sys = wsSys(system);
   let m;

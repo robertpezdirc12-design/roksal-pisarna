@@ -5,6 +5,13 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.31.1 — 29. 11. 2026
+**Popravki po prvem preizkusu P1 (etikete, izkoristek, polica).**
+
+- **Polica odrezkov na terenu:** `wsCompute` je bral le `S.data.offcuts` (pisarna); monter je register naložil v `MO.offcuts`, zato je stikalo »uporabi odrezke s police« ostalo brez učinka. Zdaj se uporabi tudi monterjev register — demo ograja 18 m: **48 → 46 palic, 8 odrezkov (9,1 m)**, prikaz v povzetku »Iz police: 8 odrezkov · 9,1 m«.
+- **Demo polica:** sejanih je nekaj ostankov prejšnjih razrezov (nosilec 2000 × 6, deska 1200 × 8, letev 900 × 4, steber 700 × 2), da je mehanizem viden takoj po prijavi.
+- **Številke se ujemajo:** »Od tega nerabno« v izračunu je kazal 0 mm, ker je bral neobstoječe `model.wasteMm`; razrezna lista zdaj piše ostanke kot »N kosov · X m« namesto zavajajočega »N × X mm«, nerabni odpad pa tudi v odstotkih.
+
 ## v3.31.0 — 29. 11. 2026
 **P1 iz analize Kalepis (3–4): cene z enotami in javne oznake stanja + 2-minutni video.**
 

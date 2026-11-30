@@ -310,6 +310,267 @@ function wsOrder(m) {
   return lines;
 }
 
+// ── v3.33: Excel z živimi formulami (brez knjižnic in brez strežnika) ──────
+// XLSX = zip z XML. Zip pišemo sami (brez stiskanja), zato datoteka nastane tudi
+// na terenu brez povezave. Vsote so formule, ne prepisane številke.
+const WS_CRC = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; }
+  return t;
+})();
+function wsCrc32(bytes) {
+  let c = 0xFFFFFFFF;
+  for (let i = 0; i < bytes.length; i++) c = WS_CRC[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
+  return (c ^ 0xFFFFFFFF) >>> 0;
+}
+function wsZip(files) {
+  const enc = new TextEncoder();
+  const parts = [];
+  const central = [];
+  let offset = 0;
+  files.forEach((f) => {
+    const nameB = enc.encode(f.name);
+    const dataB = typeof f.data === 'string' ? enc.encode(f.data) : f.data;
+    const crc = wsCrc32(dataB);
+    const local = new Uint8Array(30 + nameB.length);
+    const dv = new DataView(local.buffer);
+    dv.setUint32(0, 0x04034b50, true);
+    dv.setUint16(4, 20, true);          // različica
+    dv.setUint16(6, 0x0800, true);      // imena v UTF-8
+    dv.setUint16(8, 0, true);           // brez stiskanja
+    dv.setUint16(10, 0, true);          // ura
+    dv.setUint16(12, 0x21, true);       // datum (1980-01-01)
+    dv.setUint32(14, crc, true);
+    dv.setUint32(18, dataB.length, true);
+    dv.setUint32(22, dataB.length, true);
+    dv.setUint16(26, nameB.length, true);
+    dv.setUint16(28, 0, true);
+    local.set(nameB, 30);
+    parts.push(local, dataB);
+    const cd = new Uint8Array(46 + nameB.length);
+    const cv = new DataView(cd.buffer);
+    cv.setUint32(0, 0x02014b50, true);
+    cv.setUint16(4, 20, true);
+    cv.setUint16(6, 20, true);
+    cv.setUint16(8, 0x0800, true);
+    cv.setUint16(10, 0, true);
+    cv.setUint16(12, 0, true);
+    cv.setUint16(14, 0x21, true);
+    cv.setUint32(16, crc, true);
+    cv.setUint32(20, dataB.length, true);
+    cv.setUint32(24, dataB.length, true);
+    cv.setUint16(28, nameB.length, true);
+    cv.setUint32(42, offset, true);
+    cd.set(nameB, 46);
+    central.push(cd);
+    offset += local.length + dataB.length;
+  });
+  const cdSize = central.reduce((a, x) => a + x.length, 0);
+  const end = new Uint8Array(22);
+  const ev = new DataView(end.buffer);
+  ev.setUint32(0, 0x06054b50, true);
+  ev.setUint16(8, files.length, true);
+  ev.setUint16(10, files.length, true);
+  ev.setUint32(12, cdSize, true);
+  ev.setUint32(16, offset, true);
+  const all = parts.concat(central, [end]);
+  const total = all.reduce((a, x) => a + x.length, 0);
+  const out = new Uint8Array(total);
+  let p = 0;
+  all.forEach((x) => { out.set(x, p); p += x.length; });
+  return out;
+}
+const wsXmlEsc = (v) => String(v == null ? '' : v)
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+function wsColName(n) {
+  let s2 = '';
+  let x = n;
+  while (x > 0) { const r = (x - 1) % 26; s2 = String.fromCharCode(65 + r) + s2; x = Math.floor((x - 1) / 26); }
+  return s2;
+}
+// rows: [[{v, f, s, t}] ...] — v = vrednost, f = formula (brez =), s = slog
+function wsSheetXml(rows, cols) {
+  const body = rows.map((cells, ri) => {
+    const r = ri + 1;
+    const cs = cells.map((c, ci) => {
+      if (!c) return '';
+      const ref = wsColName(ci + 1) + r;
+      const st = c.s ? ` s="${c.s}"` : '';
+      if (c.f) {
+        return `<c r="${ref}"${st}><f>${wsXmlEsc(c.f)}</f>${c.v != null ? `<v>${c.v}</v>` : ''}</c>`;
+      }
+      if (c.v == null || c.v === '') return `<c r="${ref}"${st}/>`;
+      if (c.t === 'str' || typeof c.v === 'string') return `<c r="${ref}"${st} t="inlineStr"><is><t>${wsXmlEsc(c.v)}</t></is></c>`;
+      return `<c r="${ref}"${st}><v>${c.v}</v></c>`;
+    }).join('');
+    return `<row r="${r}">${cs}</row>`;
+  }).join('');
+  const colXml = cols ? `<cols>${cols.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols>` : '';
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"/></sheetViews>${colXml}<sheetData>${body}</sheetData></worksheet>`;
+}
+const WS_XL_STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+<numFmts count="3"><numFmt numFmtId="164" formatCode="#,##0.00"/><numFmt numFmtId="165" formatCode="0.0%"/><numFmt numFmtId="166" formatCode="#,##0"/></numFmts>
+<fonts count="4">
+<font><sz val="11"/><name val="Calibri"/></font>
+<font><b/><sz val="11"/><name val="Calibri"/></font>
+<font><b/><sz val="14"/><color rgb="FF1F3D2B"/><name val="Calibri"/></font>
+<font><sz val="9"/><color rgb="FF57534E"/><name val="Calibri"/></font>
+</fonts>
+<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FFEDEAE4"/><bgColor indexed="64"/></patternFill></fill></fills>
+<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>
+<border><left/><right/><top style="thin"><color rgb="FF9C948C"/></top><bottom/><diagonal/></border></borders>
+<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+<cellXfs count="8">
+<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>
+<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
+<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/>
+<xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
+<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/>
+<xf numFmtId="166" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
+<xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1"/>
+</cellXfs>
+<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
+</styleSheet>`;
+
+// sestavi .xlsx: Razrez (postavke s formulami) + Povzetek (vsote kot formule)
+function wsXlsxBlob(row, model) {
+  const rev = Number(row.rev) || 1;
+  const dt = new Date();
+  const date = `${dt.getDate()}. ${dt.getMonth() + 1}. ${dt.getFullYear()}`;
+  const sys = wsSys(row.system);
+  const keys = Object.keys(model.bars).filter((k) => !model.bars[k].minor);
+  const minor = Object.keys(model.bars).filter((k) => model.bars[k].minor);
+
+  const rows1 = [];
+  rows1.push([{ v: 'ROKSAL d.o.o. · WPC WOODCORE', s: 5 }]);
+  rows1.push([{ v: 'Ljubljanska cesta 24, 4000 Kranj · 04 201 55 20 · info@roksal.si', s: 7 }]);
+  rows1.push([]);
+  rows1.push([{ v: `Razrezna lista — ${row.title || 'načrt'}`, s: 1 }]);
+  rows1.push([{ v: `${sys.label} · R${rev} · ${date} · rez ${String(WS_KERF).replace('.', ',')} mm`, s: 7 }]);
+  rows1.push([]);
+  const head = ['Koda', 'Profil', 'Dolžina (mm)', 'Kosov', 'Skupaj (m)', 'Masa (kg/m)', 'Masa (kg)', 'Cena (€/m)', 'Vrednost (€)'];
+  rows1.push(head.map((h) => ({ v: h, s: 3 })));
+  let r = rows1.length;              // 1-based številka vrstice = dolžina
+  const firstData = r + 1;
+  keys.forEach((k) => {
+    const b = model.bars[k];
+    b.pieces.forEach((p) => {
+      r++;
+      rows1.push([
+        { v: b.profile.code, s: 0 },
+        { v: b.profile.name, s: 0 },
+        { v: Math.round(p.len), s: 6 },
+        { v: p.qty, s: 6 },
+        { f: `C${r}/1000*D${r}`, v: Math.round((p.len / 1000) * p.qty * 1000) / 1000, s: 2 },
+        { v: b.profile.kgm || 0, s: 2 },
+        { f: `E${r}*F${r}`, v: Math.round((p.len / 1000) * p.qty * (b.profile.kgm || 0) * 100) / 100, s: 2 },
+        { v: b.profile.eurM || 0, s: 2 },
+        { f: `E${r}*H${r}`, v: Math.round((p.len / 1000) * p.qty * (b.profile.eurM || 0) * 100) / 100, s: 2 },
+      ]);
+    });
+  });
+  const lastData = r;
+  minor.forEach((k) => {
+    const b = model.bars[k];
+    r++;
+    rows1.push([
+      { v: b.profile.code, s: 0 },
+      { v: b.profile.name, s: 0 },
+      { v: '', s: 0 },
+      { v: b.totalPieces, s: 6 },
+      { v: '', s: 0 },
+      { v: '', s: 0 },
+      { v: '', s: 0 },
+      { v: b.profile.eurKos || 0, s: 2 },
+      { f: `D${r}*H${r}`, v: Math.round((b.totalPieces || 0) * (b.profile.eurKos || 0) * 100) / 100, s: 2 },
+    ]);
+  });
+  const lastAll = r;
+  r += 1;
+  rows1.push([
+    { v: 'Skupaj', s: 1 },
+    { v: '', s: 0 }, { v: '', s: 0 },
+    { f: `SUM(D${firstData}:D${lastAll})`, v: model.piecesCount + (model.minorCount || 0), s: 6 },
+    { f: `SUM(E${firstData}:E${lastAll})`, v: Math.round((model.usedMm / 1000) * 1000) / 1000, s: 2 },
+    { v: '', s: 0 },
+    { f: `SUM(G${firstData}:G${lastAll})`, v: Math.round(model.kg * 100) / 100, s: 2 },
+    { v: '', s: 0 },
+    { f: `SUM(I${firstData}:I${lastAll})`, v: Math.round(model.parts * 100) / 100, s: 2 },
+  ]);
+  const totalRow = r;
+
+  const rows2 = [];
+  rows2.push([{ v: 'Povzetek načrta', s: 5 }]);
+  rows2.push([{ v: `${sys.label} · ${row.title || ''} · R${rev} · ${date}`, s: 7 }]);
+  rows2.push([]);
+  rows2.push([{ v: 'Postavka', s: 3 }, { v: 'Vrednost', s: 3 }, { v: 'Enota', s: 3 }]);
+  const kv = [
+    ['Kosov skupaj', { f: `'Razrez'!D${totalRow}`, v: model.piecesCount }, 'kos'],
+    ['Kupljenih palic', { v: model.barsCount }, 'kos'],
+    ['Dolžina kosov', { f: `'Razrez'!E${totalRow}`, v: Math.round(model.usedMm) / 1000, s: 2 }, 'm'],
+    ['Izkoristek', { v: Math.round((model.yieldPct || 0) * 10) / 1000, s: 4 }, '%'],
+    ['Uporabni ostanki', { v: Math.round(model.remnantMm) / 1000, s: 2 }, 'm'],
+    ['Odpadek', { v: Math.round((model.scrapPct || 0) * 10) / 1000, s: 4 }, '%'],
+    ['Material', { f: `'Razrez'!I${totalRow}`, v: Math.round(model.parts * 100) / 100, s: 2 }, '€'],
+    ['Montaža', { v: Math.round(model.montaza.sum * 100) / 100, s: 2 }, '€'],
+    ['Skupaj', { f: `B${rows2.length + 7}+B${rows2.length + 8}`, v: Math.round(model.total * 100) / 100, s: 2 }, '€'],
+  ];
+  kv.forEach(([label, cell, unit]) => {
+    rows2.push([{ v: label, s: 0 }, cell, { v: unit, t: 'str', s: 7 }]);
+  });
+  rows2.push([]);
+  rows2.push([{ v: 'Pakiranja in postavke so ocena; pakiranje je predpostavka (†) — potrdi pri dobavitelju.', s: 7 }]);
+
+  const files = [
+    { name: '[Content_Types].xml', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+<Default Extension="xml" ContentType="application/xml"/>
+<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+<Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
+</Types>` },
+    { name: '_rels/.rels', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+</Relationships>` },
+    { name: 'xl/workbook.xml', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+<sheets><sheet name="Razrez" sheetId="1" r:id="rId1"/><sheet name="Povzetek" sheetId="2" r:id="rId2"/></sheets>
+<calcPr calcId="124519" fullCalcOnLoad="1"/></workbook>` },
+    { name: 'xl/_rels/workbook.xml.rels', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>
+<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>` },
+    { name: 'xl/styles.xml', data: WS_XL_STYLES },
+    { name: 'xl/worksheets/sheet1.xml', data: wsSheetXml(rows1, [9, 34, 13, 8, 11, 11, 11, 11, 12]) },
+    { name: 'xl/worksheets/sheet2.xml', data: wsSheetXml(rows2, [26, 14, 8]) },
+  ];
+  return wsZip(files);
+}
+
+function wsDownloadXlsx(row, model) {
+  try {
+    const bytes = wsXlsxBlob(row, model);
+    const blob = new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = ('razrez-' + (row.title || 'nacrt')).replace(/[^\w\-čšžČŠŽ ]+/g, '').trim().replace(/\s+/g, '-') + '.xlsx';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    toast('Excel je prenesen — vsote so žive formule, ne prepisane številke.', 'ok');
+  } catch (e) {
+    toast('Prenosa ni mogoče pripraviti: ' + e.message, 'err');
+  }
+}
+
 // ── v3.32: formule v merah in spoj kosov, daljših od palice ────────────────
 // Polje v delavnici sprejme »=L/5+20« (L = dolžina, H = višina, S = razmik).
 // Računamo le z + − × ÷ in oklepaji — nič eval(), nič dostopa do objekta.
@@ -3420,6 +3681,7 @@ async function openWorkshopSheet(row) {
     footer: `<button class="btn btn-ghost" data-close>Zapri</button>
              <button class="btn btn-ghost" id="ws-off">${icon('box', 15)} Odrezki</button>
              <button class="btn btn-ghost" id="ws-cut">${icon('file', 15)} Lista razreza + nalepke</button>
+             <button class="btn btn-ghost" id="ws-xlsx">${icon('file', 15)} Excel s formulami</button>
              <button class="btn btn-ghost" id="ws-csv">${icon('file', 15)} Razrez (CSV)</button>
              <button class="btn btn-ghost" id="ws-dl">${icon('file', 15)} Prenesi SVG</button>
              <button class="btn btn-ghost" id="ws-quote">${icon('file', 15)} V ponudbo</button>
@@ -3443,6 +3705,8 @@ async function openWorkshopSheet(row) {
   });
   m.querySelector('#ws-cut').addEventListener('click', () => wsPrintHtml(wsCutSheetHtml(row, model), `Lista razreza ${row.title}`));
   m.querySelector('#ws-off').addEventListener('click', () => wsOpenOffcuts(wsCompute(row), row));
+  const xlsxBtn = m.querySelector('#ws-xlsx');
+  if (xlsxBtn) xlsxBtn.addEventListener('click', () => wsDownloadXlsx(row, model));
   m.querySelector('#ws-csv').addEventListener('click', () => wsDownloadCsv(row, model));
   m.querySelector('#ws-quote').addEventListener('click', () => wsToQuote(row, model));
 }

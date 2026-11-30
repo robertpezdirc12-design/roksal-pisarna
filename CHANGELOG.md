@@ -5,6 +5,15 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.33.0 — 29. 11. 2026
+**P2-7: Excel z živimi formulami — datoteka nastane v brskalniku.**
+
+- Gumb **»Excel s formulami«** v listu načrta prenese pravi `.xlsx` (dva lista: **Razrez** in **Povzetek**), z glavo podjetja, revizijo in datumom.
+- **Vsote so formule, ne prepisane številke:** skupna dolžina `=C8/1000*D8`, masa `=E8*F8`, vrednost `=E8*H8`, vsote `=SUM(…)`, povzetek se sklicuje na list (`='Razrez'!D13`), skupaj `=B11+B12`. V delovnem zvezku je `fullCalcOnLoad="1"`, zato Excel ob odprtju vse preračuna tudi, če se cene med potjo spremenijo.
+- **Brez knjižnic in brez strežnika:** zip (shranjene datoteke + CRC32) in OOXML se sestavita v `public/workshop.js` (`wsZip`, `wsSheetXml`, `wsXlsxBlob`), zato izvoz deluje tudi na terenu brez povezave — v predogledu datoteke in v demu enako kot na strežniku.
+- Obseg: **59 testov** v repozitoriju; nov `tests/excel-formule.test.js` prebere prenešeno datoteko kot zip (CRC vsakega dela), preveri formule, dva lista in da se vrednosti v datoteki ujemajo z izračunom (214 m · 814 kg · 2 810,42 € na demo terasi).
+- Excel je dodan tudi v seznam stanja funkcij (»na voljo zdaj«).
+
 ## v3.32.1 — 29. 11. 2026
 **Stanje funkcij dopolnjeno z v3.32.** Na javni strani in v aplikaciji sta zdaj med »na voljo zdaj« tudi formuli v merah in spoj kosov s poravnavo na steber (prej sta bili v seznamu »v razvoju«, čeprav sta že narejeni).
 

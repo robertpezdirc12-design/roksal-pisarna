@@ -668,8 +668,9 @@ const NARROW = {
   invoices: { delete: ['admin'] },
   // monter s terena sporočilo odda; prevzem/reševanje je stvar pisarne
   field_messages: { update: ['admin', 'prodaja'], delete: ['admin', 'prodaja'] },
-  // monter vračilo materiala odda; knjiženje v zalogo in popravki so pisarniški
-  material_returns: { update: ['admin', 'prodaja'], delete: ['admin', 'prodaja'] },
+  // monter vračilo materiala odda; knjiži pisarna ali računovodstvo (v3.20.2),
+  // popravki in brisanje pa ostanejo pisarni
+  material_returns: { update: ['admin', 'prodaja', 'racunovodja'], delete: ['admin', 'prodaja'] },
   // monter prijavo odda in jo vidi; reševanje/status je stvar pisarne
   warranty_claims: { update: ['admin', 'prodaja'], delete: ['admin', 'prodaja'] },
 };

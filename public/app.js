@@ -12,7 +12,7 @@ const store = {
 };
 
 // ── stanje ───────────────────────────────────────────────────────────────────
-const APP_VERSION = 'v3.20.1';
+const APP_VERSION = 'v3.20.2';
 
 const S = {
   token: store.get('roksal_token') || null,
@@ -693,8 +693,9 @@ const NARROW = {
   field_reports: { delete: ['admin', 'prodaja'] },
   field_messages: { update: ['admin', 'prodaja'], delete: ['admin', 'prodaja'] },
   invoices: { delete: ['admin'] },
-  // monter vračilo vpiše, knjiži pa pisarna; prijavo vpiše, rešuje pa pisarna
-  material_returns: { update: ['admin', 'prodaja'], delete: ['admin', 'prodaja'] },
+  // monter vračilo vpiše, knjiži pa pisarna ali računovodstvo (v3.20.2);
+  // prijavo vpiše monter, rešuje pa pisarna
+  material_returns: { update: ['admin', 'prodaja', 'racunovodja'], delete: ['admin', 'prodaja'] },
   warranty_claims: { update: ['admin', 'prodaja'], delete: ['admin', 'prodaja'] },
 };
 

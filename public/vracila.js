@@ -181,7 +181,8 @@ async function renderVracilaCard() {
 
   let list = [];
   try { list = await loadVracila(); } catch (e) { /* brez */ }
-  const canBook = typeof can === 'function' && can('materials', 'update');
+  // v3.20.2: knjiži pisarna ali računovodstvo — odloča pravica na vračilih, ne na zalogi
+  const canBook = typeof can === 'function' && can('material_returns', 'update');
 
   const draw = async () => {
     if (!S.data.material_returns || S.data.material_returns === null) {

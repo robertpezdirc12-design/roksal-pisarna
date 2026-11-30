@@ -66,8 +66,16 @@ const login = async (email) => (await call('/auth/login', { method: 'POST', body
   ok(vr.status === 201 && vr.data.status === 'za_knjizenje', 'monter vpiše vračilo materiala');
   const vrBook = await call('/material_returns/' + vr.data.id + '/book', { method: 'POST', token: rok, body: {} });
   ok(vrBook.status === 200 && vrBook.data.status === 'knjizeno', 'pisarna knjiži vračilo v zalogo (POST /book)');
-  const vrDeny = await call('/material_returns/' + vr.data.id + '/book', { method: 'POST', token: petra, body: {} });
-  ok(vrDeny.status === 403, 'računovodstvo ne knjiži (knjiži pisarna) → 403');
+  const vr2 = await call('/material_returns', { method: 'POST', token: igor,
+    body: { project_id: 3, name: 'PG test — računovodstvo knjiži', qty: 1, unit: 'kos' } });
+  const vrPetra = await call('/material_returns/' + vr2.data.id + '/book', { method: 'POST', token: petra, body: {} });
+  ok(vrPetra.status === 200 && vrPetra.data.status === 'knjizeno', 'računovodstvo knjiži vračilo (v3.20.2)');
+  const vr3 = await call('/material_returns', { method: 'POST', token: igor,
+    body: { project_id: 3, name: 'PG test — monter ne knjiži', qty: 1, unit: 'kos' } });
+  const vrDeny = await call('/material_returns/' + vr3.data.id + '/book', { method: 'POST', token: igor, body: {} });
+  ok(vrDeny.status === 403, 'monter ne knjiži vračila → 403');
+  await call('/material_returns/' + vr2.data.id, { method: 'DELETE', token: rok });
+  await call('/material_returns/' + vr3.data.id, { method: 'DELETE', token: rok });
   await call('/material_returns/' + vr.data.id, { method: 'DELETE', token: rok });
 
   const wc = await call('/warranty_claims', { method: 'POST', token: igor,

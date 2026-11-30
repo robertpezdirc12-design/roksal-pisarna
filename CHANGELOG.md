@@ -5,6 +5,31 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.20.2 — 30. 11. 2026
+
+### Spremenjeno
+- **Vračila materiala lahko knjiži tudi računovodstvo.** Knjiženje vračila v zalogo
+  (`POST /api/material_returns/:id/book`) je doslej dovolilo le pisarni
+  (admin, prodaja), čeprav računovodstvo vračila vidi in mu plošča kaže kartico
+  »Vračila za knjiženje« — klik je končal pri sporočilu »Knjiženje opravi pisarna«.
+  Zdaj knjiži **pisarna ali računovodstvo**; brisanje in popravki ostanejo pisarni,
+  monter še vedno ne knjiži.
+  - `NARROW.material_returns.update = ['admin', 'prodaja', 'racunovodja']`
+    (strežnik in odraz v odjemalcu).
+  - Gumb »Knjiži« na strani Skladišče se zdaj odloča po pravici na vračilih
+    (`material_returns.update`), ne po pravici na zalogi — računovodstvo ga zato
+    vidi, monter pa ne.
+  - Knjiženje ostane ena transakcija z zaščito pred dvojnim klikom (409).
+
+### Preverjeno
+- nov preizkus `tests/vracila-knjizenje-vloge.test.js`: računovodstvo knjiži (200,
+  zapiše `booked_at`/`booked_by`), ponovno knjiženje 409, monter 403,
+  računovodstvo ne briše (403), pisarna počisti.
+- `scripts/pg-smoke.js` na Postgresu: **83 ✔ / 0 ✘** (dodana oba primera).
+- SQLite demo: `demo-vloge`, `activity-order`, `smoke-test.js` — brez napak.
+
+---
+
 ## v3.20.1 — 30. 11. 2026
 
 Popravek po preizkusu v3.20.0 na Postgresu (Neon). Izdaja ne prinaša novih

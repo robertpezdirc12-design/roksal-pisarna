@@ -5,6 +5,67 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.20.0 — 30. 11. 2026
+
+**Tema:** utrjevanje poslovnih in terenskih postopkov. Ta izdaja zaokroži osemnajst
+committov, ki so bili med 29. in 30. novembrom že v produkciji, a jih verzija v3.19.1 ni
+zajela. Jedro: **transakcije in zaklepanja** tam, kjer sta doslej dve sočasni dejanji lahko
+ustvarili dvojno številko ali dvojni prevzem, in **jasnejša sporočila** povsod, kjer je
+uporabnik ugibal, kaj se je zgodilo.
+
+### Varnost podatkov in sočasnost
+
+* **Nove tabele in zaklepanja:** `quote_accept_lock`, `purchase_number_lock`,
+  `purchase_number_counters`, `purchase_creation_requests`, `quote_acceptance_snapshots`,
+  `purchase_receipts`, `stock_adjustments` (SQLite + Postgres, migracija
+  `scripts/pg-migrate.js`; v produkcijski bazi preverjeno **30/30 tabel**).
+* **Prevzem ponudbe je transakcija** — s snapshotom ponudbe ob prevzemu, da poznejša
+  sprememba cen ne spremeni tega, kar je stranka potrdila.
+* **Številčenje naročilnic** gre skozi števec z zaklepanjem — dve hkratni naročilnici ne
+  moreta dobiti iste številke (`admission.js`, testi `purchase-concurrency`, `purchase-admission`).
+* **Dostop po vlogah** je pokrit s testi (`access-scope`, `field-write-demo`): monter ne vidi
+  cen, ne ustvarja ponudb in ne odpira tujih meritev.
+
+### Ponudbe, obvestila, dnevni povzetek
+
+* Status pošiljanja se posodobi **šele ob oddaji ponudniku** — ne ob odpiranju predogleda.
+* Povezave v sporočilih so pravilne tudi pri urejenem besedilu (`message-links`).
+* Izid pošiljanja dnevnega povzetka je izpisan nedvoumno (uspeh / napaka / napaka po
+  prejšnjem uspehu) — test `delivery-state`, `digest-sending-ui`.
+* Pisarniški dnevni pregled in ročno pošiljanje sta ločena, z jasnim statusom obvestil.
+
+### Teren (monter)
+
+* **Naslednji termin** je izpostavljen na monterjevem zaslonu (`day-priority-ui`).
+* **Jasnost meritev:** kaj je izmerjeno, kaj je prevzeto iz fotografije in kaj manjka
+  (`capture-ux`).
+* **Brez lažne potrditve shranjevanja brez signala:** potrditev se prikaže šele, ko je vnos
+  res v čakalni vrsti (`offline-storage`, `offline-clarity-ui`).
+* Čakalna vrsta pove, koliko vnosov čaka in kateri so zavrženi.
+
+### Delavnica in zaloga
+
+* **Izdaja načrta** je jasneje ločena od preverjanja; opozorila za risbo in razrez so
+  nedvoumna (`workshop-clarity`).
+* **Mobilni pregled zaloge** je poenostavljen (manj stolpcev, večje tarče).
+* **Zasedenost pri ustvarjanju naročilnic** je omejena in sporočena uporabniku.
+
+### Prijava in transport
+
+* Prijavni žetoni se prenašajo strožje (`auth-transport-ui`, `auth-config`).
+* Preverjanje prijavnih zahtevkov je utrjeno, neveljavni zahtevki vrnejo jasno napako
+  (`request-errors`, `auth-login`).
+
+### Kakovost
+
+* **CI (`.github/workflows/ci.yml`)**: sintaksa vseh datotek, zagon strežnika in health,
+  Playwright, `e2e.js` in **45 regresijskih testov** — vsak push na `main`.
+* `smoke-test.js` naloži vse skripte iz `index.html` in počaka na izris (ne na fiksni zamik).
+* README posodobljen z navodili za uvedbo in opozorili.
+
+**Opomba k verziji:** v3.19.1 je ostal brez taga; tag je bil dodan 30. 11. 2026 na commit
+`8b0df50`. Ta izdaja (v3.20.0) je prva po njem in opisuje vseh 18 committov.
+
 ## v3.19.1 — 29. 11. 2026
 
 **Tema:** popravek zaslona »brez povezave« in posodobitev testov.

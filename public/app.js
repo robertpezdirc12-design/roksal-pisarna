@@ -276,12 +276,12 @@ async function openOutbox() {
           ${mayManage(r) ? `<button class="btn btn-ghost" data-export="${esc(r.id)}">Izvozi</button>
           <button class="btn btn-ghost" data-drop="${esc(r.id)}" data-path="${esc(r.path)}">Zavrzi</button>` : '<span class="muted">Vnos drugega uporabnika</span>'}
         </div>`).join('')}</div>
-        <p class="muted" style="margin-top:12px">Vnosi so shranjeni v tem telefonu. Samodejno se pošljejo le z računom avtorja. Izvoz vsebuje osebne podatke; shrani ga varno.</p>`
+        <p class="muted" style="margin-top:12px">Vnosi so shranjeni samo v tem brskalniku na tej napravi, dokler niso poslani ali zavrženi. Izbris podatkov brskalnika jih lahko odstrani. Samodejno pošiljanje potrebuje povezavo in račun avtorja; preverite tudi morebitno napako. Izvoz vsebuje osebne podatke; shranite ga varno. Ob izgubljenem odgovoru strežnika lahko ponovni poskus ustvari dvojnik; pred ponovnim pošiljanjem preverite s pisarno.</p>`
     : `<div class="empty"><div class="ico-wrap">${icon('check', 24)}</div>
-        <h4>Nič ne čaka</h4><p>Vsi vnosi so v pisarni.</p></div>`;
+        <h4>Čakalna vrsta je prazna</h4><p>V tem brskalniku ni čakajočih vnosov. To ne potrjuje, da so bili vsi vnosi poslani v pisarno.</p></div>`;
   const m = openModal({
     title: 'Čakalna vrsta',
-    subtitle: rows.length ? rows.length + ' ' + slPlural(rows.length, 'vnos', 'vnosa', 'vnosi', 'vnosov') + ' v telefonu' : 'Vse je poslano',
+    subtitle: rows.length ? rows.length + ' ' + slPlural(rows.length, 'vnos', 'vnosa', 'vnosi', 'vnosov') + ' v telefonu' : 'Ni čakajočih vnosov',
     body,
     footer: `<button class="btn btn-ghost" data-close>Zapri</button>
              ${rows.length ? `<button class="btn btn-primary" id="outbox-send">${icon('send', 15)} Pošlji zdaj</button>` : ''}`,
@@ -297,6 +297,7 @@ async function openOutbox() {
       el.querySelectorAll('[data-drop]').forEach((b) => b.addEventListener('click', async () => {
         const row = rows.find(r => String(r.id) === b.dataset.drop);
         if (!row || !mayManage(row)) return;
+        if (!window.confirm('Zavržem ta vnos? Izbrisan bo iz tega brskalnika in ga iz čakalne vrste ne bo mogoče poslati.')) return;
         await OQ.remove(isNaN(Number(b.dataset.drop)) ? b.dataset.drop : Number(b.dataset.drop));
         await updateOutboxUI();
         toast('Vnos zavržen.');
@@ -329,7 +330,7 @@ function setConnection(ok) {
   }
   if (bar.classList.contains('hidden')) {
     bar.classList.remove('hidden');
-    toast('Ni povezave — kar vpišeš, gre v čakalno vrsto.', 'err');
+    toast('Ni povezave. V čakalno vrsto se lahko shranijo le sporočila in evidence; zajem in meritve potrebujejo povezavo.', 'err');
     updateOutboxUI();
   }
 }
@@ -775,7 +776,7 @@ function buildShell() {
     <div class="main">
       <div id="offline-bar" class="offline-bar hidden">
         ${icon('alert', 16)} <b>Ni povezave s pisarno.</b>
-        <span>Novo sporočilo in evidenca gresta v čakalno vrsto; zajem in meritve počakata na signal.</span>
+        <span>Sporočilo in evidenco je mogoče shraniti v čakalno vrsto, če lokalna shramba deluje. Zajem in meritve potrebujejo povezavo.</span>
         <span id="offline-q" class="outbox-chip hidden"></span>
         <button id="offline-q-btn" class="btn btn-ghost btn-sm hidden" type="button">${icon('send', 14)} Pošlji zdaj</button>
       </div>

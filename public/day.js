@@ -135,7 +135,7 @@ function openFieldMessage(scheduleId, projectId, presetKind) {
       closeModal();
       if (row && row.queued) {
         // v3.4: brez signala — sporočilo je v telefonu in gre samo naprej
-        toast('Sporočilo je shranjeno v telefonu — poslano bo, ko pride signal.');
+        toast('Sporočilo je shranjeno v tem brskalniku in čaka na pošiljanje. Preveri čakalno vrsto po vrnitvi povezave.');
         if (typeof updateOutboxUI === 'function') updateOutboxUI();
         if (currentRoute() === 'dan') renderDay();
         return;
@@ -337,7 +337,7 @@ async function renderDay() {
       box.classList.toggle('hidden', !n);
       box.innerHTML = n
         ? icon('clock', 15) + ' <b>' + n + ' ' + slPlural(n, 'vnos', 'vnosa', 'vnosi', 'vnosov') + '</b> v telefonu ' +
-          slPlural(n, 'čaka', 'čakata', 'čakajo', 'čaka') + ' na signal. ' +
+          slPlural(n, 'čaka', 'čakata', 'čakajo', 'čaka') + ' na pošiljanje. ' +
           '<button class="btn btn-ghost btn-sm" id="day-outbox-open">Poglej</button>'
         : '';
       const b = document.getElementById('day-outbox-open');

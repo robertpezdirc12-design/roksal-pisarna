@@ -1,0 +1,44 @@
+// Izoliran brskalnik, brez zapisovanja v strežniško bazo.
+const { chromium } = require('playwright');
+const assert = require('assert');
+const BASE = process.env.BASE || 'http://127.0.0.1:3000';
+(async () => {
+  const browser = await chromium.launch();
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.goto(BASE);
+  await page.fill('#email', 'igor@roksal.si');
+  await page.fill('#password', 'demo123');
+  await page.click('#login-btn');
+  await page.waitForSelector('#day-msg-quick');
+  await page.evaluate(() => OQ.clear());
+  await page.click('#outbox-btn');
+  assert.match(await page.locator('.modal').innerText(), /To ne potrjuje, da so bili vsi vnosi poslani/);
+  await page.locator('.modal [data-close]').first().click();
+  await page.evaluate(async () => {
+    await OQ.add({ path: '/field_messages', body: { message: 'Testni vnos' }, label: 'Testno sporočilo', owner_id: S.user.id, who: S.user.name });
+    await renderDay();
+  });
+  await page.waitForSelector('#day-outbox-open');
+  assert.match(await page.locator('#day-outbox-note').innerText(), /na pošiljanje/);
+  await page.click('#day-outbox-open');
+  const modal = page.locator('.modal');
+  assert.match(await modal.innerText(), /Izbris podatkov brskalnika/);
+  assert.match(await modal.innerText(), /ponovni poskus ustvari dvojnik/);
+  page.once('dialog', dialog => dialog.dismiss());
+  await modal.locator('[data-drop]').click();
+  assert.equal(await page.evaluate(() => OQ.count()), 1);
+  page.once('dialog', dialog => dialog.accept());
+  await modal.locator('[data-drop]').click();
+  await page.waitForFunction(async () => (await OQ.count()) === 0);
+  await page.waitForSelector('.modal');
+  assert.match(await page.locator('.modal').innerText(), /Čakalna vrsta je prazna/);
+  await page.locator('.modal [data-close]').first().click();
+  await page.evaluate(() => setConnection(false));
+  assert.match(await page.locator('#offline-bar').innerText(), /Zajem in meritve potrebujejo povezavo/);
+  assert.deepEqual(errors, []);
+  await context.close(); await browser.close();
+  console.log('✅ Čakalna vrsta: pošteno prazno stanje, lokalna tveganja, potrditev zavržka in opozorilo o povezavi.');
+})().catch(e => { console.error(e); process.exit(1); });

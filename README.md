@@ -61,6 +61,8 @@ na strežniku (403), UI pa gumbe le skrije — glej v2.8 spodaj.
 
 **Delo brez signala** — sporočilo s terena in evidenca se lahko shranita v brskalnik in ob vrnitvi povezave pošljeta iz računa avtorja. Vrsta je vidna na »Moj dan«; zavrnjeni vnosi ostanejo za pregled. Lokalna hramba ni varnostna kopija, pri izgubljenem odgovoru pa se vnos lahko podvoji.
 
+**Čakalna vrsta na terenu** — prazna vrsta ne dokazuje, da je vse poslano; vidna so opozorila o lokalni shrambi, pravilnem računu in možnosti podvojenega vnosa ob izgubljenem odgovoru. Zavržek zahteva potrditev. Brez povezave je mogoče v vrsto shraniti samo sporočila in evidence, če lokalna shramba deluje; zajem in meritve potrebujejo povezavo.
+
 **Skladišče na telefonu** — materiali so prikazani kot kartice z zalogo, enoto in minimumom brez vodoravnega pomikanja. Cena in upravljalne akcije sledijo pravicam vloge; ob izgubljenem odgovoru ostane na kartici možnost varnega preverjanja popravka.
 
 **Naročilnice in obvestila** — naročilnico je treba poslati dobavitelju ločeno; gumb le po potrditvi spremeni status. Status obvestila ni dokaz dostave ali branja, »zabeleženo« ni poslano; neuspešen ponovni poskus pokaže napako.

@@ -310,6 +310,118 @@ function wsOrder(m) {
   return lines;
 }
 
+// ── v3.29: etikete kosov za delavnico (A4, 3 × 7) ──────────────────────────
+// Vsaka etiketa = ena dolžina profila (vsi kosi te dolžine), s kodo QR, ki nosi
+// oznake kosov. Kode so iste kot na risbi razreza (K-01, K-02 …).
+function wsLabelItems(m) {
+  const items = [];
+  Object.keys(m.bars || {}).forEach((k) => {
+    const b = m.bars[k];
+    if (b.minor || !b.pieces) return;
+    b.pieces.forEach((p) => {
+      const codes = p.codes || [];
+      if (!codes.length) return;
+      const first = codes[0];
+      const last = codes[codes.length - 1];
+      items.push({
+        key: k,
+        profCode: (b.profile && b.profile.code) || k,
+        name: (b.profile && b.profile.name) || k,
+        len: p.len,
+        qty: p.qty || codes.length,
+        codeRange: codes.length === 1 ? first : `${first} … ${last}`,
+        codes,
+      });
+    });
+  });
+  items.sort((a, b) => a.profCode.localeCompare(b.profCode) || b.len - a.len);
+  return items;
+}
+
+function wsLabelsHtml(d, m, opt) {
+  const o = opt || {};
+  const code = o.code || wsSpecCode(d, m);
+  const esc2 = (v) => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const items = o.items || wsLabelItems(m);
+  const qr = (txt) => (typeof qrMarkup === 'function' ? qrMarkup(txt, 84) : '');
+  const label = (it) => `
+    <div class="lb">
+      <div class="lb-top"><b>${esc2(it.profCode)}</b><span>${Number(it.len).toLocaleString('sl-SI')} mm</span><em>×${it.qty}</em></div>
+      <div class="lb-name">${esc2(it.name)}</div>
+      <div class="lb-bot">
+        <div class="lb-qr">${qr(`${it.codes.join(' ')}|${it.profCode}|${it.len}`)}</div>
+        <div class="lb-meta">
+          <div class="lb-codes">${esc2(it.codeRange)}</div>
+          <div class="lb-proj">${esc2((d.title || '').slice(0, 26))}</div>
+          <div class="lb-code">${esc2(code)}</div>
+        </div>
+      </div>
+    </div>`;
+  const total = items.reduce((s2, it) => s2 + it.qty, 0);
+  return `<!doctype html>
+<html lang="sl"><head><meta charset="utf-8" /><title>${esc2(code)} — etikete kosov</title>
+<style>
+  @page { size: A4 portrait; margin: 8mm; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 9pt/1.25 Inter, "Segoe UI", system-ui, sans-serif; color: #1c1917; background: #fff; }
+  .head { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 4mm; }
+  .head b { font-size: 12pt; letter-spacing: .1em; color: #1f3d2b; }
+  .head span { font-size: 8pt; color: #57534e; }
+  .grid { display: grid; grid-template-columns: repeat(3, 62mm); gap: 3mm 4mm; }
+  .lb { width: 62mm; height: 36mm; border: 1px dashed #c9c2b8; border-radius: 2mm; padding: 2mm 2.5mm; overflow: hidden;
+        break-inside: avoid; page-break-inside: avoid; }
+  .lb-top { display: flex; align-items: baseline; gap: 2mm; }
+  .lb-top b { font-size: 11pt; letter-spacing: .04em; }
+  .lb-top span { font-size: 11pt; font-weight: 700; margin-left: auto; }
+  .lb-top em { font-style: normal; font-size: 9pt; font-weight: 700; background: #1f3d2b; color: #fff; border-radius: 999px; padding: .3mm 1.6mm; }
+  .lb-name { font-size: 7.5pt; color: #44403c; margin-top: .6mm; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lb-bot { display: flex; gap: 2mm; margin-top: 1.4mm; align-items: center; }
+  .lb-qr svg { width: 15mm; height: 15mm; display: block; }
+  .lb-meta { font-size: 7pt; color: #57534e; line-height: 1.35; overflow: hidden; }
+  .lb-codes { font-weight: 700; color: #1c1917; font-size: 8pt; }
+  .lb-code { color: #a8a29a; }
+  .foot { margin-top: 4mm; font-size: 7.5pt; color: #78716c; display: flex; justify-content: space-between; }
+  .noprint { text-align: center; margin: 0 0 4mm; }
+  .noprint button { font: inherit; padding: 2.4mm 5mm; border-radius: 2mm; border: 0; background: #1f3d2b; color: #fff; cursor: pointer; }
+  @media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } .noprint { display: none !important; } }
+</style></head>
+<body>
+  <div class="noprint"><button onclick="window.print()">Natisni etikete</button></div>
+  <div class="head">
+    <b>ROKSAL · ETIKETE KOSOV</b>
+    <span>${esc2((d.title || '').slice(0, 40))} · ${esc2(code)} · ${total} kosov · ${items.length} oznak</span>
+  </div>
+  <div class="grid">${items.map(label).join('') || '<p>Za ta načrt ni kosov za etikete.</p>'}</div>
+  <div class="foot"><span>Koda QR nosi oznake kosov — iste so na risbi razreza.</span><span>Roksal · WoodCore</span></div>
+</body></html>`;
+}
+
+function wsPrintLabels(d, m, opt) {
+  const w = window.open('', '_blank');
+  if (!w) return toast('Brskalnik je preprečil odpiranje okna — uporabi »Prenesi etikete«.', 'err');
+  w.document.open();
+  w.document.write(wsLabelsHtml(d, m, opt));
+  w.document.close();
+  w.focus();
+  setTimeout(() => { try { w.print(); } catch (e) {} }, 500);
+  return w;
+}
+
+function wsDownloadLabels(d, m, opt) {
+  try {
+    const html = wsLabelsHtml(d, m, opt);
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${(d.title || 'etikete').replace(/[^\wčšžćđ\- ]+/gi, '').trim().replace(/\s+/g, '-')}-etikete.html`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    toast('Etikete so prenesene — natisni jih na samolepilne liste.', 'ok');
+  } catch (e) {
+    toast('Prenos ni mogoč v tem predogledu.', 'err');
+  }
+}
+
 // ── v3.27: specifikacija materiala (samostojen dokument, A4) ───────────────
 // Dokument je namenjen tiskanju in pošiljanju: izmera, izračun, pravila,
 // naročilo po pakiranjih in masa. Narejen je kot samostojna HTML stran z
@@ -379,8 +491,11 @@ function wsSpecHtml(d, m, opt) {
     ['Kosov skupaj', `${num(m.piecesCount)} kos`],
     ...(m.kind === 'fence' ? [['Dolžina (obseg)', `${num2(m.lineM)} m`]] : []),
     ['Površina', `${num2(m.areaM2)} m²`],
-    ['Palic', `${num(m.barsCount)} kos`],
-    ['Odpad', `${num1(m.wastePct)} %`],
+    ['Palic (kupljenih)', `${num(m.barsCount)} kos`],
+    ['Izkoristek', `${num1(m.yieldPct)} %`],
+    ['Uporabni ostanki', m.remnantMm ? `${num2(m.remnantMm / 1000)} m (${num(m.remnantCount)} kosov)` : '—'],
+    ['Odpadek', `${num1(m.scrapPct)} %`],
+    ...(m.offcutBars ? [['Iz police porabljeno', `${num2(m.offcutMm / 1000)} m (${num(m.offcutBars)} odrezkov)`]] : []),
     ['Masa palic', `${num(Math.round(m.kg))} kg`],
     ['Material (ocena)', mone(m.material)],
     [`Montaža (${m.montaza.unit})`, `${num(m.montaza.qty)} ${m.montaza.unit} · ${mone(m.montaza.sum)}`],
@@ -528,6 +643,10 @@ function wsSpecHtml(d, m, opt) {
     <b>†</b> Pakiranje je predpostavka — <b>potrdi pri dobavitelju</b>. Količine so minimalne; zaokrožene so na
     pakiranje (spone, vijaki, pritrdilni kompleti).<br />
     Masa velja za palice; drobni material (vijaki, spone) ni vračunan.<br />
+    <b>Izkoristek</b> = dolžina vseh kosov ÷ (kupljene palice + material s police).
+    <b>Uporabni ostanki</b> so
+    odrezki ≥ ${num(400)} mm, ki gredo nazaj na polico in se porabijo prvi; <b>odpadek</b> je
+    tisto, kar ostane pod to mero (vključno z rezom ${num(3.2)} mm na vsak rez).<br />
     Pravila preverjajo objavljena navodila WoodCore — niso statični izračun in ne nadomeščajo odgovornega
     projektanta ali preverbe nosilnosti obstoječe konstrukcije.
   </p>
@@ -618,41 +737,54 @@ function wsBars(pieces, opt) {
     });
     list.sort((a, b) => b.len - a.len);
 
-    // best-fit decreasing: kos gre v palico z najmanjšim preostankom, ki še ustreza
-    // (vključno z debelino lista za nov rez)
+    // v3.29: najprej odrezki s police (isti profil, dovolj dolg kos) — vsak odrezek
+    // je »palica« s svojo kapaciteto in se ne šteje med kupljene palice.
+    const poolSrc = o.offcuts || (typeof WS_OFFCUT_POOL !== 'undefined' ? WS_OFFCUT_POOL : []) || [];
     const bins = [];
+    poolSrc.filter((x) => String(x.key) === String(key) && Number(x.len) > 0).forEach((x) => {
+      const n = Math.max(1, Math.round(Number(x.qty) || 1));
+      for (let i = 0; i < n; i++) bins.push({ cuts: [], used: 0, kerfMm: 0, cap: Math.round(Number(x.len)), offcut: true });
+    });
+    bins.sort((a, b) => a.cap - b.cap);        // tesni odrezki prvi, da ostanejo dolgi za dolge kose
+
+    // best-fit decreasing: kos gre v palico/odrezek z najmanjšim preostankom, ki še
+    // ustreza (vključno z debelino lista za nov rez)
     list.forEach((piece) => {
       let best = null;
       let bestLeft = Infinity;
       for (let i = 0; i < bins.length; i++) {
         const b = bins[i];
+        const cap = b.cap || stock;
         const k = b.cuts.length ? kerf : 0;   // rez je potreben le pred naslednjim kosom
         const after = b.used + k + piece.len;
-        if (after <= stock && stock - after < bestLeft) { best = b; bestLeft = stock - after; }
+        if (after <= cap && cap - after < bestLeft) { best = b; bestLeft = cap - after; }
       }
-      if (!best) { best = { cuts: [], used: 0, kerfMm: 0 }; bins.push(best); }
+      if (!best) { best = { cuts: [], used: 0, kerfMm: 0, cap: stock }; bins.push(best); }
       const kAdd = best.cuts.length ? kerf : 0;
       best.cuts.push({ len: piece.len, code: nextCode(), split: piece.split, base: piece.base });
       best.used += kAdd + piece.len;
       best.kerfMm += kAdd;
     });
 
-    // izračun po palicah: izraba, kerf, preostanek, odrezek
+    // izračun po palicah: izraba, kerf, preostanek, odrezek (prazni odrezki odpadejo)
+    const used = bins.filter((b) => b.cuts.length > 0);
     const remnants = [];
-    bins.forEach((b, bi) => {
+    used.forEach((b, bi) => {
       b.no = bi + 1;
       b.cutMm = b.cuts.reduce((s, c) => s + c.len, 0);
       b.kerfMm = Math.round(b.kerfMm * 10) / 10;
-      b.leftMm = Math.round((stock - b.used) * 10) / 10;
+      b.leftMm = Math.round(((b.cap || stock) - b.used) * 10) / 10;
       b.wasteMm = b.leftMm;
-      b.isRemnant = b.leftMm >= WS_REMNANT;
+      b.isRemnant = !b.offcut && b.leftMm >= WS_REMNANT;   // iz odrezka ne nastane nov odrezek
       if (b.isRemnant) remnants.push({ len: b.leftMm, bar: b.no });
     });
 
-    const usedMm = bins.reduce((s, b) => s + b.cutMm, 0);
-    const kerfMm = bins.reduce((s, b) => s + b.kerfMm, 0);
-    const barMm = bins.length * stock;
-    const wasteMm = Math.max(0, Math.round((barMm - usedMm - kerfMm) * 10) / 10);
+    const purchased = used.filter((b) => !b.offcut).length;
+    const usedMm = used.reduce((s, b) => s + b.cutMm, 0);
+    const kerfMm = used.reduce((s, b) => s + b.kerfMm, 0);
+    const barMm = purchased * stock;
+    const offcutsUsed = used.filter((b) => b.offcut);
+    const wasteMm = Math.max(0, Math.round((used.filter((b) => !b.offcut).reduce((s2, b) => s2 + b.leftMm, 0)) * 10) / 10);
     const remnantMm = Math.round(remnants.reduce((s, r) => s + r.len, 0) * 10) / 10;
 
     // združeni kosi po dolžini — vsak kos ima kodo, ki je ista kot na nalepki
@@ -664,7 +796,10 @@ function wsBars(pieces, opt) {
     }));
 
     out[key] = {
-      key, profile: prof, stock, bars: bins, barsCount: bins.length,
+      key, profile: prof, stock, bars: used, barsCount: purchased,
+      offcutBars: offcutsUsed.length,
+      offcutUsedMm: Math.round(offcutsUsed.reduce((s2, b) => s2 + b.cutMm, 0) * 10) / 10,
+      offcutList: offcutsUsed.map((b) => ({ cap: b.cap, cutMm: b.cutMm, codes: b.cuts.map((c) => c.code) })),
       usedMm, kerfMm, barMm,
       wasteMm, wastePct: barMm ? (wasteMm / barMm) * 100 : 0,
       scrapMm: Math.max(0, Math.round((wasteMm - remnantMm) * 10) / 10),
@@ -1224,8 +1359,16 @@ function wsBenchModel(d) {
 }
 
 // ── skupni izračun: model + masa + cena + količine za ponudbo ───────────────
+// v3.29: odrezki s police se porabijo pred novo palico (nastavi jih wsCompute)
+let WS_OFFCUT_POOL = [];
+
 function wsCompute(d) {
   const system = WS_SYSTEMS[d.system] ? d.system : 'ograja';
+  // odrezki se upoštevajo le, ko uporabnik to želi (in ko so naloženi)
+  try {
+    const list = (d.use_offcuts && typeof S !== 'undefined' && S.data && Array.isArray(S.data.offcuts)) ? S.data.offcuts : [];
+    WS_OFFCUT_POOL = list.map((x) => ({ key: x.profile, len: Number(x.len_mm) || 0, qty: Number(x.qty) || 1 }));
+  } catch (e) { WS_OFFCUT_POOL = []; }
   const sys = wsSys(system);
   let m;
   if (sys.kind === 'fence') m = wsFenceModel(d);
@@ -1254,6 +1397,15 @@ function wsCompute(d) {
   m.scrapMm = keys.reduce((s, k) => s + (m.bars[k].scrapMm || 0), 0);
   m.scrapPct = barMm ? (m.scrapMm / barMm) * 100 : 0;
   m.remnantEur = keys.reduce((s, k) => s + (m.bars[k].remnantEur || 0), 0);
+  // v3.29: izkoristek (kosi / kupljene palice), uporabni ostanki in odpadek ločeno
+  m.barMm = barMm;                       // kupljene palice
+  m.usedMm = usable;                     // dolžina vseh kosov
+  m.offcutBars = keys.reduce((s, k) => s + (m.bars[k].offcutBars || 0), 0);
+  m.offcutMm = keys.reduce((s, k) => s + (m.bars[k].offcutUsedMm || 0), 0);
+  // v3.29: vhod v izračun so kupljene palice + material s police, zato izkoristek ≤ 100 %
+  m.inputMm = barMm + m.offcutMm;
+  m.yieldPct = m.inputMm ? (usable / m.inputMm) * 100 : 100;
+  m.remnantPct = m.inputMm ? (m.remnantMm / m.inputMm) * 100 : 0;
   m.sanity = [];
 
   const mont = sys.montaza;

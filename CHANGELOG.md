@@ -5,6 +5,16 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.29.0 — 29. 11. 2026
+**P1 iz analize Kalepis (1–2 in 5): etikete kosov, izkoristek kot številka, odrezki s police prvi, pisna definicija.**
+
+- **Etikete kosov (A4, 3 × 7)** — na vsako dolžino profila ena etiketa: koda profila, dolžina, `×količina`, ime artikla, obseg kod (`K-01 … K-12`) in QR koda s seznamom oznak. Kode so iste kot na risbi razreza. Gumb v 3. koraku monterja (`#mo-labels`), tisk ali prenos HTML brez signala.
+- **Izkoristek kot velika številka** — `m.yieldPct` = dolžina kosov ÷ (kupljene palice + material s police); v povzetku monterja vrstica z odstotkom, ostanki in odpadkom, v specifikaciji vrstica `Izkoristek` in `Uporabni ostanki`.
+- **Najprej polica, potem palica** — `wsBars()` zna kot vhod vzeti registrirane odrezke (`cap` na palico, tesni odrezki prvi, odrezek ne rodi novega odrezka). Stikalo »Uporabi odrezke s police« v 2. koraku monterja; demo terasa 600 × 400: **41 → 25 palic, 16 odrezkov (24 m), izkoristek 87,6 → 96,3 %**.
+- **Monter sme brati register odrezkov** (samo branje) — prej je bil 403, zato stikalo ni delovalo na telefonu.
+- **Pisna definicija (P1-5)** — v specifikaciji: izkoristek, uporabni ostanki ≥ 400 mm, odpadek pod to mero, rez 3,2 mm na vsak rez.
+- Nov test `tests/izkoristek-etikete.test.js` (5 skupin): aritmetika izkoristka, motor odrezkov, stikalo na telefonu, etikete in QR, definicija v specifikaciji.
+
 ## v3.28.0 — 29. 11. 2026
 
 **Shrani in nadaljuj s kodo** — četrta (zadnja) točka načrta. Monter na terenu prekine

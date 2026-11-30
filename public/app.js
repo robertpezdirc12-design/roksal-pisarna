@@ -12,7 +12,7 @@ const store = {
 };
 
 // ── stanje ───────────────────────────────────────────────────────────────────
-const APP_VERSION = 'v3.28.0';
+const APP_VERSION = 'v3.29.0';
 
 const S = {
   token: store.get('roksal_token') || null,
@@ -675,7 +675,7 @@ const POLICY = {
   measurements: { read: ['admin', 'prodaja', 'monter'], write: ['admin', 'prodaja', 'monter'] },
   sketches: { read: ['admin', 'prodaja', 'monter'], write: ['admin', 'prodaja', 'monter'] },
   drawings: { read: ['admin', 'prodaja'], write: ['admin', 'prodaja'] },
-  offcuts: { read: ['admin', 'prodaja'], write: ['admin', 'prodaja'] },
+  offcuts: { read: ['admin', 'prodaja', 'monter'], write: ['admin', 'prodaja'] },
   field_reports: { read: ['admin', 'prodaja', 'monter'], write: ['admin', 'prodaja', 'monter'] },
   field_messages: { read: ['admin', 'prodaja', 'monter'], write: ['admin', 'prodaja', 'monter'] },
   notifications: { read: ['admin', 'prodaja'], write: ['admin', 'prodaja'] },

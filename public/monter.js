@@ -12,6 +12,7 @@ const MO = {
   title: '',
   project_id: '',
   checks: {},              // kljukice po sistemu
+  offcuts: null,           // v3.29: kaj je na polici odrezkov
   fx: null,                // katera pritrdila so odprta (»pokaži mi«)
   projects: [],
   saved: null,
@@ -55,6 +56,17 @@ async function renderMonter() {
   if (!MO.projects.length) {
     try { MO.projects = (await api('/projects')) || []; } catch (e) { MO.projects = []; }
   }
+  // v3.29: odrezki s police — monterju samo za branje; kadar ni dovoljenja, ostane prazno
+  try {
+    let list = (S.data && S.data.offcuts) || null;
+    if (!list) list = await api('/offcuts');
+    const rows = Array.isArray(list) ? list : [];
+    MO.offcuts = {
+      count: rows.reduce((s2, o) => s2 + (Number(o.qty) || 1), 0),
+      mm: rows.reduce((s2, o) => s2 + (Number(o.len_mm) || 0) * (Number(o.qty) || 1), 0),
+      rows,
+    };
+  } catch (e) { MO.offcuts = { count: 0, mm: 0, rows: [] }; }
   moEnsure();
   view.innerHTML = `
     <div class="page-head mo-head">
@@ -172,6 +184,14 @@ function moStep2() {
               <option value="da" ${d.trough === 'da' ? 'selected' : ''}>Da — korito (kovinska konstrukcija na 70 cm)</option>
             </select>
           </div>` : ''}
+          ${(MO.offcuts && MO.offcuts.count) ? `
+          <div class="mo-field span2">
+            <label class="mo-switch">
+              <input type="checkbox" data-mo="use_offcuts" ${d.use_offcuts ? 'checked' : ''} />
+              <span>Uporabi odrezke s police (${MO.offcuts.count} kosov · ${(MO.offcuts.mm / 1000).toFixed(1).replace('.', ',')} m)</span>
+            </label>
+            <div class="mo-sp-note">Odrezki istega profila se porabijo pred novo palico — manj naročenega materiala.</div>
+          </div>` : ''}
           <div class="mo-field span2">
             <label>Naziv / naročilo</label>
             <input class="input" type="text" data-mo="title" value="${esc(MO.title || `${wsSys(MO.system).label} – ${new Date().toLocaleDateString('sl-SI')}`)}" placeholder="npr. Terasa 34 m² – Zupan" />
@@ -219,6 +239,14 @@ function moSummary() {
       <div><span>Masa</span><b>${moNum(Math.round(m.kg))} kg</b></div>
       <div><span>Skupaj</span><b>${money(m.total)}</b></div>
     </div>
+    <div class="mo-yield">
+      <div class="mo-yield-bar"><i style="width:${Math.max(2, Math.min(100, Math.round(m.yieldPct || 0)))}%"></i></div>
+      <div class="mo-yield-tx">
+        <b>${moNum(Math.round(m.yieldPct || 0))} % izkoristek</b>
+        <span>ostanki ${m.remnantMm ? `${(m.remnantMm / 1000).toFixed(1).replace('.', ',')} m` : '—'} · odpadek ${(m.scrapPct || 0).toFixed(1).replace('.', ',')} %</span>
+      </div>
+    </div>
+    ${m.offcutBars ? `<div class="mo-yield-note">Iz police: ${m.offcutBars} ${m.offcutBars === 1 ? 'odrezek' : 'odrezkov'} · ${(m.offcutMm / 1000).toFixed(1).replace('.', ',')} m porabljenega materiala</div>` : ''}
     <div class="mo-fxline"><span>Pritrdila:</span> ${fx || '—'}</div>
     ${(m.warning || []).length ? `<div class="mo-warn">${m.warning.map((w) => `⚠ ${esc(w)}`).join('<br>')}</div>` : ''}`;
 }
@@ -278,6 +306,7 @@ function moStep3() {
         <div class="mo-actions mo-actions-col">
           <button class="btn btn-ghost btn-block btn-lg" id="mo-spec">Specifikacija — natisni / shrani PDF</button>
           <button class="btn btn-ghost btn-block" id="mo-spec-html">Prenesi specifikacijo (HTML, brez signala)</button>
+          <button class="btn btn-ghost btn-block" id="mo-labels">Etikete kosov (A4)</button>
           <button class="btn btn-ghost btn-block btn-lg" id="mo-print">Natisni risbo A4</button>
           <button class="btn btn-ghost btn-block" id="mo-svg">Prenesi SVG (deluje tudi brez signala)</button>
           <button class="btn btn-ghost btn-block" id="mo-copy">Kopiraj povzetek</button>
@@ -359,6 +388,7 @@ function moBindBody() {
       const k = el.dataset.mo;
       if (k === 'title') MO.title = el.value;
       else if (k === 'project_id') MO.project_id = el.value;
+      else if (el.type === 'checkbox') { MO.d[k] = el.checked; moRefresh(); }
       else if (el.tagName === 'SELECT') { MO.d[k] = el.value; moRefresh(); }
       else { MO.d[k] = Number(el.value) || 0; moRefresh(); }
     });
@@ -416,6 +446,8 @@ function moBindBody() {
   if (sp) sp.addEventListener('click', moSpecPrint);
   const sph = document.getElementById('mo-spec-html');
   if (sph) sph.addEventListener('click', moSpecDownload);
+  const lb = document.getElementById('mo-labels');
+  if (lb) lb.addEventListener('click', moLabelsPrint);
   const pr = document.getElementById('mo-print');
   if (pr) pr.addEventListener('click', moPrint);
   const sv = document.getElementById('mo-svg');
@@ -640,6 +672,16 @@ function moSpecPrint() {
   if (!m) return toast('Najprej vnesi mere.', 'err');
   wsPrintSpec(d, m, moSpecCtx());
   toast('Specifikacija je odprta — v pogovoru za tisk izberi »Shrani kot PDF«.', 'ok');
+}
+
+// v3.29: etikete kosov — iste kode kot na risbi razreza
+function moLabelsPrint() {
+  const { d, m } = moDrawing();
+  if (!m) return toast('Najprej vnesi mere.', 'err');
+  const items = wsLabelItems(m);
+  if (!items.length) return toast('Za ta sistem ni kosov za etikete.', 'err');
+  wsPrintLabels(d, m, { code: wsSpecCode(d, m) });
+  toast('Etikete so odprte — natisni na samolepilne liste (3 × 7 na A4).', 'ok');
 }
 
 function moSpecDownload() {

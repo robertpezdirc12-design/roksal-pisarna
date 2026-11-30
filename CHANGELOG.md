@@ -5,6 +5,15 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.23.1 — 30. 11. 2026
+
+Popravek šablon ograje: **stebri so zdaj enakomerno razporejeni**, polje nikoli ni
+daljše od 130 cm (prej je zadnje polje ostalo kot ostanek — npr. 130 + 20 cm).
+- Ograja 8 m: 8 stebrov na 114 cm (prej 130 cm + ostanek).
+- Ograja z lomom 90°: enako po obeh krakih; opomba navaja oba razmika.
+- Opomba s terena dobi **dejanski** razmik, ne več okrogle vrednosti.
+- Test preveri enakomernost razmikov in mejo 130 cm.
+
 ## v3.23.0 — 30. 11. 2026
 
 **Katalog šablon v skici s terena** — monter ne začne več s praznim listom: izbere

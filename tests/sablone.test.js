@@ -64,6 +64,13 @@ const BASE = process.env.BASE || 'http://127.0.0.1:3000';
     title: SK.title,
   }));
   assert.ok(t2.posts >= 7, 'ograja 8 m ima vsaj 7 stebrov (najdenih ' + t2.posts + ')');
+  const gaps = await page.evaluate(() => {
+    const xs = SK.elements.filter((e) => e.type === 'post').map((e) => e.x).sort((a, b) => a - b);
+    return xs.slice(1).map((x, i) => x - xs[i]);
+  });
+  const maxGap = Math.max(...gaps), minGap = Math.min(...gaps);
+  assert.ok(maxGap - minGap <= 1.5, 'stebri so enakomerno (razlika ' + (maxGap - minGap).toFixed(1) + ' px)');
+  assert.ok(Math.abs((maxGap / 0.8) - 130) <= 20, 'polje ≤ 130 cm (izmerjeno ' + Math.round(maxGap / 0.8) + ' cm)');
   assert.deepStrictEqual(t2.dims, [800], 'kot 800');
   assert.strictEqual(t2.title, 'Ograja 8 m ravna', 'naslov se zamenja s šablono');
   console.log('  ✔ ograja: ' + t2.posts + ' stebrov + kot 800');

@@ -118,12 +118,14 @@ const SK_TEMPLATES = [
     notes: 'Ograja 8 m: stebri ≤ 130 cm, ročaj na 50 cm, V4 vidno / V7 skrito (romb).',
     build(k, ox, oy) {
       const L = 800, els = [];
+      // stebri enakomerno: polje nikoli daljše od 130 cm (zadnje polje ni »ostanek«)
+      const nPolj = Math.max(1, Math.ceil(L / 130));
+      const step = L / nPolj;
       els.push(skEl.line(ox, oy, ox + L * k, oy));
-      for (let x = 0; x <= L; x += 130) els.push(skEl.post(ox + x * k, oy));
-      if (L % 130) els.push(skEl.post(ox + L * k, oy));
+      for (let i = 0; i <= nPolj; i++) els.push(skEl.post(ox + i * step * k, oy));
       els.push(skEl.dim(ox, oy + 34, ox + L * k, oy + 34, L));
-      els.push(skEl.text(ox, oy - 16, 'stebri na 130 cm · ročaj na 50 cm · V4 vidno / V7 skrito'));
-      return { els, maxCm: L + 70 };
+      els.push(skEl.text(ox, oy - 16, `stebri na ${Math.round(step)} cm (${nPolj + 1}) · ročaj na 50 cm · V4 vidno / V7 skrito`));
+      return { els, maxCm: L + 70, notes: `Ograja 8 m: ${nPolj + 1} stebrov na ${Math.round(step)} cm, ročaj na 50 cm, V4 vidno / V7 skrito (romb).` };
     },
   },
   {
@@ -132,14 +134,16 @@ const SK_TEMPLATES = [
     notes: 'Lom 90°: vogalni steber je skupen, v kotu 1 mm reža; stebri ≤ 130 cm.',
     build(k, ox, oy) {
       const A = 600, B = 400, els = [];
+      const na = Math.max(1, Math.ceil(A / 130)), nb = Math.max(1, Math.ceil(B / 130));
+      const sa = A / na, sb = B / nb;
       els.push(skEl.line(ox, oy, ox + A * k, oy));
       els.push(skEl.line(ox + A * k, oy, ox + A * k, oy + B * k));
-      for (let x = 0; x <= A; x += 130) els.push(skEl.post(ox + x * k, oy));
-      for (let y = 130; y <= B; y += 130) els.push(skEl.post(ox + A * k, oy + y * k));
+      for (let i = 0; i <= na; i++) els.push(skEl.post(ox + i * sa * k, oy));
+      for (let i = 1; i <= nb; i++) els.push(skEl.post(ox + A * k, oy + i * sb * k));
       els.push(skEl.dim(ox, oy + 34, ox + A * k, oy + 34, A));
       els.push(skEl.dim(ox + A * k + 34, oy, ox + A * k + 34, oy + B * k, B));
-      els.push(skEl.text(ox, oy - 16, 'vogalni steber skupen · v kotu 1 mm reža'));
-      return { els, maxCm: A + 90 };
+      els.push(skEl.text(ox, oy - 16, `vogalni steber skupen · polja ${Math.round(sa)} / ${Math.round(sb)} cm · v kotu 1 mm reža`));
+      return { els, maxCm: A + 90, notes: `Lom 90°: stebri na ${Math.round(sa)} cm in ${Math.round(sb)} cm, vogalni steber skupen, v kotu 1 mm reža.` };
     },
   },
   {
@@ -230,7 +234,7 @@ function skApplyTemplate(key) {
   SK.elements = out.els;
   SK.redo = [];
   SK.system = t.system || SK.system;
-  if (t.notes) SK.notes = t.notes;
+  if (out.notes || t.notes) SK.notes = out.notes || t.notes;
   // naslov: prevzemi ime šablone, razen če je uporabnik vpisal svojega
   if (!SK.title || SK_TEMPLATES.some((x) => x.label === SK.title)) SK.title = t.label;
   const sysSel = document.getElementById('sk-system');
@@ -240,7 +244,7 @@ function skApplyTemplate(key) {
   const sc = document.getElementById('sk-scale');
   if (sc) sc.value = String(scale);
   const nts = document.getElementById('sk-notes');
-  if (nts && t.notes) nts.value = t.notes;
+  if (nts && (out.notes || t.notes)) nts.value = out.notes || t.notes;
   skPaint();
   skPaintSummary();
   if (typeof toast === 'function') toast(`Šablona »${t.label}« vstavljena — popravi mere z metra.`, 'ok');

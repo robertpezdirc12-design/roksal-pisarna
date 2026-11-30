@@ -27,6 +27,8 @@
       note: 'Razmik, višina in širine se izračunajo iz dolžine; brez eval(), neveljavna formula je označena.', group: 'Delavnica' },
     { name: 'Spoj kosov, daljših od palice — poravnan s stebrom', st: 'danes',
       note: '18 000 mm letve na palici 4 000 mm → 5 delov s spoji na 3 600 / 7 200 / 10 800 / 14 400 mm; oznaka S1 … S4 na risbi.', group: 'Delavnica' },
+    { name: 'Skupni rezi glava–rep pri 45° zaključkih', st: 'danes',
+      note: 'Na vsakem vogalu lomljene ograje pokaže, koliko rezov in odpada prihrani en sam rez za dva kosa — z detajlom na risbi.', group: 'Delavnica' },
     { name: 'Excel z živimi formulami (razrez + povzetek)', st: 'danes',
       note: 'Datoteka nastane v brskalniku, tudi brez povezave: vsote so formule, Excel jih ob odprtju preračuna.', group: 'Pisarna' },
     { name: 'Ponudba s potrditvijo prek povezave in naročilo dobavitelju', st: 'danes',

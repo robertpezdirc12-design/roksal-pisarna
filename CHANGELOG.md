@@ -5,6 +5,15 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.34.0 — 29. 11. 2026
+**P2-6: skupni rezi glava–rep pri 45° zaključkih.**
+
+- Lomljena ograja ima na vsakem vogalu dva zaključka letve pod 45°. Nova funkcija `wsSharedCuts()` pove, koliko rezov prihrani en sam prehod rezila za dva kosa: **vogali × 2 letvi = pari**, prihranek na par pa je **širina profila (45 mm) + rezerva za rez (3,2 mm) = 48,2 mm**.
+- **Detajl B na delavniški risbi** (2D, brez 3D): dva kosa položena glava–rep, ena črtkana črta »EN REZ«, opomba, da drugi kos obrnemo, da dobimo zrcalni zaključek — in poleg številke za ta načrt (npr. *2 vogala × 2 letvi = 4 pari · 4 rezov manj (iz 8) · ≈ 193 mm manj odpada · ≈ 80 s manj žaganja*).
+- **Vrstica v specifikaciji** in v tehničnem paketu: »Skupni rezi 45°« z istimi številkami, zato se risba, specifikacija in ponudba ne morejo razhajati.
+- **Količine se ne spremenijo:** prihranek je pri odpadu, palice ostanejo iste — to na risbi tudi piše, da ne bi kdo pričakoval manj naročenega materiala.
+- Brez vogalov (enojna ograja, terasa, ravni odsek) funkcije ni — nobenih izmišljenih številk; nov `tests/skupni-rezi.test.js` to tudi preveri.
+
 ## v3.33.0 — 29. 11. 2026
 **P2-7: Excel z živimi formulami — datoteka nastane v brskalniku.**
 

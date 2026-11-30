@@ -310,6 +310,41 @@ function wsOrder(m) {
   return lines;
 }
 
+// ── v3.34: DETAJL B — skupni rez glava–rep (2D, brez 3D) ────────────────────
+// Dve letvi položeni druga za drugo: en prehod rezila odreže oba 45° zaključka.
+// Kos 2 po rezu obrnemo — dobimo zrcalni zaključek za drugi krak vogala.
+function wsDetailB(x, y, w, h, m) {
+  const F = 'font-family="Inter, system-ui, sans-serif"';
+  const ink = '#1c1917', mut = '#57534e', acc = '#b45309';
+  const sc = m.sharedCuts || {};
+  let g = `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#fcfbf9" stroke="#d6d2cc"/>`;
+  g += `<text x="${x + 8}" y="${y + 14}" ${F} font-size="8.4" font-weight="700" fill="${mut}">DETAIL B · skupni rez glava–rep (45°)</text>`;
+  // letev v tlorisu: dva kosa položena glava–rep, med njima en prehod rezila
+  const x0 = x + 12, T0 = y + 36, bw = 20;
+  const len = Math.min(160, Math.max(96, w * 0.36));
+  const s2 = Math.round(bw * 0.55);                 // vodoravni zamik poševnega reza
+  const kerf = 7;                                   // rezerva za rez (grafično poudarjena)
+  const xm = x0 + Math.round(len * 0.56);           // konec prvega kosa (na poševnem rezu)
+  const xe = x0 + len;                              // konec drugega kosa
+  g += `<polygon points="${x0},${T0} ${xm},${T0} ${xm + s2},${T0 + bw} ${x0},${T0 + bw}" fill="#f0e0c4" stroke="#a98c62" stroke-width="0.6"/>`;
+  g += `<polygon points="${xm + kerf},${T0} ${xe},${T0} ${xe},${T0 + bw} ${xm + s2 + kerf},${T0 + bw}" fill="#f0e0c4" stroke="#a98c62" stroke-width="0.6"/>`;
+  // en rez skozi oba kosa
+  g += `<line x1="${xm}" y1="${T0 - 4}" x2="${xm + s2 + kerf}" y2="${T0 + bw + 4}" stroke="${acc}" stroke-width="1.4" stroke-dasharray="4 2"/>`;
+  g += `<text x="${xm + s2 / 2 + kerf / 2 + 4}" y="${T0 - 7}" ${F} font-size="6.8" font-weight="700" fill="${acc}">EN REZ</text>`;
+  g += `<text x="${x0}" y="${T0 + bw + 12}" ${F} font-size="6.8" fill="${mut}">kos 1 · ${sc.w || 45} × 55</text>`;
+  g += `<text x="${xm + kerf + 12}" y="${T0 + bw + 12}" ${F} font-size="6.8" fill="${mut}">kos 2 · obrni ↻</text>`;
+  g += `<text x="${x0}" y="${T0 + bw + 22}" ${F} font-size="6.8" fill="${mut}">rezerva za rez ${String(sc.kerf || 3.2).replace('.', ',')} mm</text>`;
+  // desno: kaj to pomeni za ta načrt
+  const tx = x0 + len + 30;
+  g += `<text x="${tx}" y="${T0 + 4}" ${F} font-size="7.4" font-weight="700" fill="${ink}">${sc.cornersTxt} × 2 letvi = ${sc.pairsTxt}</text>`;
+  g += `<text x="${tx}" y="${T0 + 15}" ${F} font-size="7.2" fill="${mut}">${sc.cutsTxt} (iz ${sc.cutsTotal})</text>`;
+  g += `<text x="${tx}" y="${T0 + 26}" ${F} font-size="7.2" fill="${mut}">≈ ${sc.savedMm} mm manj odpada</text>`;
+  g += `<text x="${tx}" y="${T0 + 37}" ${F} font-size="7.2" fill="${mut}">≈ ${sc.savedSec} s manj žaganja</text>`;
+  g += `<text x="${tx}" y="${T0 + 50}" ${F} font-size="6.6" font-weight="700" fill="${acc}">količine palic se ne spremenijo</text>`;
+  g += `<text x="${tx}" y="${T0 + 59}" ${F} font-size="6.6" fill="${mut}">prihranjen material ostane kot ostanek</text>`;
+  return g;
+}
+
 // ── v3.33: Excel z živimi formulami (brez knjižnic in brez strežnika) ──────
 // XLSX = zip z XML. Zip pišemo sami (brez stiskanja), zato datoteka nastane tudi
 // na terenu brez povezave. Vsote so formule, ne prepisane številke.
@@ -651,6 +686,45 @@ function wsSplicePlan(len, stock, snap) {
   if (out.length > equal.length) return { segs: equal, splices: cum(equal), snapped: false, same: false };
   return { segs: out, splices: cum(out), snapped: out.some((x, idx) => x !== equal[idx]), same: out.length === equal.length };
   function cum(arr) { const r = []; let a = 0; for (let k = 0; k < arr.length - 1; k++) { a += arr[k]; r.push(a); } return r; }
+}
+
+// ── v3.34: skupni rezi glava–rep pri 45° zaključkih (P2-6) ──────────────────
+// Na vsakem vogalu lomljene ograje se zaključka letve stikata pod 45°. Če kosa
+// položimo glava–rep, en prehod rezila odreže OBA zaključka: en rez manj in ena
+// zagozda manj v odpad. Ker je to ocena za delavnico (ne 3D), so številke
+// izpeljane iz širine profila in rezerve za rez — in tako tudi zapisane.
+const WS_MITER = { kerfMm: 3.2, sawSec: 20 };   // rezerva za rez in približen čas enega reza
+// slovenska dvojina: 1 par · 2 para · 3–4 pari · 5+ parov
+function wsSlo(n, forms) {
+  const x = Math.abs(Math.round(Number(n) || 0));
+  if (x % 100 === 1) return forms[0];
+  if (x % 100 === 2) return forms[1];
+  if (x % 100 === 3 || x % 100 === 4) return forms[2];
+  return forms[3];
+}
+function wsSharedCuts(m) {
+  if (!m) return null;
+  const segs = (m.segs || []).filter((s) => Number(s.L) > 0);
+  if (m.kind !== 'fence' || segs.length < 2) return null;
+  const w = Math.round(Number((typeof WS_W === 'object' && WS_W && WS_W.letva60) || 45));
+  const rails = 2;                                  // zgornja in spodnja letev
+  const corners = segs.length - 1;                  // vogal = skupni steber
+  const pairs = corners * rails;
+  // pri 45° je odrezana zagozda dolga toliko kot širina profila
+  const wedge = Math.round(w * Math.tan(Math.PI / 4));
+  const perPair = Math.round((wedge + WS_MITER.kerfMm) * 10) / 10;
+  const joints = [];
+  for (let i = 0; i < corners; i++) joints.push(`${segs[i].label}–${segs[i + 1].label}`);
+  const cornersTxt = `${corners} ${wsSlo(corners, ['vogal', 'vogala', 'vogali', 'vogalov'])}`;
+  const pairsTxt = `${pairs} ${wsSlo(pairs, ['par', 'para', 'pari', 'parov'])}`;
+  const cutsTxt = `${pairs} ${wsSlo(pairs, ['rez', 'reza', 'rezi', 'rezov'])} manj`;
+  return {
+    corners, rails, pairs, w, wedge, kerf: WS_MITER.kerfMm, perPair,
+    cutsSaved: pairs, cutsTotal: pairs * 2,
+    savedMm: Math.round(pairs * perPair),
+    savedSec: pairs * WS_MITER.sawSec,
+    joints, label: joints.join(', '), cornersTxt, pairsTxt, cutsTxt,
+  };
 }
 
 // ── v3.31: cene z enotami — €/m ↔ €/m² ↔ €/kos ↔ €/paket ───────────────────
@@ -1169,6 +1243,7 @@ function wsSpecHtml(d, m, opt) {
     ['Odpadek', `${num1(m.scrapPct)} %`],
     ...(m.offcutBars ? [['Iz police porabljeno', `${num2(m.offcutMm / 1000)} m (${num(m.offcutBars)} odrezkov)`]] : []),
     ...((m.splices && m.splices.length) ? [['Spoji kosov', `${num(m.splices.reduce((a, x) => a + x.qty, 0))} kosov iz delov po ${num(m.splices[0].len)} mm`]] : []),
+    ...((m.sharedCuts && m.sharedCuts.pairs) ? [['Skupni rezi 45°', `${m.sharedCuts.pairsTxt} (${m.sharedCuts.cornersTxt} × 2 letvi) · ${m.sharedCuts.cutsTxt} · ≈ ${num(m.sharedCuts.savedMm)} mm`]] : []),
     ['Masa palic', `${num(Math.round(m.kg))} kg`],
     ['Material (ocena)', mone(m.material)],
     [`Montaža (${m.montaza.unit})`, `${num(m.montaza.qty)} ${m.montaza.unit} · ${mone(m.montaza.sum)}`],
@@ -2102,8 +2177,9 @@ function wsCompute(d) {
       m.splices.push({ code: (b.profile || {}).code || k, len: p.len, qty: p.qty || (p.codes || []).length });
     });
   });
-  m.offcutBars = keys.reduce((s, k) => s + (m.bars[k].offcutBars || 0), 0);
-  m.offcutMm = keys.reduce((s, k) => s + (m.bars[k].offcutUsedMm || 0), 0);
+  // v3.34: vogali lomljene ograje — koliko rezov prihrani rez glava–rep
+  m.sharedCuts = wsSharedCuts(m);
+  m.offcutBars = keys.reduce((s, k) => s + (m.bars[k].offcutBars || 0), 0);  m.offcutMm = keys.reduce((s, k) => s + (m.bars[k].offcutUsedMm || 0), 0);
   // v3.29: vhod v izračun so kupljene palice + material s police, zato izkoristek ≤ 100 %
   m.inputMm = barMm + m.offcutMm;
   m.yieldPct = m.inputMm ? (usable / m.inputMm) * 100 : 100;
@@ -2240,6 +2316,9 @@ function buildWorkshopSvg(d, model, opt = {}) {
     });
     draw += t(bx, yTop + stripH + 62, 'RAZVITO — odseki po meritvi, koti med njimi so označeni s točko (skupni steber). Skupna dolžina ' +
       (m.lineM).toFixed(2).replace('.', ',') + ' m, ' + m.posts + ' stebrov, ' + m.n + ' polj.', 8.6, '400', 'start', MUT);
+    if (m.sharedCuts && m.sharedCuts.pairs) {
+      el.push(wsDetailB(main.x + 24, main.y + 286, main.w - 48, 100, m));
+    }
   } else if (m.kind === 'fence') draw = wsDrawFence(main.x + 24, main.y + 34, main.w - 48, main.h - 74, m, 1);
   else if (m.kind === 'deck') draw = wsDrawDeck(main.x + 24, main.y + 34, main.w - 48, main.h - 74, m, 1);
   else if (m.kind === 'stairs') draw = wsDrawStairs(main.x + 24, main.y + 34, main.w - 48, main.h - 74, m);

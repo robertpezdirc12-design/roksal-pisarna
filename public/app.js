@@ -12,7 +12,7 @@ const store = {
 };
 
 // ── stanje ───────────────────────────────────────────────────────────────────
-const APP_VERSION = 'v3.29.0';
+const APP_VERSION = 'v3.31.0';
 
 const S = {
   token: store.get('roksal_token') || null,
@@ -539,6 +539,56 @@ function renderOfflineBoot() {
   document.getElementById('offline-logout').addEventListener('click', () => logout(true));
 }
 
+// ── v3.31: stanje funkcij (javne oznake) + 2-minutni video ──────────────────
+function openStanjeModal() {
+  const S2 = window.ROKSAL_STANJE;
+  if (!S2) return toast('Seznam stanja ni naložen.', 'err');
+  const groups = ['danes', 'delno', 'razvoj', 'ni'].map((st) => ({
+    st, d: S2.byKey[st], list: S2.FEATURES.filter((f) => f.st === st),
+  })).filter((g) => g.list.length);
+  openModal({
+    title: 'Stanje funkcij',
+    subtitle: `${APP_VERSION} · vsaka funkcija nosi oznako »na voljo zdaj«, »delno« ali »v razvoju«`,
+    size: 'wide',
+    body: `
+      <div style="display:grid;grid-template-columns:1.15fr .85fr;gap:16px;align-items:start" class="stanje-grid">
+        <div>
+          ${groups.map((g) => `
+            <div style="margin-bottom:14px">
+              <div style="display:flex;align-items:center;gap:9px;margin-bottom:7px">
+                <span class="badge ${g.d.cls}">${g.d.label}</span>
+                <span class="muted" style="font-size:12px">${g.list.length}</span>
+              </div>
+              ${g.list.map((f) => `
+                <div style="border:1px solid var(--line-soft);border-radius:10px;padding:9px 11px;margin-bottom:6px">
+                  <div style="display:flex;gap:10px;align-items:baseline">
+                    <b style="font-size:13.5px">${esc(f.name)}</b>
+                    <span class="badge ${g.d.cls}" style="margin-left:auto;flex:none">${g.d.label}</span>
+                  </div>
+                  <div class="muted" style="font-size:12px;margin-top:2px;line-height:1.45">${esc(f.note)}</div>
+                </div>`).join('')}
+            </div>`).join('')}
+        </div>
+        <div>
+          <video controls playsinline preload="metadata" poster="/video/poster.png"
+                 style="width:100%;border-radius:10px;border:1px solid var(--line-soft);background:#000">
+            <source src="/video/predstavitev.webm" type="video/webm" />
+            <a href="/video/predstavitev.webm">Prenesi video</a>
+          </video>
+          <p class="muted" style="font-size:12px;margin:8px 0 12px;line-height:1.5">
+            2 minuti, brez zvoka: prijava → delavnica in cene → razrez in etikete → monter na terenu.</p>
+          <div class="notice" style="margin:0">
+            ${icon('alert', 14)}
+            <div style="font-size:12.5px;line-height:1.5"><b>Kaj aplikacija ne dela:</b> ne meri namesto vas, ne računa
+            statike in ne potrjuje nosilnosti obstoječe konstrukcije. Pakiranja so predpostavka (†).</div>
+          </div>
+          <a class="btn btn-ghost btn-block" style="margin-top:10px" href="/predstavitev.html" target="_blank" rel="noopener">Javna stran s stanjem →</a>
+        </div>
+      </div>`,
+    footer: `<button class="btn btn-ghost" data-close>Zapri</button>`,
+  });
+}
+
 function renderLogin() {
   S.shellReady = false;
   const root = document.getElementById('root');
@@ -584,6 +634,9 @@ function renderLogin() {
         <button type="button" class="btn btn-ghost btn-block" id="demo-login" style="margin-top:9px">
           ${icon('alert', 14)} Vstopi brez strežnika (demo)
         </button>
+        <p style="font-size:12.5px;color:var(--mut);margin:12px 0 0;text-align:center">
+          <a href="/predstavitev.html" target="_blank" rel="noopener" style="color:#1f3d2b;font-weight:600">Kaj deluje danes (in kaj ne) →</a>
+        </p>
         <details class="demo-box">
           <summary>Podatki za predstavitveno različico</summary>
           <p>Uporabite samo za demo okolje, ne za produkcijsko delo.</p>
@@ -764,6 +817,7 @@ function buildShell() {
         <div style="font-size:10.5px;color:#6f6862;padding:0 10px 8px;letter-spacing:.3px">
           Roksal ${APP_VERSION} · prodajna pisarna
         </div>
+        <button class="btn btn-ghost btn-sm btn-block" id="side-stanje" style="margin-bottom:8px;color:#cfc7bf;border-color:#3b3531">${icon('check', 13)} Stanje funkcij · video</button>
         ${can('quotes', 'write') ? `<div class="sidebar-card">
           <p>Sezona 2026/27</p>
           <small id="side-season">Nova ponudba v manj kot minuti.</small>
@@ -820,6 +874,7 @@ function buildShell() {
   };
   touchBtn?.addEventListener('click', () => applyTouch(!document.body.classList.contains('touch-big')));
   try { if (localStorage.getItem('roksal.touchbig') === '1') applyTouch(true); } catch (e) { /* nič */ }
+  document.getElementById('side-stanje')?.addEventListener('click', () => openStanjeModal());
   document.getElementById('side-cta')?.addEventListener('click', () => {
     location.hash = '#/quotes';
     setTimeout(() => openForm(QUOTE_CFG), 60);

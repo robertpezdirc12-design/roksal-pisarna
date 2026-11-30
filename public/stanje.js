@@ -1,0 +1,49 @@
+/* Roksal · stanje funkcij (v3.31)
+   En seznam za javno stran in za pomoč v aplikaciji — brez dveh resnic.
+   Oznake: danes = na voljo zdaj · delno = deluje z omejitvijo · razvoj = v razvoju · ni = ni v načrtu.  */
+(function () {
+  const STANJE = [
+    { key: 'danes', label: 'Na voljo zdaj', cls: 'b-green' },
+    { key: 'delno', label: 'Delno na voljo', cls: 'b-amber' },
+    { key: 'razvoj', label: 'V razvoju', cls: 'b-blue' },
+    { key: 'ni', label: 'Ni v načrtu', cls: 'b-gray' },
+  ];
+  const FEATURES = [
+    { name: 'Delavniška risba A4 iz mer — pogled, prerez, mere, pritrdila', st: 'danes',
+      note: 'Nastane iz vnesenih mer ali iz izmere na terenu; revizija R1 → R2.', group: 'Delavnica' },
+    { name: 'Razrezna lista po palicah z rezom 3,2 mm in kodami kosov', st: 'danes',
+      note: 'Vsak kos ima kodo K-01, K-02 … — ista koda je na risbi, listi in etiketi.', group: 'Delavnica' },
+    { name: 'Etikete kosov za tisk (A4, 3 × 7) s QR kodo', st: 'danes',
+      note: 'Ena etiketa na dolžino profila: koda, dolžina, ×količina, QR s seznamom kosov.', group: 'Delavnica' },
+    { name: 'Izkoristek, uporabni ostanki in odpadek — kot številka', st: 'danes',
+      note: 'Ostanki ≥ 400 mm gredo nazaj na polico in se porabijo pred novo palico.', group: 'Material' },
+    { name: 'Register odrezkov: »najprej polica, potem palica«', st: 'danes',
+      note: 'Na demo terasi 600 × 400: 41 → 25 palic (16 odrezkov, 24 m) in izkoristek 87,6 → 96,3 %.', group: 'Material' },
+    { name: 'Cene v enotah €/m², €/kos in €/paket + prenos iz zadnje ponudbe', st: 'danes',
+      note: 'Pretvorba prek širine profila; pakiranje je označeno kot predpostavka (†).', group: 'Cene' },
+    { name: 'Števec »ocenjeno 6 od 8 postavk«', st: 'danes',
+      note: 'Pove, koliko postavk ima ceno — brez tihega podcenjevanja ocene.', group: 'Cene' },
+    { name: 'Ponudba s potrditvijo prek povezave in naročilo dobavitelju', st: 'danes',
+      note: 'Stranka potrdi v brskalniku; naročilo gre iz iste razrezne liste.', group: 'Pisarna' },
+    { name: 'Izmera na terenu, shrani in nadaljuj s kodo', st: 'danes',
+      note: 'Koda XXX-XXX prenese delo med telefonom in pisarno.', group: 'Teren' },
+    { name: 'Delo brez signala — terenski paket', st: 'danes',
+      note: 'Vse za eno montažo v eni datoteki, brez povezave.', group: 'Teren' },
+    { name: '2D razpored plošč (nesting) iz DXF', st: 'razvoj',
+      note: 'Za zdaj le 1D razrez palic; plošče so v načrtu, ne še v izdelavi.', group: 'V razvoju' },
+    { name: 'Parametrične ograje (višina, naklon, razmik iz ene številke)', st: 'razvoj',
+      note: 'Standardna pravila so vgrajena; polna parametrizacija je v razvoju.', group: 'V razvoju' },
+    { name: 'Mere s kamere (fotogrametrija)', st: 'ni',
+      note: 'Meritev ostane ročna — app pomaga pri zapisu in kontrolni meri, ne meri namesto vas.', group: 'Ni v načrtu' },
+    { name: 'Statični izračun nosilnosti obstoječe konstrukcije', st: 'ni',
+      note: 'Aplikacija preverja pravila programa; statiko potrdi odgovorni projektant.', group: 'Ni v načrtu' },
+  ];
+
+  window.ROKSAL_STANJE = { STANJE, FEATURES, byKey: Object.fromEntries(STANJE.map((s) => [s.key, s])) };
+
+  // oznaka (badge) za eno funkcijo
+  window.rokSalBadge = function (st, cls) {
+    const d = window.ROKSAL_STANJE.byKey[st] || window.ROKSAL_STANJE.byKey.danes;
+    return `<span class="st-badge ${d.cls}${cls ? ' ' + cls : ''}">${d.label}</span>`;
+  };
+})();

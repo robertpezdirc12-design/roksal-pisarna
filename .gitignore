@@ -17,3 +17,6 @@ shots/
 .t-*.js
 .DS_Store
 .vercel
+
+# začasni posnetki Playwright
+public/video/_tmp/

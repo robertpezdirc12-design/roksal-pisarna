@@ -1600,6 +1600,13 @@ body.touch-big .day-outbox { font-size: 15px; padding: 14px 16px; }
 .mo-kpi span { display: block; font-size: 11px; color: #78716c; }
 .mo-kpi b { font-size: 15px; }
 
+/* ── v3.31: cene z enotami ───────────────────────────────────────────────── */
+.ws-price-head { display: flex; align-items: baseline; gap: 10px; margin: 0 0 8px; flex-wrap: wrap; }
+.ws-price-head b { font-size: 14px; }
+.ws-price-sum { margin-left: auto; font-size: 16px; font-weight: 700; color: #1f3d2b; }
+.ws-price-tbl td, .ws-price-tbl th { vertical-align: middle; }
+.ws-price-tbl .input { padding: 4px 6px; }
+
 /* ── v3.29: izkoristek + stikalo za odrezke ──────────────────────────────── */
 .mo-yield { display: grid; gap: 5px; padding: 2px 0 0; }
 .mo-yield-bar { height: 8px; border-radius: 999px; background: #ece8e2; overflow: hidden; }

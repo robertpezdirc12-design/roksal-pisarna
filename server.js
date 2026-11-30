@@ -53,6 +53,9 @@ app.use(express.static(path.join(__dirname, 'public'), {
   setHeaders: (res) => res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate'),
 }));
 
+// ── javna predstavitev (stanje funkcij + video), brez prijave ───────────────
+app.get(['/predstavitev', '/predstavitev/'], (req, res) => res.sendFile(path.join(__dirname, 'public', 'predstavitev.html')));
+
 // ── preverjanje delovanja (javno, brez prijave) ─────────────────────────────
 app.get('/api/health', async (req, res) => {
   let dbOk = false;

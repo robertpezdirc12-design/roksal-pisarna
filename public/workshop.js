@@ -310,6 +310,335 @@ function wsOrder(m) {
   return lines;
 }
 
+// ── v3.31: cene z enotami — €/m ↔ €/m² ↔ €/kos ↔ €/paket ───────────────────
+// Register nosi ceno €/m (palice) ali €/kos (drobni material). Prodaja jo lahko
+// prepiše v svoji enoti; pretvorba gre prek širine deske in dolžine palice, zato
+// je ista cena v vseh enotah enaka. Pakiranje je predpostavka (†).
+const WS_W = {   // koristna širina v mm — osnova za m²
+  deska140: 150, deska90: 90, letva60: 45, steber68: 68, nosilec: 40, aluProfil: 60,
+  romb67: 67, polna128: 128, polna100: 100, polna57: 57, kubo80: 80, rocaj92: 92, morala46: 40,
+};
+const WS_BARPACK = {  // † predpostavka pakiranja palic — potrdi pri dobavitelju
+  deska140: 6, deska90: 8, letva60: 10, steber68: 4, nosilec: 10, aluProfil: 10,
+  romb67: 6, polna128: 10, polna100: 8, polna57: 8, kubo80: 6, rocaj92: 6, morala46: 10,
+};
+const WS_UNIT_LABEL = { m: '€/m', m2: '€/m²', kos: '€/kos', paket: '€/paket †' };
+const WS_PBOOK_KEY = 'roksal_pbook_v1';
+let WS_PBOOK_CACHE = null;
+
+function wsPBook() {
+  if (WS_PBOOK_CACHE) return WS_PBOOK_CACHE;
+  try { WS_PBOOK_CACHE = JSON.parse(localStorage.getItem(WS_PBOOK_KEY) || '{}') || {}; } catch (e) { WS_PBOOK_CACHE = {}; }
+  return WS_PBOOK_CACHE;
+}
+function wsPBookSave(book) {
+  WS_PBOOK_CACHE = book || {};
+  try { localStorage.setItem(WS_PBOOK_KEY, JSON.stringify(WS_PBOOK_CACHE)); } catch (e) { /* zasebni način */ }
+}
+function wsWidthM(key) { return (WS_W[key] || 0) / 1000; }
+function wsPackOf(key) { return (WS_PACK[key] && WS_PACK[key].pack) || WS_BARPACK[key] || 1; }
+function wsBarM(key) { return ((WS_P[key] || {}).stock || 0) / 1000; }
+
+// cena v katerikoli enoti → osnovna cena (€/m za palice, €/kos za drobni material)
+function wsPriceBase(key, unit, value) {
+  const v = Number(value);
+  if (!(v >= 0)) return null;
+  const prof = WS_P[key] || {};
+  if (prof.eurKos != null) {                 // drobni material: kos ↔ paket
+    if (unit === 'kos') return v;
+    if (unit === 'paket') return v / wsPackOf(key);
+    return null;
+  }
+  const barM = wsBarM(key);
+  const w = wsWidthM(key);
+  if (!barM) return null;
+  if (unit === 'm') return v;
+  if (unit === 'm2') return w ? v * w : null;
+  if (unit === 'kos') return v / barM;
+  if (unit === 'paket') return v / (wsPackOf(key) * barM);
+  return null;
+}
+// osnovna cena → enota, ki jo želi uporabnik
+function wsPriceIn(key, unit) { return wsBaseToUnit(key, unit, wsBaseRate(key)); }
+function wsBaseToUnit(key, unit, base) {
+  if (base == null) return null;
+  const prof = WS_P[key] || {};
+  if (prof.eurKos != null) {
+    if (unit === 'kos') return base;
+    if (unit === 'paket') return base * wsPackOf(key);
+    return null;
+  }
+  const w = wsWidthM(key);
+  if (unit === 'm') return base;
+  if (unit === 'm2') return w ? base / w : null;
+  if (unit === 'kos') return base * wsBarM(key);
+  if (unit === 'paket') return base * wsBarM(key) * wsPackOf(key);
+  return null;
+}
+// osnovna cena, kot jo trenutno upošteva izračun (knjiga cen → register)
+function wsBaseRate(key) {
+  const prof = WS_P[key];
+  if (!prof) return null;
+  const pb = wsPBook()[key];
+  if (pb) {
+    // izrecno prazna cena = postavka brez cene (ne pade nazaj na register)
+    if (pb.value == null || pb.value === '') return 0;
+    const base = wsPriceBase(key, pb.unit, pb.value);
+    if (base != null) return base;
+  }
+  return prof.eurKos != null ? prof.eurKos : (prof.eurM != null ? prof.eurM : null);
+}
+// profil s cenami iz knjige — uporablja ga wsBars (zato cene tečejo v vse izračune)
+function wsProf(key) {
+  const prof = WS_P[key] || { stock: 3000 };
+  const pb = wsPBook()[key];
+  if (!pb) return prof;
+  if (pb.value == null || pb.value === '') return prof.eurKos != null ? { ...prof, eurKos: 0 } : { ...prof, eurM: 0 };
+  const base = wsPriceBase(key, pb.unit, pb.value);
+  if (base == null) return prof;
+  return prof.eurKos != null ? { ...prof, eurKos: base } : { ...prof, eurM: base };
+}
+// kaj je v knjigi za ta profil (ali privzeto iz registra)
+function wsPriceEntry(key) {
+  const prof = WS_P[key] || {};
+  const pb = wsPBook()[key];
+  if (pb) {
+    const none = pb.value == null || pb.value === '';
+    return { unit: pb.unit || 'm', value: none ? 0 : Number(pb.value) || 0, src: none ? 'brez cene' : (pb.src || 'ročno'), manual: true };
+  }
+  if (prof.eurKos != null) return { unit: 'kos', value: prof.eurKos, src: 'register', manual: false };
+  return { unit: 'm', value: prof.eurM || 0, src: 'register', manual: false };
+}
+// postavke za pogovorno okno: kaj vsebuje ta načrt, s količino v izbrani enoti
+function wsPriceRows(model, row) {
+  const out = [];
+  Object.keys(model.bars || {}).forEach((k) => {
+    const b = model.bars[k];
+    const prof = WS_P[k] || {};
+    if (!prof.code) return;
+    const e = wsPriceEntry(k);
+    const qtyUnit = e.unit === 'm' ? (b.usedMm || 0) / 1000
+      : e.unit === 'm2' ? ((b.usedMm || 0) / 1000) * wsWidthM(k)
+      : e.unit === 'paket' ? Math.ceil((b.minor ? b.totalPieces : b.barsCount) / wsPackOf(k))
+      : b.minor ? (b.totalPieces || 0) : (b.barsCount || 0);
+    out.push({
+      key: k, code: prof.code, name: prof.name, minor: !!b.minor,
+      unit: e.unit, value: e.value, qty: Math.round(qtyUnit * 100) / 100,
+      sum: Math.round((e.value || 0) * qtyUnit * 100) / 100, src: e.src, manual: e.manual,
+      has: e.value > 0,
+    });
+  });
+  out.sort((a, b) => (a.minor ? 1 : 0) - (b.minor ? 1 : 0) || a.code.localeCompare(b.code));
+  const priced = out.filter((r) => r.has).length;
+  return {
+    rows: out,
+    total: out.length,
+    priced,
+    missing: out.length - priced,
+    sum: Math.round(out.reduce((s, r) => s + (r.has ? r.sum : 0), 0) * 100) / 100,
+    text: `ocenjeno ${priced} od ${out.length} postavk`,
+  };
+}
+
+// ── zadnja ponudba: kateri artikel ustreza kateremu profilu ────────────────
+function wsQuoteList(projectId) {
+  let q = [];
+  try { q = (typeof S !== 'undefined' && S.data && Array.isArray(S.data.quotes)) ? S.data.quotes.slice() : []; } catch (e) { q = []; }
+  // le ponudbe, vezane na obstoječi projekt — cene iz »sivih« zapisov ne smejo v izračun
+  let projIds = null;
+  try { projIds = new Set(((S.data && S.data.projects) || []).map((p) => Number(p.id))); } catch (e) { projIds = null; }
+  const priced = q.filter((x) => Array.isArray(x.items)
+    && x.items.some((i) => Number(i.price) > 0)
+    && (!projIds || !projIds.size || (x.project_id && projIds.has(Number(x.project_id)))));
+  priced.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')) || (b.id - a.id));
+  // najprej ponudbe istega projekta, nato ostale (novejše prve)
+  if (projectId) {
+    const same = priced.filter((x) => Number(x.project_id) === Number(projectId));
+    return same.concat(priced.filter((x) => Number(x.project_id) !== Number(projectId)));
+  }
+  return priced;
+}
+function wsQuoteLast(projectId) { return wsQuoteList(projectId)[0] || null; }
+const WS_MATCH = {
+  deska140: [/140\s*[×x]\s*25/i, /150\s*[×x]\s*25/i, /deska.{0,24}(terasa|teraso|obloga)/i],
+  deska90: [/90\s*[×x]\s*25/i, /deska.{0,16}90/i],
+  letva60: [/letva/i, /45\s*[×x]\s*55/i],
+  steber68: [/steber/i, /68\s*[×x]\s*68/i, /60\s*[×x]\s*60/i],
+  nosilec: [/podkonstrukcij/i, /nosilec/i, /40\s*[×x]\s*30/i],
+  aluProfil: [/alu\s*(cev|profil)/i, /20\s*[×x]\s*60/i],
+  romb67: [/romb/i],
+  polna128: [/polna\s*deska/i, /128/i],
+  kubo80: [/kubo/i],
+  rocaj92: [/ročaj/i, /92/i],
+  morala46: [/morala/i],
+};
+function wsQuoteUnitBase(key, item) {
+  // cena artikla iz ponudbe → osnovna cena za profil (€/m ali €/kos)
+  const u = String(item.unit || '').toLowerCase();
+  const price = Number(item.price) || 0;
+  if (!(price > 0)) return null;
+  const prof = WS_P[key] || {};
+  if (prof.eurKos != null) return (u === 'kos' || u === 'kom' || u === 'komplet') ? price : null;
+  if (u === 'm²' || u === 'm2') return wsWidthM(key) ? price * wsWidthM(key) : null;
+  if (u === 'm' || u === 'tm' || u === 'm1') return price;
+  if (u === 'kos') return wsBarM(key) ? price / wsBarM(key) : null;
+  return null;
+}
+// prepiši cene iz najnovejše ponudbe, ki ima prepoznane artikle
+function wsUseLastQuote(model, projectId) {
+  const list = wsQuoteList(projectId);     // vse ponudbe s cenami; vzamemo tisto z največ ujemanji
+  if (!list.length) return { ok: false, reason: 'V pisarni še ni ponudbe s cenami.' };
+  const keys = Object.keys(model.bars || {}).filter((k) => WS_P[k] && WS_P[k].code);
+  let best = null;
+  list.forEach((q) => {
+    const found = {};
+    keys.forEach((k) => {
+      if (wsPBook()[k]) return;                    // ročno ceno spoštujemo
+      const pats = WS_MATCH[k] || [];
+      if (!pats.length) return;
+      for (const it of q.items) {
+        if (!(Number(it.price) > 0)) continue;
+        if (wsQuoteUnitBase(k, it) == null) continue;
+        if (pats.some((re) => re.test(String(it.desc || '')))) { found[k] = it; break; }
+      }
+    });
+    const n = Object.keys(found).length;
+    if (n && (!best || n > best.n)) best = { q, found, n };
+  });
+  if (!best) return { ok: false, reason: `V zadnjih ponudbah (${list.length}) ni prepoznanih artiklov za ta načrt.` };
+  const book = { ...wsPBook() };
+  const used = [];
+  Object.keys(best.found).forEach((k) => {
+    const hit = best.found[k];
+    const u = String(hit.unit || '').toLowerCase();
+    const unit = (u === 'm²' || u === 'm2') ? 'm2' : (u === 'kos' || u === 'kom' || u === 'komplet') ? 'kos' : 'm';
+    book[k] = { unit, value: Number(hit.price), src: `ponudba ${best.q.number}` };   // cena ostane v enoti ponudbe
+    used.push({ key: k, desc: hit.desc, price: Number(hit.price), unit });
+  });
+  wsPBookSave(book);
+  return { ok: true, matched: best.n, total: keys.length, number: best.q.number, used };
+}
+function wsPricesReset(model) {
+  const book = { ...wsPBook() };
+  Object.keys(model.bars || {}).forEach((k) => { delete book[k]; });
+  wsPBookSave(book);
+}
+
+// ── v3.31: pogovorno okno »Cene in enote« ──────────────────────────────────
+function wsOpenPrices(model, row) {
+  const info = wsPriceRows(model, row);
+  const q = wsQuoteLast();
+  const body = `
+    <p class="hint" style="margin:0 0 10px">
+      Cena je v eni enoti, izračun pa jo preračuna v ostale: <b>€/m²</b> (površina deske),
+      <b>€/kos</b> (ena palica oziroma en kos drobnega materiala) in <b>€/paket</b> †
+      (pakiranje je predpostavka — potrdi pri dobavitelju). Pretvorba uporabi širino profila
+      in dolžino palice, zato je skupni znesek v vseh enotah enak.
+    </p>
+    <div class="ws-price-head">
+      <b>${esc(info.text)}</b>
+      <span class="muted">${info.missing ? `manjka ${info.missing} — ocena materiala je prenizka` : 'vse postavke imajo ceno'}</span>
+      <span class="ws-price-sum">${money(info.sum)}</span>
+    </div>
+    <div class="table-wrap"><table class="tbl ws-price-tbl">
+      <thead><tr><th>Artikel</th><th class="r">Količina</th><th>Enota</th><th class="r">Cena</th><th class="r">Skupaj</th><th>Vir</th></tr></thead>
+      <tbody>${info.rows.map((r) => `
+        <tr data-pk="${r.key}" data-unit="${r.unit}">
+          <td class="strong">${esc(r.code)}<div class="sub" style="font-size:11px">${esc(r.name)}</div></td>
+          <td class="r">${num(r.qty)}</td>
+          <td><select class="input ws-pu" data-pk="${r.key}" style="min-width:104px">
+            ${Object.keys(WS_UNIT_LABEL).filter((u) => (r.minor ? ['kos', 'paket'] : ['m', 'm2', 'kos', 'paket']).includes(u))
+              .map((u) => `<option value="${u}" ${u === r.unit ? 'selected' : ''}>${WS_UNIT_LABEL[u]}</option>`).join('')}
+          </select></td>
+          <td class="r"><input class="input ws-pv" data-pk="${r.key}" type="number" step="0.01" min="0"
+              value="${r.value ? String(Math.round(r.value * 100) / 100) : ''}" placeholder="—" style="width:96px;text-align:right" /></td>
+          <td class="r strong">${r.has ? money(r.sum) : '—'}</td>
+          <td class="muted" style="font-size:11px">${esc(r.src)}</td>
+        </tr>`).join('')}</tbody>
+      <tfoot><tr><td colspan="4">Material po cenah (brez montaže)</td><td class="r strong">${money(info.sum)}</td><td></td></tr></tfoot>
+    </table></div>
+    ${q ? `<p class="hint" style="margin-top:10px">Zadnja ponudba v pisarni: <b>${esc(q.number)}</b> (${esc(String(q.created_at || '').slice(0, 10))}).</p>` : ''}`;
+  const m2 = openModal({
+    title: 'Cene in enote',
+    subtitle: `${row && row.title ? row.title : 'načrt'} · ${info.text}`,
+    size: 'wide',
+    body,
+    footer: `<button class="btn btn-ghost" data-close>Zapri</button>
+             <button class="btn btn-ghost" id="ws-pr-reset">Ponastavi na register</button>
+             <button class="btn btn-ghost" id="ws-pr-quote" ${q ? '' : 'disabled'}>Uporabi cene iz zadnje ponudbe</button>
+             <button class="btn btn-primary" id="ws-pr-save">Shrani cene</button>`,
+  });
+  // lokalna delovna kopija knjige
+  const draft = {};
+  const readDraft = () => {
+    m2.querySelectorAll('tr[data-pk]').forEach((tr) => {
+      const k = tr.dataset.pk;
+      const unit = tr.querySelector('.ws-pu').value;
+      const raw = tr.querySelector('.ws-pv').value;
+      if (raw === '') { draft[k] = { unit, value: '', src: 'brez cene' }; return; }
+      draft[k] = { unit, value: Number(raw), src: 'ročno' };
+    });
+    return draft;
+  };
+  const recalc = () => {
+    const book = { ...wsPBook(), ...readDraft() };
+    wsPBookSave(book);
+    const info2 = wsPriceRows(model, row);
+    m2.querySelector('.ws-price-head b').textContent = info2.text;
+    m2.querySelector('.ws-price-head .muted').textContent = info2.missing ? `manjka ${info2.missing} — ocena materiala je prenizka` : 'vse postavke imajo ceno';
+    m2.querySelector('.ws-price-sum').textContent = money(info2.sum);
+    m2.querySelector('tfoot td.r').textContent = money(info2.sum);
+    info2.rows.forEach((r) => {
+      const tr = m2.querySelector(`tr[data-pk="${r.key}"]`);
+      if (!tr) return;
+      tr.querySelector('td.r.strong').textContent = r.has ? money(r.sum) : '—';
+    });
+  };
+  m2.querySelectorAll('.ws-pu').forEach((sel) => sel.addEventListener('change', () => {
+    // zamenjava enote: cena ostane ista, spremeni se le zapis (npr. 13,7 €/m → 91,3 €/m²)
+    const k = sel.dataset.pk;
+    const tr = m2.querySelector(`tr[data-pk="${k}"]`);
+    const inp = tr.querySelector('.ws-pv');
+    const oldUnit = tr.dataset.unit || 'm';
+    const newUnit = sel.value;
+    const book = { ...wsPBook() };
+    m2.querySelectorAll('tr[data-pk]').forEach((row2) => {
+      const k2 = row2.dataset.pk;
+      const raw = row2.querySelector('.ws-pv').value;
+      book[k2] = { unit: row2.dataset.unit || row2.querySelector('.ws-pu').value, value: raw === '' ? '' : Number(raw), src: 'ročno' };
+    });
+    if (inp.value !== '' && Number(inp.value) > 0) {
+      const base = wsPriceBase(k, oldUnit, Number(inp.value));
+      const conv = base == null ? null : wsBaseToUnit(k, newUnit, base);
+      book[k] = { unit: newUnit, value: conv == null ? Number(inp.value) : Math.round(conv * 100) / 100, src: 'ročno' };
+    } else {
+      book[k] = { unit: newUnit, value: '', src: 'brez cene' };
+    }
+    wsPBookSave(book);
+    m2.remove();
+    wsOpenPrices(model, row);
+  }));
+  m2.querySelectorAll('.ws-pv').forEach((inp) => inp.addEventListener('input', recalc));
+  m2.querySelector('#ws-pr-reset').addEventListener('click', () => {
+    wsPricesReset(model);
+    m2.remove();
+    toast('Cene so vrnjene na register.', 'ok');
+    wsOpenPrices(model, row);
+  });
+  m2.querySelector('#ws-pr-quote').addEventListener('click', () => {
+    const res = wsUseLastQuote(model, row && row.project_id);
+    if (!res.ok) return toast(res.reason, 'err');
+    m2.remove();
+    toast(`Cene iz ponudbe ${res.number}: ${res.matched} od ${res.total} postavk.`, 'ok');
+    wsOpenPrices(model, row);
+  });
+  m2.querySelector('#ws-pr-save').addEventListener('click', () => {
+    recalc();
+    m2.remove();
+    toast('Cene so shranjene — izračun jih upošteva takoj.', 'ok');
+  });
+}
+
 // ── v3.29: etikete kosov za delavnico (A4, 3 × 7) ──────────────────────────
 // Vsaka etiketa = ena dolžina profila (vsi kosi te dolžine), s kodo QR, ki nosi
 // oznake kosov. Kode so iste kot na risbi razreza (K-01, K-02 …).
@@ -709,7 +1038,7 @@ function wsBars(pieces, opt) {
   });
 
   Object.keys(byKey).forEach((key) => {
-    const prof = WS_P[key] || { stock: 3000 };
+    const prof = wsProf(key);          // v3.31: cene iz knjige cen (€/m², €/kos, €/paket)
     const stock = prof.stock || 3000;
     const src = byKey[key];
 
@@ -2418,6 +2747,7 @@ async function renderWorkshop() {
   await Promise.all([
     !S.data.projects ? loadResource('projects').catch(() => {}) : Promise.resolve(),
     !S.data.measurements ? loadResource('measurements').catch(() => {}) : Promise.resolve(),
+    !S.data.quotes ? loadResource('quotes').catch(() => {}) : Promise.resolve(),  // v3.31: cene iz zadnje ponudbe
   ]);
   if (!S.data.offcuts) loadResource('offcuts').catch(() => {}); // v3.19: register odrezkov
 
@@ -2760,7 +3090,7 @@ function openWorkshopEditor(row = null, preset = null) {
       ['Svetla mera', sys.kind === 'fence' ? `${model.clearPanel} × ${model.clearH} mm` : `${Math.round((model.Dmm || model.Hmm))} mm globina`],
       ['Kosi / palice', `${model.piecesCount} / ${model.barsCount}`],
       ['Odpad', `${model.wastePct.toFixed(1).replace('.', ',')} % · ${money(model.wasteEur)}`],
-      ['Od tega nerabno', `${(((model.wasteMm || 0) && model.scrapMm != null ? model.scrapMm : 0) ? Math.round(model.scrapMm) : 0)} mm · ${money((model.wasteEur || 0) - (model.remnantEur || 0))}`],
+      ['Od tega nerabno', `${num(Math.round(model.scrapMm || 0))} mm · ${money((model.wasteEur || 0) - (model.remnantEur || 0))}`],
       ['Rezi (kerf)', `${num(model.kerfMm)} mm · ${String(WS_KERF).replace('.', ',')} mm/rez`],
       ['Odrezki (uporabno)', model.remnantCount ? `${model.remnantCount} × · ${num(model.remnantMm)} mm · ${money(model.remnantEur)}` : '—'],
       ['Zaloga', (() => {
@@ -2791,6 +3121,7 @@ function openWorkshopEditor(row = null, preset = null) {
     m.querySelector('#ws-calc').innerHTML = `
       <div class="ws-calc-head">Izračun v živo</div>
       ${rows.map(([k, val], i) => `<div class="ws-row ${i === rows.length - 1 ? 'total' : ''}"><span>${esc(k)}</span><b>${esc(val)}</b></div>`).join('')}
+      ${(() => { try { const p = wsPriceRows(model); return `<button class="btn btn-ghost btn-block" id="ws-prices" style="margin:6px 0 4px">${icon('euro', 13)} Cene in enote · ${esc(p.text)}</button>`; } catch (e) { return ''; } })()}
       ${model.warning && model.warning.length ? `<div class="ws-warn">${icon('alert', 13)} ${esc(model.warning[0])}</div>` : ''}
       ${(model.sanity || []).slice(0, 2).map((w) => `<div class="ws-warn ${w.level === 'bad' ? 'is-bad' : ''}">${icon('alert', 13)} ${esc(w.text)}</div>`).join('')}`;
   };
@@ -2882,6 +3213,13 @@ function openWorkshopEditor(row = null, preset = null) {
     }
   };
 
+  // v3.31: cene in enote — gumb se ob vnosu znova nariše, zato delegacija na obrazcu
+  form.addEventListener('click', (ev) => {
+    const b = ev.target.closest && ev.target.closest('#ws-prices');
+    if (!b) return;
+    ev.preventDefault();
+    wsOpenPrices(wsCompute(read()), row);
+  });
   m.querySelector('#ws-save').addEventListener('click', () => save(false));
   m.querySelector('#ws-save-preview').addEventListener('click', () => save(true));
   renderSegs();
@@ -3048,8 +3386,8 @@ function wsCutSheetHtml(row, model) {
   <div class="kpi ${model.wastePct > WS_WASTE_MAX ? 'over' : 'ok'}"><span>Odpadek</span><b>${f1(model.wastePct)} %</b></div>
   <div class="kpi"><span>Vrednost odpadka</span><b>${money(model.wasteEur)}</b></div>
   <div class="kpi"><span>Rezi (kerf)</span><b>${num(model.kerfMm)} mm</b></div>
-  <div class="kpi"><span>Odrezki (uporabno)</span><b>${num(model.remnantCount)} × ${num(model.remnantMm)} mm</b></div>
-  <div class="kpi"><span>Nerabni odpad</span><b>${num(model.scrapMm)} mm</b></div>
+  <div class="kpi"><span>Odrezki (uporabno)</span><b>${num(model.remnantCount)} kosov · ${(model.remnantMm / 1000).toFixed(1).replace('.', ',')} m</b></div>
+  <div class="kpi"><span>Nerabni odpad</span><b>${num(model.scrapMm)} mm · ${(model.scrapPct || 0).toFixed(1).replace('.', ',')} %</b></div>
 </div>
 <table>
   <thead><tr><th>#</th><th>Rezi po vrsti (koda + mm)</th><th>Izraba</th><th>%</th><th>Ostanek</th></tr></thead>

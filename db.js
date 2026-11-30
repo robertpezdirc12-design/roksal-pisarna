@@ -770,6 +770,26 @@ function seedDrawings() {
   } catch (e) { console.warn('demo načrti niso bili dodani:', e.message); }
 }
 
+// ─── demo: odrezki na polici (v3.31) ───────────────────────────────────────
+// Ostanki prejšnjih razrezov; ≥ 400 mm so uporabni in se porabijo pred novo palico.
+function seedOffcuts() {
+  try {
+    const have = db.prepare('SELECT COUNT(*) c FROM offcuts').get().c;
+    if (have) return;
+    const dr = db.prepare("SELECT id FROM drawings WHERE title LIKE 'Terasa%' LIMIT 1").get() || {};
+    const rows = [
+      ['nosilec', 'P40-2000', 2000, 6, 'polica A2', 'ostanek podkonstrukcije'],
+      ['deska140', 'D150-1000', 1000, 24, 'polica A1', 'ostanek desk pri terasi 34 m²'],
+      ['letva60', 'Z45-900', 900, 4, 'polica A3', 'ostanek zaključnih letev'],
+      ['steber68', 'S68-700', 700, 2, 'polica B1', 'ostanek stebrov'],
+    ];
+    const ins = db.prepare(`INSERT INTO offcuts (profile,code,len_mm,qty,location,drawing_id,note,created_by)
+      VALUES (?,?,?,?,?,?,?,?)`);
+    rows.forEach((r) => ins.run(r[0], r[1], r[2], r[3], r[4], dr.id || null, r[5], 'Igor Lozar'));
+    console.log('✓ Demo odrezki na polici vstavljeni');
+  } catch (e) { console.warn('demo odrezki niso bili dodani:', e.message); }
+}
+
 // ─── demo: poslana obvestila strankam (v2.5) ──────────────────────────────
 function seedNotifications() {
   try {
@@ -1155,6 +1175,7 @@ function seedReturns() {
 seed();
 seedSketches();
 seedDrawings();
+seedOffcuts();
 seedQuoteRevisions();
 seedQuoteDrawing();
 seedQuoteAcceptance();

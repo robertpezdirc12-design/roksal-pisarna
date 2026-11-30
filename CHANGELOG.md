@@ -5,6 +5,18 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.31.0 — 29. 11. 2026
+**P1 iz analize Kalepis (3–4): cene z enotami in javne oznake stanja + 2-minutni video.**
+
+- **Cene v treh enotah (P1-3)** — pogovorno okno »Cene in enote« v urejevalniku načrta: `€/m²`, `€/kos`, `€/paket` (in `€/m` kot osnova za palice). Pretvorba gre prek širine profila in dolžine palice, zato je skupni znesek v vseh enotah enak. Pakiranje je označeno z †.
+- **»Uporabi cene iz zadnje ponudbe«** — prenese cene iz ponudbe z največ ujemanji (ujemanje po merah profila in vrsti artikla, le ponudbe vezane na projekt); ročno vnesene cene ostanejo nedotaknjene. Vir cene je viden v vrstici.
+- **»ocenjeno 6 od 8 postavk«** — števec nad tabelo in na gumbu; prazna cena je izrecno »brez cene« in postavke ne tiho šteje kot 0 €.
+- **Knjiga cen** (`roksal_pbook_v1` v lokalni shrambi) — cene tečejo v `wsBars`, izračun materiala, nabavo in ponudbo.
+- **Javna stran `/predstavitev` (P1-4)** — vsaka funkcija ima oznako **Na voljo zdaj / Delno na voljo / V razvoju / Ni v načrtu**, s poštenim odstavkom »kaj aplikacija ne dela« (meritev, statika, pakiranja).
+- **2-minutni video** — `public/video/predstavitev.webm` (VP9, 1,5 MB, brez zvoka, z napisi) in poster; posnet s `scripts/naredi-video.js`, prikazuje prijavo → delavnico in cene → razrez in etikete → monterja.
+- **V aplikaciji:** gumb »Stanje funkcij · video« v stranskem meniju in povezava s prijavne strani.
+- Nov test `tests/cene-enote.test.js` (5 skupin: pretvorbe, vpliv na material, cene iz ponudbe, števec ocenjenih postavk, UI menjava enote) in `tests/stanje-video.test.js`.
+
 ## v3.29.0 — 29. 11. 2026
 **P1 iz analize Kalepis (1–2 in 5): etikete kosov, izkoristek kot številka, odrezki s police prvi, pisna definicija.**
 

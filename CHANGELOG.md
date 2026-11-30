@@ -5,6 +5,15 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.32.0 — 29. 11. 2026
+**P2 iz analize Kalepis (8–9): formule v merah in spoj kosov, daljših od palice.**
+
+- **Formule v merah (P2-8)** — polja mer v delavnici sprejmejo izraz: `=L/15`, `=(L-40)/3`, `=S*2,5`. Spremenljivke `L` (dolžina), `H` (višina), `S` (razmik stebrov), operacije `+ − × ÷` in oklepaji, decimalna vejica ali pika. Pod poljem se izpiše `= 120`, neveljavna formula pa je rdeče označena (nikoli tiho 0). Račun je lasten parser — **brez `eval()`**.
+- **Spoj kosov, daljših od palice (P2-9)** — `wsSplicePlan()` razdeli kos tako, da **spoj pade na steber** (ali nosilec): 18 000 mm letve na palici 4 000 mm → `3 600 × 5`, spoji na `3 600 / 7 200 / 10 800 / 14 400 mm`; če poravnava zahteva več delov, ostane enakomerna delitev (nikoli slabša nabava).
+- **Spoj je viden:** oznaka `S1 … S4` s črtkano črto na zgornji letvi risbe, vrstica **»Spoji kosov«** v specifikaciji, opozorilo v izračunu (»Z45: 10 kosov je daljših od palice — spoj na 3 600 / 7 200 … mm (poravnan s stebrom)«).
+- Polja mer so zdaj `type="text"` s številsko tipkovnico (na telefonu ostane decimalna tipkovnica) — drugače formule ni bilo mogoče vpisati.
+- Nov test `tests/formule-spoji.test.js` (5 skupin: varen parser, formula v polju, načrt spoja, spoj na risbi/specifikaciji, predpisani deli).
+
 ## v3.31.3 — 29. 11. 2026
 **Demo polica in posnetek usklajena s številkami.**
 

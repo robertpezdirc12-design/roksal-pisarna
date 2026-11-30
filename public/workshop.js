@@ -310,6 +310,88 @@ function wsOrder(m) {
   return lines;
 }
 
+// ── v3.32: formule v merah in spoj kosov, daljših od palice ────────────────
+// Polje v delavnici sprejme »=L/5+20« (L = dolžina, H = višina, S = razmik).
+// Računamo le z + − × ÷ in oklepaji — nič eval(), nič dostopa do objekta.
+function wsEvalFormula(expr, vars) {
+  const src = String(expr || '').replace(/^=/, '').replace(/,/g, '.').replace(/\s+/g, '');
+  if (!src) return null;
+  let i = 0;
+  const num = () => {
+    const m = /^\d+(\.\d+)?/.exec(src.slice(i));
+    if (!m) return null;
+    i += m[0].length;
+    return Number(m[0]);
+  };
+  const primary = () => {
+    if (src[i] === '(') { i++; const v = sum(); if (src[i] === ')') i++; return v; }
+    if (src[i] === '-') { i++; const v = primary(); return v == null ? null : -v; }
+    if (src[i] === '+') { i++; return primary(); }
+    const m = /^[A-Za-z]+/.exec(src.slice(i));
+    if (m) {
+      i += m[0].length;
+      const k = m[0].toUpperCase();
+      const v = vars && vars[k];
+      return v == null ? null : Number(v);
+    }
+    return num();
+  };
+  const product = () => {
+    let v = primary();
+    if (v == null) return null;
+    while (src[i] === '*' || src[i] === '/' || src[i] === '×' || src[i] === ':') {
+      const op = src[i]; i++;
+      const r = primary();
+      if (r == null) return null;
+      if (op === '/' || op === ':') { if (!r) return null; v /= r; } else v *= r;
+    }
+    return v;
+  };
+  const sum = () => {
+    let v = product();
+    if (v == null) return null;
+    while (src[i] === '+' || src[i] === '-') {
+      const op = src[i]; i++;
+      const r = product();
+      if (r == null) return null;
+      v = op === '+' ? v + r : v - r;
+    }
+    return v;
+  };
+  const v = sum();
+  if (v == null || i !== src.length || !isFinite(v)) return null;
+  return Math.round(v * 100) / 100;
+}
+
+// Spoj kosa, daljšega od palice: prvi del = polna palica (ali poravnana s stebrom),
+// zadnji = ostanek. Če poravnava ne doda dela, jo uporabimo — sicer enakomerna delitev.
+function wsSplicePlan(len, stock, snap) {
+  const L = Math.round(Number(len) || 0);
+  const st = Math.round(Number(stock) || 0);
+  if (!(L > st) || !(st > 0)) return { segs: [L], splices: [], snapped: false, same: true };
+  const eqN = Math.ceil(L / st);
+  const eqLen = Math.ceil(L / eqN);
+  const equal = [];
+  for (let i = 0; i < eqN; i++) equal.push(i === eqN - 1 ? Math.max(1, L - eqLen * (eqN - 1)) : eqLen);
+  // poravnava: spoj pade na najbližji večkratnik razmika (steber), a ne krajši od 60 % palice
+  const sn = Math.round(Number(snap) || 0);
+  if (!(sn > 0)) return { segs: equal, splices: cum(equal), snapped: false, same: false };
+  const out = [];
+  let pos = 0;
+  while (L - pos > st) {
+    let cut = st;
+    const near = Math.floor(st / sn) * sn;
+    if (near >= st * 0.6 && near > 0) cut = near;
+    out.push(cut);
+    pos += cut;
+  }
+  out.push(L - pos);
+  if (out.some((x) => !(x > 0) || x > st)) return { segs: equal, splices: cum(equal), snapped: false, same: false };
+  if (out.length > equal.length) return { segs: equal, splices: cum(equal), snapped: false, same: false };
+  return { segs: out, splices: cum(out), snapped: out.some((x, idx) => x !== equal[idx]), same: out.length === equal.length };
+  function cum(arr) { const r = []; let a = 0; for (let k = 0; k < arr.length - 1; k++) { a += arr[k]; r.push(a); } return r; }
+}
+
 // ── v3.31: cene z enotami — €/m ↔ €/m² ↔ €/kos ↔ €/paket ───────────────────
 // Register nosi ceno €/m (palice) ali €/kos (drobni material). Prodaja jo lahko
 // prepiše v svoji enoti; pretvorba gre prek širine deske in dolžine palice, zato
@@ -825,6 +907,7 @@ function wsSpecHtml(d, m, opt) {
     ['Uporabni ostanki', m.remnantMm ? `${num2(m.remnantMm / 1000)} m (${num(m.remnantCount)} kosov)` : '—'],
     ['Odpadek', `${num1(m.scrapPct)} %`],
     ...(m.offcutBars ? [['Iz police porabljeno', `${num2(m.offcutMm / 1000)} m (${num(m.offcutBars)} odrezkov)`]] : []),
+    ...((m.splices && m.splices.length) ? [['Spoji kosov', `${num(m.splices.reduce((a, x) => a + x.qty, 0))} kosov iz delov po ${num(m.splices[0].len)} mm`]] : []),
     ['Masa palic', `${num(Math.round(m.kg))} kg`],
     ['Material (ocena)', mone(m.material)],
     [`Montaža (${m.montaza.unit})`, `${num(m.montaza.qty)} ${m.montaza.unit} · ${mone(m.montaza.sum)}`],
@@ -1034,7 +1117,11 @@ function wsBars(pieces, opt) {
 
   pieces.forEach((p) => {
     if (!(Number(p.qty) > 0)) return;
-    (byKey[p.key] = byKey[p.key] || []).push({ len: Math.round(Number(p.len) || 0), qty: Math.round(p.qty) });
+    (byKey[p.key] = byKey[p.key] || []).push({
+      len: Math.round(Number(p.len) || 0),
+      qty: Math.round(p.qty),
+      segs: Array.isArray(p.segs) ? p.segs.map((x) => Math.round(Number(x) || 0)) : undefined,
+    });
   });
 
   Object.keys(byKey).forEach((key) => {
@@ -1060,9 +1147,21 @@ function wsBars(pieces, opt) {
       const need = p.len + trim;
       // kos, daljši od palice: razdeli na enake dele, ki se prilegajo palici.
       // Prvi kos se meri od konca palice (brez reza), zato je meja kar stock.
-      const nSeg = Math.max(1, Math.ceil(need / stock));
-      const segLen = Math.ceil(need / nSeg);
-      for (let i = 0; i < p.qty * nSeg; i++) list.push({ len: segLen, base: p.len, split: nSeg > 1 });
+      if (Array.isArray(p.segs) && p.segs.length) {
+        // v3.32: model lahko predpiše dele (spoj poravnan s stebrom)
+        p.segs.forEach((seg) => {
+          for (let i = 0; i < p.qty; i++) list.push({ len: Math.round(seg), base: p.len, split: p.segs.length > 1 });
+        });
+        return;
+      }
+      const plan = (need > stock) ? wsSplicePlan(need, stock, o.snap) : { segs: [need] };
+      if (plan.segs.length > 1) {
+        plan.segs.forEach((seg) => {
+          for (let i = 0; i < p.qty; i++) list.push({ len: seg, base: p.len, split: true });
+        });
+      } else {
+        for (let i = 0; i < p.qty; i++) list.push({ len: need, base: p.len, split: false });
+      }
     });
     list.sort((a, b) => b.len - a.len);
 
@@ -1118,10 +1217,11 @@ function wsBars(pieces, opt) {
 
     // združeni kosi po dolžini — vsak kos ima kodo, ki je ista kot na nalepki
     const byLen = {};
-    bins.forEach((b) => b.cuts.forEach((c) => {
-      const e = (byLen[c.len] = byLen[c.len] || { len: c.len, qty: 0, codes: [] });
+    used.forEach((b) => b.cuts.forEach((c) => {
+      const e = (byLen[c.len] = byLen[c.len] || { len: c.len, qty: 0, codes: [], split: false, base: c.base });
       e.qty += 1;
       e.codes.push(c.code);
+      if (c.split) e.split = true;
     }));
 
     out[key] = {
@@ -1300,7 +1400,7 @@ function wsSanity(model) {
   } else if (model.wastePct > WS_WASTE_MAX) {
     out.push({
       level: 'warn',
-      text: `Odpad ${model.wastePct.toFixed(1).replace('.', ',')} % — ves je v odrezkih (${model.remnantCount} × ${num(model.remnantMm)} mm).`,
+      text: `Odpad ${model.wastePct.toFixed(1).replace('.', ',')} % — ves je v odrezkih (${model.remnantCount} kosov · ${(model.remnantMm / 1000).toFixed(1).replace('.', ',')} m).`,
       hint: 'Nerabnega odpada ni; odrezke shrani in porabi naprej (register odrezkov je v v3.19).',
     });
   }
@@ -1320,11 +1420,12 @@ function wsSanity(model) {
 
   // 3. kosi, razdeljeni na odseke (spoj na terenu)
   bars.forEach((b) => {
-    const split = (b.pieces || []).reduce((s, p) => s + p.qty, 0) - (b.bars || []).reduce((s, bar) => s + bar.cuts.length, 0);
+    // v3.32: kosi, ki so razdeljeni na dele (spoj) — označeni v pieces[].split
+    const split = (b.pieces || []).filter((p) => p.split).reduce((s2, p) => s2 + p.qty, 0);
     if (split > 0) {
       out.push({
         level: 'warn',
-        text: `${b.profile.code}: ${split} kosov je daljših od palice in so razdeljeni — spoj je viden na objektu.`,
+        text: `${b.profile.code}: ${split} kosov je daljših od palice — spoj na ${(model.railSplices && model.railSplices.length) ? model.railSplices.map((x) => num(x)).join(' / ') + ' mm (poravnan s stebrom)' : 'označenem mestu'}.`,
         hint: 'Preveri, ali je spoj predviden v risbi (in ali je na spoju steber oz. nosilec).',
       });
     }
@@ -1444,7 +1545,8 @@ function wsFenceModel(d) {
         { k: 'V5', qty: Math.ceil(Wmm / WS_FIX.handrailSpacingMm) + 1 },
       ],
       rows, clearH, topRail, botRail, boards, multi, segs: segInfo,
-      bars: wsBars(pieces),
+      railSplices: multi ? [] : wsSplicePlan(Math.round(runs[0].cm * 10), WS_P.letva60.stock, Math.round(step)).splices,
+      bars: wsBars(pieces, { snap: Math.round(step) }),
       areaM2: (Wmm * Hmm) / 1e6,
       lineM: Wmm / 1000,
       wastePct: 0,
@@ -1480,7 +1582,7 @@ function wsFenceModel(d) {
       { k: 'V5', qty: Math.ceil(Wmm / WS_FIX.handrailSpacingMm) + 1 },
     ],
     rows: 1, cols, clearH, topRail, botRail, boards, multi, segs: segInfo,
-    bars: wsBars(pieces), areaM2: (Wmm * Hmm) / 1e6, lineM: Wmm / 1000,
+    bars: wsBars(pieces, { snap: Math.round(step) }), areaM2: (Wmm * Hmm) / 1e6, lineM: Wmm / 1000,
     notes: [`Pokončne deske: ${cols} kos po ${Math.round(clearH)} mm.`], warning: [],
   };
 }
@@ -1525,7 +1627,7 @@ function wsDeckModel(d, system) {
       { k: 'V3', qty: joistCount * joistSegs * 2 },
     ],
     boards, joists, joistCount, areaM2: (Wmm * Dmm) / 1e6, lineM: 0,
-    bars: wsBars(pieces),
+    bars: wsBars(pieces, { snap: Math.round((S || 0) * 10) }),   // spoj na nosilcu
     notes: [
       `Deske ${rows} vrst × ${segs} kos (${segLen} mm) — skupaj ${rows * segs} kos.`,
       `Nosilci: ${joistCount} × ${joistLen} mm, razmik ${Math.round(Wmm / Math.max(1, joistCount - 1))} mm (prečno na deske).`,
@@ -1564,7 +1666,7 @@ function wsWallModel(d, system) {
       ],
       morales: Math.max(2, Math.ceil(Hmm / 750) + 1),
       rows: 0, boards, postsN: Math.max(2, Math.ceil(L / S) + 1), clearH: Math.round(Hmm),
-      areaM2: (Wmm * Hmm) / 1e6, lineM: 0, bars: wsBars(pieces),
+      areaM2: (Wmm * Hmm) / 1e6, lineM: 0, bars: wsBars(pieces, { snap: 0 }),
       notes: [`Pokončne deske: ${cols} kos × ${Math.round(Hmm)} mm, reža ${gap} mm.`], warning: [],
     };
   }
@@ -1583,7 +1685,7 @@ function wsWallModel(d, system) {
       { k: 'V3', qty: Math.max(2, Math.ceil(Wmm / 750) + 1) * 3 },
     ],
     postsN: Math.max(2, Math.ceil(L / S) + 1), clearH: rows * bw + (rows - 1) * gap,
-    areaM2: (Wmm * Hmm) / 1e6, lineM: 0, bars: wsBars(pieces),
+    areaM2: (Wmm * Hmm) / 1e6, lineM: 0, bars: wsBars(pieces, { snap: 0 }),
     notes: [`Vodoravne deske: ${rows} vrst × ${segs} kos.`], warning: [],
   };
 }
@@ -1632,7 +1734,7 @@ function wsStairsModel(d) {
     areaM2: (Wmm * (totalGoing + 100)) / 1e6,
     lineM: Wmm / 1000,
     boards: [], rows: n, cols: 1, clearH: totalRise,
-    fx, bars: wsBars(pieces),
+    fx, bars: wsBars(pieces, { snap: 0 }),
     notes: [
       `${n} stopnic ${rise}/${tread} cm · širina ${Wcm} cm · ${perStep} deski na stopnico (${boardsTotal} kos).`,
       `Nosilca 2 × morala 40×60, dolžina ${Math.round((slopeMm + 120) / 10)} cm; ${handrail ? 'ročaj WoodCore 92×45' : 'brez ročaja'}.`,
@@ -1677,7 +1779,7 @@ function wsBenchModel(d) {
       { k: 'V1', qty: Math.max(1, seatBoards - 1) * legs * 2 },
       { k: 'V4', qty: boards * legs * 2 },
     ],
-    bars: wsBars(pieces),
+    bars: wsBars(pieces, { snap: 0 }),
     notes: [
       `Sedišče ${seatBoards} desk × ${Math.round(depth)} cm globine, ${back ? `naslon ${backBoards} deski (${back} cm)` : 'brez naslona'}.`,
       `${legs} nogi 40×60 (${Math.round(seatH)} cm), ${boards} desk skupaj, reža ${gap} mm.`,
@@ -1731,6 +1833,14 @@ function wsCompute(d) {
   // v3.29: izkoristek (kosi / kupljene palice), uporabni ostanki in odpadek ločeno
   m.barMm = barMm;                       // kupljene palice
   m.usedMm = usable;                     // dolžina vseh kosov
+  // v3.32: kosi, daljši od palice — kje je spoj in iz koliko delov je kos
+  m.splices = [];
+  keys.forEach((k) => {
+    const b = m.bars[k];
+    ((b.pieces || []).filter((p) => p.split && (p.codes || []).length)).forEach((p) => {
+      m.splices.push({ code: (b.profile || {}).code || k, len: p.len, qty: p.qty || (p.codes || []).length });
+    });
+  });
   m.offcutBars = keys.reduce((s, k) => s + (m.bars[k].offcutBars || 0), 0);
   m.offcutMm = keys.reduce((s, k) => s + (m.bars[k].offcutUsedMm || 0), 0);
   // v3.29: vhod v izračun so kupljene palice + material s police, zato izkoristek ≤ 100 %
@@ -2110,6 +2220,12 @@ function wsDrawFence(x, y, w, h, m, detail = 1) {
         g += `<rect x="${X(x1)}" y="${Y(yy + b.h)}" width="${(x2 - x1) * s}" height="${b.h * s}" fill="#f0e0c4" stroke="#a98c62" stroke-width="0.45"/>`;
       });
     }
+    // v3.32: mesta spojev na letvi (poravnana s stebri)
+    (m.railSplices || []).forEach((at, i) => {
+      const xx = X(at);
+      g += `<line x1="${xx}" y1="${Y(m.Hmm)}" x2="${xx}" y2="${Y(m.Hmm - m.topRail)}" stroke="#b45309" stroke-width="1.2" stroke-dasharray="2 1.6"/>`;
+      g += `<text x="${xx}" y="${Y(m.Hmm) - 3}" font-family="Inter, system-ui, sans-serif" font-size="5.4" text-anchor="middle" fill="#b45309">S${i + 1}</text>`;
+    });
     // kote: polja spodaj + skupna dolžina zgoraj
     for (let i = 0; i < m.n; i++) {
       if (m.n > 12 && i % 2) continue;
@@ -2921,9 +3037,11 @@ function openWorkshopEditor(row = null, preset = null) {
   if (!base.title) base.title = `${wsSys(system0).label} – ${(S.data.clients || []).find((c) => c.id === Number(((S.data.projects || []).find((p) => p.id === Number(src.project_id)) || {}).client_id))?.name || 'nov načrt'}`;
   const projOptions = (S.data.projects || []).map((p) => ({ value: p.id, label: p.title }));
 
+  // v3.32: polje je besedilno, da sprejme tudi formulo (»=L/5+20«); številke vnaša številska tipkovnica
   const numField = (name, label, val, step = 1, hint = '') => `
     <div class="field"><label>${esc(label)}</label>
-      <input class="input" type="number" step="${step}" min="0" name="${name}" value="${Number(val) || 0}" />
+      <input class="input" type="text" inputmode="decimal" autocomplete="off" data-step="${step}" data-num="1"
+             name="${name}" value="${Number(val) || 0}" />
       ${hint ? `<div class="hint">${esc(hint)}</div>` : ''}</div>`;
 
   const body = `
@@ -3069,11 +3187,35 @@ function openWorkshopEditor(row = null, preset = null) {
     renderSegs(); refresh();
   });
 
+  // v3.32: polje sprejme formulo »=L/5+20« (L = dolžina, H = višina, S = razmik stebrov)
+  const FORMULA_FIELDS = ['length_cm', 'height_cm', 'post_spacing', 'post_size', 'board_w', 'board_gap', 'tread_cm', 'back_cm'];
+  const evalFields = () => {
+    const raw = {};
+    FORMULA_FIELDS.forEach((k) => { const el = form.querySelector(`[name="${k}"]`); raw[k] = el ? el.value : ''; });
+    const vars = {};
+    const out = {};
+    // najprej dolžina in višina (na njih se sklicujejo ostala polja), nato ostalo
+    const order = ['length_cm', 'height_cm', ...FORMULA_FIELDS.filter((k) => k !== 'length_cm' && k !== 'height_cm')];
+    order.forEach((k) => {
+      const val = raw[k];
+      if (typeof val === 'string' && val.trim().startsWith('=')) {
+        const r = wsEvalFormula(val, vars);
+        out[k] = r == null ? 0 : r;
+        if (r == null) out[k + '_err'] = true;
+      } else {
+        out[k] = Number(val) || 0;
+      }
+      vars[k === 'length_cm' ? 'L' : k === 'height_cm' ? 'H' : k === 'post_spacing' ? 'S' : k.toUpperCase()] = out[k];
+    });
+    return out;
+  };
+
   const read = () => {
     const v = {};
     ['title', 'system', 'project_id', 'length_cm', 'height_cm', 'post_spacing', 'post_size', 'board_w', 'board_gap', 'board_dir', 'status', 'rev_note', 'notes', 'tread_cm', 'back_cm']
       .forEach((k) => { const el = form.querySelector(`[name="${k}"]`); v[k] = el ? el.value : ''; });
-    ['length_cm', 'height_cm', 'post_spacing', 'post_size', 'board_w', 'board_gap', 'tread_cm', 'back_cm'].forEach((k) => { v[k] = Number(v[k]) || 0; });
+    const ev = evalFields();
+    FORMULA_FIELDS.forEach((k) => { v[k] = Number(ev[k]) || 0; });
     v.measurement_id = src.measurement_id || null;
     const good = segs.filter((x) => x.cm > 0);
     v.segments = good;
@@ -3082,6 +3224,24 @@ function openWorkshopEditor(row = null, preset = null) {
   };
 
   const refresh = () => {
+    // formula: pod poljem pokaži izračunano vrednost (ali opozorilo)
+    const ev = evalFields();
+    FORMULA_FIELDS.forEach((k) => {
+      const el = form.querySelector(`[name="${k}"]`);
+      if (!el) return;
+      const box = el.closest('.field') || el.parentElement;
+      let hint = box.querySelector('.ws-fx-hint');
+      const isFx = String(el.value || '').trim().startsWith('=');
+      if (!isFx) { if (hint) hint.remove(); return; }
+      if (!hint) {
+        hint = document.createElement('div');
+        hint.className = 'ws-fx-hint';
+        hint.style.cssText = 'font-size:11.5px;margin-top:3px';
+        box.appendChild(hint);
+      }
+      if (ev[k + '_err']) { hint.textContent = 'Formula ni veljavna — uporabi številke, L, H, S, + − × ÷ in oklepaje.'; hint.style.color = '#b91c1c'; }
+      else { hint.textContent = `= ${String(ev[k]).replace('.', ',')}`; hint.style.color = '#15703a'; }
+    });
     const v = read();
     const model = wsCompute(v);
     m.querySelector('#ws-mini').innerHTML = wsMiniSvg(model);

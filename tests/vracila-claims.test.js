@@ -117,7 +117,7 @@ const login = async (email) => {
     assert.strictEqual(pub.body.status, 'v_obdelavi');
     assert.ok(Array.isArray(pub.body.photos), 'fotografije so seznam');
     assert.ok(pub.body.company && pub.body.company.name, 'na strani so podatki podjetja');
-    assert.ok(pub.body.notified_at, 'zabeležen čas obvestila');
+    assert.ok(!pub.body.notified_at, 'demo ne pomeni poslanega obvestila');
     const badTok = await call('/public/claim/xyz-123');
     assert.strictEqual(badTok.status, 404, 'neveljaven žeton vrne 404');
     console.log(`  ✔ obvestilo stranki → ${nt.body.path.slice(0, 24)}… (javna stran brez prijave)`);
@@ -128,8 +128,8 @@ const login = async (email) => {
     });
     assert.ok([200, 201].includes(rem.status), 'opomnik se pošlje: ' + JSON.stringify(rem.body).slice(0, 120));
     assert.strictEqual(rem.body.kind, 'opomnik');
-    assert.strictEqual(Number(rem.body.reminder_count), 1, 'opomnik se šteje');
-    assert.ok(rem.body.reminded_at, 'zabeležen datum opomnika');
+    assert.strictEqual(Number(rem.body.reminder_count), 0, 'demo se ne šteje kot poslani opomnik');
+    assert.ok(!rem.body.reminded_at, 'demo ne zabeleži datuma poslanega opomnika');
     assert.ok(rem.body.sms.includes('/prijava.html?t='), 'kratko besedilo za SMS vsebuje povezavo');
     console.log(`  ✔ opomnik stranki (${rem.body.reminder_count}×) + besedilo za SMS`);
 
@@ -151,7 +151,7 @@ const login = async (email) => {
     });
     assert.strictEqual(remSolved.status, 409, 'za rešeno prijavo opomnika ni več');
     const claimAfter = (await call('/warranty_claims', { token: office })).body.find((x) => x.id === cl.body.id);
-    assert.strictEqual(Number(claimAfter.reminder_count), 1, 'opomnik ostane zapisan v prijavi');
+    assert.strictEqual(Number(claimAfter.reminder_count), 0, 'demo ne poveča števca');
     assert.ok(claimAfter.notify_token, 'žeton ostane po popravkih prijave');
     console.log('  ✔ javna stran pokaže rešitev; opomnik po rešitvi ni več mogoč (409)');
 

@@ -2067,7 +2067,7 @@ Za vsa vprašanja smo vam na voljo.
 Roksal d.o.o. · Ljubljanska cesta 24, 4000 Kranj · 04 201 55 20`;
   const m = openModal({
     title: `Pošlji ponudbo ${r.number}`,
-    subtitle: 'Aplikacija doda povezavo, ne pa priponke PDF. Poskus označi ponudbo kot poslano tudi, če je obvestilo le zabeleženo ali pošiljanje ne uspe.',
+    subtitle: 'Aplikacija doda povezavo, ne pa priponke PDF. Ponudba se označi kot poslana, ko jo ponudnik sprejme; to še ne potrjuje dostave.',
     size: 'wide',
     body: `<div class="form-grid">
       <div class="field"><label>Prejemnik</label>
@@ -2101,7 +2101,7 @@ Roksal d.o.o. · Ljubljanska cesta 24, 4000 Kranj · 04 201 55 20`;
       closeModal();
       const result = messageDeliveryInfo(res);
       toast(result, res.delivered === 'poslano' || res.delivered === 'demo' ? 'ok' : 'err');
-      openModal({ title: 'Izid pošiljanja ponudbe', subtitle: to, body: `<p class="hint" role="status">${esc(result)}</p><p class="hint">Ponudba je po poskusu označena kot poslana tudi, kadar izid ni potrjen. Preverite Obvestila.</p>`, footer: '<button class="btn btn-primary" data-close>Zapri</button>' });
+      openModal({ title: 'Izid pošiljanja ponudbe', subtitle: to, body: `<p class="hint" role="status">${esc(result)}</p><p class="hint">Ponovni poskus iz Obvestil ne posodobi samodejno statusa ponudbe. Po ročnem pošiljanju preverite in po potrebi uredite status ponudbe.</p>`, footer: '<button class="btn btn-primary" data-close>Zapri</button>' });
       if (currentRoute() === 'quotes') await renderListPage(QUOTE_CFG);
     } catch (e) {
       err.innerHTML = `<div class="form-error show">${esc(e.message)}. Izid morda ni potrjen; pred ponovnim pošiljanjem preverite Obvestila in pri prejemniku.</div>`;
@@ -3092,7 +3092,7 @@ async function quoteSendReminder(id) {
           <textarea class="input" id="qr-body" rows="10">${esc(lines)}</textarea></div>
       </div>
       <div class="hint">Stranka v povezavi vidi ponudbo in jo lahko potrdi s podpisom ali vpisanim imenom.
-        Poskus se zabeleži in poveča števec opomnikov tudi, če pošiljanje ne uspe ali je le zabeleženo.</div>`,
+        Števec opomnikov se poveča le ob uspešni oddaji ponudniku; dostava ni potrjena.</div>`,
     footer: `<button class="btn btn-ghost" data-close>Prekliči</button>
              <button class="btn btn-primary" id="qr-send">${icon('mail', 15)} Pošlji opomnik</button>`,
   });
@@ -3119,7 +3119,7 @@ async function quoteSendReminder(id) {
             <input class="input" id="qr-link" value="${esc(res.url)}" readonly /></div>
           ${res.sms ? `<div class="field" style="margin-top:10px"><label for="qr-sms">Kratko besedilo za SMS / Viber</label>
             <textarea class="input" id="qr-sms" rows="3" readonly>${esc(res.sms)}</textarea></div>` : ''}
-          <p class="hint" style="margin-top:2px">${esc(result)} Poskus se šteje kot opomnik tudi ob napaki ali zgolj zabeleženem obvestilu.</p>`,
+          <p class="hint" style="margin-top:2px">${esc(result)} Ponovno pošiljanje iz Obvestil ne spremeni samodejno števca opomnikov.</p>`,
         footer: `<button class="btn btn-ghost" id="qr-copy-sms">${icon('bell', 15)} Kopiraj za SMS</button>
                  <button class="btn btn-ghost" id="qr-copy">${icon('file', 15)} Kopiraj povezavo</button>
                  <button class="btn btn-primary" data-close>Zapri</button>`,

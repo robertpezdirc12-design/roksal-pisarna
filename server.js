@@ -1378,13 +1378,13 @@ app.post('/api/warranty_claims/:id/notify', auth, guard('warranty_claims', 'upda
   const rec = await dbq.get('SELECT * FROM notifications WHERE id=?', info.lastInsertRowid);
   const result = await deliverNotification(rec);
   await dbq.run('UPDATE notifications SET status=?, error=? WHERE id=?', result.status, result.error || '', rec.id);
-  if (kind === 'opomnik') {
+  if (result.status === 'poslano' && kind === 'opomnik') {
     await dbq.run('UPDATE warranty_claims SET reminded_at=?, reminder_count=COALESCE(reminder_count,0)+1 WHERE id=?', now, c.id);
     await dbq.run("UPDATE warranty_claims SET notified_at=? WHERE id=? AND (notified_at IS NULL OR notified_at='')", now, c.id);
-  } else {
+  } else if (result.status === 'poslano') {
     await dbq.run('UPDATE warranty_claims SET notified_at=? WHERE id=?', now, c.id);
   }
-  await logActivity(req.user, `${kind === 'opomnik' ? 'pošlje opomnik stranki za prijavo' : 'obvesti stranko o prijavi'} ${c.number}${result.status === 'poslano' ? '' : ' — zabeleženo'}`);
+  await logActivity(req.user, `${result.status === 'poslano' ? 'odda ponudniku' : 'zabeleži poskus'} ${kind === 'opomnik' ? 'opomnika za prijavo' : 'obvestila o prijavi'} ${c.number} (${result.status})`);
 
   const fresh = await dbq.get('SELECT notified_at, reminded_at, reminder_count FROM warranty_claims WHERE id=?', c.id);
   res.status(201).json({
@@ -1467,8 +1467,8 @@ app.post('/api/quotes/:id/remind', auth, guard('quotes', 'update'), async (req, 
   const rec = await dbq.get('SELECT * FROM notifications WHERE id=?', info.lastInsertRowid);
   const result = await deliverNotification(rec);
   await dbq.run('UPDATE notifications SET status=?, error=? WHERE id=?', result.status, result.error || '', rec.id);
-  await dbq.run('UPDATE quotes SET reminded_at=?, reminder_count=COALESCE(reminder_count,0)+1 WHERE id=?', now, q.id);
-  await logActivity(req.user, `pošlje opomnik za ponudbo ${q.number}${result.status === 'poslano' ? '' : ' — zabeleženo'}`);
+  if (result.status === 'poslano') await dbq.run('UPDATE quotes SET reminded_at=?, reminder_count=COALESCE(reminder_count,0)+1 WHERE id=?', now, q.id);
+  await logActivity(req.user, `${result.status === 'poslano' ? 'odda ponudniku' : 'zabeleži poskus'} opomnika za ponudbo ${q.number} (${result.status})`);
   const fresh = await dbq.get('SELECT reminded_at, reminder_count FROM quotes WHERE id=?', q.id);
   res.status(201).json({
     ok: true, kind: 'opomnik', token, url, path: `/potrditev.html?t=${token}`,
@@ -2035,8 +2035,8 @@ app.post('/api/quotes/:id/send', auth, guard('quotes', 'write'), async (req, res
   const rec = await dbq.get('SELECT * FROM notifications WHERE id=?', info.lastInsertRowid);
   const result = await deliverNotification(rec);
   await dbq.run('UPDATE notifications SET status=?, error=? WHERE id=?', result.status, result.error || '', rec.id);
-  await dbq.run("UPDATE quotes SET status=CASE WHEN status IN ('osnutek','poslano') THEN 'poslano' ELSE status END, sent_at=?, sent_to=? WHERE id=?", now, recipient, q.id);
-  await logActivity(req.user, `pošlje ponudbo ${q.number} na ${recipient}`);
+  if (result.status === 'poslano') await dbq.run("UPDATE quotes SET status=CASE WHEN status IN ('osnutek','poslano') THEN 'poslano' ELSE status END, sent_at=?, sent_to=? WHERE id=?", now, recipient, q.id);
+  await logActivity(req.user, `${result.status === 'poslano' ? 'odda ponudniku' : 'zabeleži poskus'} ponudbe ${q.number} na ${recipient} (${result.status})`);
 
   res.status(201).json({
     quote: await dbq.get('SELECT * FROM quotes WHERE id=?', q.id),

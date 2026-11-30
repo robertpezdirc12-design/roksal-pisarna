@@ -61,7 +61,7 @@ na strežniku (403), UI pa gumbe le skrije — glej v2.8 spodaj.
 
 **Delo brez signala** — sporočilo s terena in evidenca se lahko shranita v brskalnik in ob vrnitvi povezave pošljeta iz računa avtorja. Vrsta je vidna na »Moj dan«; zavrnjeni vnosi ostanejo za pregled. Lokalna hramba ni varnostna kopija, pri izgubljenem odgovoru pa se vnos lahko podvoji.
 
-**Ponudbe in opomniki** — v sporočilo se doda povezava, PDF ni samodejno pripet. Izid loči oddajo ponudniku, evidenco in napako; dostava ni potrjena. Opozorilo: obstoječi postopek zabeleži poskus in lahko ponudbo označi kot poslano oziroma poveča števec opomnikov tudi brez uspešne oddaje.
+**Ponudbe in opomniki** — v sporočilo se doda povezava, PDF ni samodejno pripet. Izid loči oddajo ponudniku, evidenco in napako; dostava ni potrjena. Status ponudbe in števec opomnikov se spremenita le po uspešni oddaji ponudniku, ne ob napaki ali zgolj zabeleženem poskusu. Ponovna oddaja iz Obvestil ne posodobi statusa ponudbe ali števca; po ročnem pošiljanju status preverite. Obstoječi stari zapisi niso samodejno popravljeni.
 
 **Pošiljanje dnevnega povzetka** — aplikacija loči oddajo ponudniku od zgolj zabeleženega povzetka in napake; oddaja ne dokazuje dostave. Ob nejasnem odgovoru opozori na preverjanje pred ponovnim pošiljanjem.
 

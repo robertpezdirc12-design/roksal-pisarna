@@ -422,9 +422,7 @@ const js = `/* Vgrajeno demo zaledje — posnema REST API aplikacije Roksal.
       DB.notifications.unshift({ id: nextId++, schedule_id: null, project_id: q.project_id || null, client_id: q.client_id || null,
         channel: 'email', template: 'ponudba', recipient, subject: String(b.subject || ('Ponudba ' + q.number + ' – Roksal')),
         body: body2, status: 'demo', error: '', sent_at: now2, sent_by: USER.name, created_at: now2 });
-      if (['osnutek', 'poslano'].indexOf(q.status) >= 0) q.status = 'poslano';
-      q.sent_at = now2; q.sent_to = recipient;
-      log('pošlje ponudbo ' + q.number + ' na ' + recipient);
+      log('zabeleži poskus ponudbe ' + q.number + ' na ' + recipient + ' (demo)');
       return [201, { quote: decorate('quotes', [q])[0], delivered: 'demo', link: '/potrditev.html?t=' + q.accept_token, token: q.accept_token }];
     }
     // v3.14: javna povezava na risbo (QR na papirju) — demo
@@ -499,15 +497,13 @@ const js = `/* Vgrajeno demo zaledje — posnema REST API aplikacije Roksal.
       const subject = String(b.subject || ('Opomnik: ponudba ' + q.number + ' vas čaka'));
       let body2 = String(b.body || '').split('[TU-BO-POVEZAVA]').join(path).split('TU-BO-POVEZAVA').join(path);
       if (!body2.includes(path)) body2 += '\\n\\nPovezava: ' + path;
-      q.reminded_at = now2;
-      q.reminder_count = Number(q.reminder_count || 0) + 1;
       DB.notifications.unshift({ id: nextId++, schedule_id: null, project_id: q.project_id || null, client_id: q.client_id || null,
         channel: 'email', template: 'ponudba_opomnik', recipient, subject, body: body2, status: 'demo', error: '',
         sent_at: now2, sent_by: USER.name, created_at: now2 });
       log('pošlje opomnik za ponudbo ' + q.number + ' na ' + recipient);
       return [201, { ok: true, kind: 'opomnik', token: q.accept_token, url: path, path, recipient, subject, body: body2,
         sms: ('Roksal: ponudba ' + q.number + ' čaka na odgovor. ' + path).slice(0, 300),
-        delivered: 'demo', channel: 'demo', error: '', reminded_at: q.reminded_at, reminder_count: q.reminder_count }];
+        delivered: 'demo', channel: 'demo', error: '', reminded_at: q.reminded_at || '', reminder_count: Number(q.reminder_count || 0) }];
     }
     // v3.11: ponovno pošiljanje obvestila (v samostojni različici le zabeležimo)
     if (parts[0] === 'notifications' && parts[1] && parts[2] === 'resend') {
@@ -535,13 +531,6 @@ const js = `/* Vgrajeno demo zaledje — posnema REST API aplikacije Roksal.
       let body2 = String(b.body || '').split('[TU-BO-POVEZAVA]').join(path).split('TU-BO-POVEZAVA').join(path);
       if (!body2.includes(path)) body2 += '\\n\\nPovezava: ' + path;
       const now2 = now();
-      if (kind === 'opomnik') {
-        c.reminded_at = now2;
-        c.reminder_count = Number(c.reminder_count || 0) + 1;
-        if (!c.notified_at) c.notified_at = now2;
-      } else {
-        c.notified_at = now2;
-      }
       DB.notifications.unshift({ id: nextId++, schedule_id: null, project_id: c.project_id || null, client_id: c.client_id || null,
         channel: 'email', template: kind === 'opomnik' ? 'garancija_opomnik' : 'garancija', recipient, subject, body: body2,
         status: 'demo', error: '', sent_at: now2, sent_by: USER.name, created_at: now2 });

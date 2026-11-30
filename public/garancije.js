@@ -393,7 +393,7 @@ async function openClaimNotify(claim, done, kind) {
           <textarea class="input" id="nt-body" rows="10">${esc(lines)}</textarea></div>
       </div>
       <div class="hint">${reminder
-        ? 'Poskus se zabeleži in poveča števec opomnikov tudi ob napaki ali zgolj zabeleženem obvestilu. Priporočilo: po 7 dneh brez odgovora.'
+        ? 'Števec opomnikov se poveča le ob uspešni oddaji ponudniku; dostava ni potrjena. Priporočilo: po 7 dneh brez odgovora.'
         : 'Stranka v povezavi vidi stanje prijave, odgovor in svoje fotografije ter zapisnik natisne ali shrani kot PDF.'}
         Povezava je naključna in ne kaže drugih prijav.</div>`,
     footer: `<button class="btn btn-ghost" data-close>Prekliči</button>
@@ -423,7 +423,7 @@ async function openClaimNotify(claim, done, kind) {
             <input class="input" id="nt-link" value="${esc(res.url)}" readonly /></div>
           ${res.sms ? `<div class="field" style="margin-top:10px"><label for="nt-sms">Kratko besedilo za SMS / Viber</label>
             <textarea class="input" id="nt-sms" rows="3" readonly>${esc(res.sms)}</textarea></div>` : ''}
-          <p class="hint" style="margin-top:2px">${esc(result)} ${res.kind === 'opomnik' ? 'Poskus se šteje kot opomnik tudi ob napaki ali zgolj zabeleženem obvestilu.' : ''}${/^https?:\/\//.test(res.url || '') ? '' : ' Samostojna različica (brez strežnika) povezave ne more odpreti — na strežniku je povezava polna.'}</p>`,
+          <p class="hint" style="margin-top:2px">${esc(result)} ${res.kind === 'opomnik' ? 'Ponovno pošiljanje iz Obvestil ne spremeni samodejno števca opomnikov.' : ''}${/^https?:\/\//.test(res.url || '') ? '' : ' Samostojna različica (brez strežnika) povezave ne more odpreti — na strežniku je povezava polna.'}</p>`,
         footer: `<button class="btn btn-ghost" id="nt-copy-sms">${icon('bell', 15)} Kopiraj za SMS</button>
                  <button class="btn btn-ghost" id="nt-copy">${icon('file', 15)} Kopiraj povezavo</button>
                  <button class="btn btn-primary" data-close>Zapri</button>`,

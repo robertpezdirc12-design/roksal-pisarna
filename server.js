@@ -1308,6 +1308,12 @@ app.post('/api/public/claim/:token/rate', async (req, res) => {
   res.status(201).json({ ok: true, rating, rated_at: now, text });
 });
 
+// Nadomesti oznako v urejenem besedilu ali povezavo varno pripni na konec.
+function messageWithLink(body, url) {
+  const text = String(body || '').replace(/\[?TU-BO-POVEZAVA\]?|\(povezava se ustvari ob pošiljanju\)/g, url);
+  return text.includes(url) ? text : text.trimEnd() + '\n\nPovezava: ' + url;
+}
+
 // ── obvestilo stranki o prijavi (pisarna) ───────────────────────────────────
 app.post('/api/warranty_claims/:id/notify', auth, guard('warranty_claims', 'update'), async (req, res) => {
   const c = await dbq.get('SELECT * FROM warranty_claims WHERE id=?', req.params.id);
@@ -1335,7 +1341,7 @@ app.post('/api/warranty_claims/:id/notify', auth, guard('warranty_claims', 'upda
   const subject = String(b.subject || (kind === 'opomnik'
     ? `Opomnik: garancijska prijava ${c.number} je v obdelavi`
     : `Garancijska prijava ${c.number} — ${statusLabel}`)).slice(0, 160);
-  const text = String(b.body || (kind === 'opomnik' ? [
+  const text0 = String(b.body || (kind === 'opomnik' ? [
     'Pozdravljeni,',
     '',
     `opominjamo vas na garancijsko prijavo ${c.number}${c.gl_number ? ` (garancijski list ${c.gl_number})` : ''} z dne ${c.date || ''}.`,
@@ -1358,7 +1364,9 @@ app.post('/api/warranty_claims/:id/notify', auth, guard('warranty_claims', 'upda
     '',
     'Lep dan,',
     'Roksal d.o.o.',
-  ]).filter((l) => l !== '').join('\n')).slice(0, 2000);
+  ]).filter((l) => l !== '').join('\n'));
+  const text = messageWithLink(text0, url);
+  if (text.length > 2000) return res.status(400).json({ error: 'Sporočilo s povezavo je predolgo (največ 2000 znakov).' });
   // kratko besedilo za SMS/Viber (do 300 znakov)
   const sms = `${kind === 'opomnik' ? 'Opomnik' : 'Roksal'}: prijava ${c.number} je ${statusLabel}. ${url}`.slice(0, 300);
 
@@ -1434,7 +1442,7 @@ app.post('/api/quotes/:id/remind', auth, guard('quotes', 'update'), async (req, 
   const openDays = daysSince(q.sent_at || q.created_at);
   const total = quoteTotal(JSON.parse(q.items || '[]'));
   const subject = String(b.subject || `Opomnik: ponudba ${q.number} vas čaka`).slice(0, 160);
-  const text = String(b.body || [
+  const text0 = String(b.body || [
     'Pozdravljeni,',
     '',
     `ponudba ${q.number}${total ? ` (${total.toFixed(2).replace('.', ',')} €)` : ''} je še vedno veljavna in čaka na vaš odgovor.`,
@@ -1447,7 +1455,9 @@ app.post('/api/quotes/:id/remind', auth, guard('quotes', 'update'), async (req, 
     '',
     'Lep dan,',
     'Roksal d.o.o.',
-  ].filter((l) => l !== '').join('\n')).slice(0, 2000);
+  ].filter((l) => l !== '').join('\n'));
+  const text = messageWithLink(text0, url);
+  if (text.length > 2000) return res.status(400).json({ error: 'Sporočilo s povezavo je predolgo (največ 2000 znakov).' });
   const sms = `Roksal: ponudba ${q.number} čaka na odgovor. ${url}`.slice(0, 300);
 
   const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
@@ -1998,19 +2008,23 @@ app.post('/api/quotes/:id/send', auth, guard('quotes', 'write'), async (req, res
   const items = JSON.parse(q.items || '[]');
   const total = quoteTotal(items);
   const subject = String(b.subject || `Ponudba ${q.number} – Roksal`).slice(0, 160);
-  const body = String(b.body || '').trim() || [
+  const proto = (req.headers['x-forwarded-proto'] || req.protocol || 'http').split(',')[0];
+  const host = (req.headers['x-forwarded-host'] || req.headers.host || 'localhost:3000').split(',')[0];
+  const url = `${proto}://${host}/potrditev.html?t=${tok}`;
+  const body0 = String(b.body || '').trim() || [
     `Spoštovani${client ? ' ' + (client.contact || client.name) : ''},`,
     '',
-    `v prilogi vam pošiljamo ponudbo ${q.number} za ${project ? project.title : 'vaše naročilo'} v skupni vrednosti ${total.toFixed(2).replace('.', ',')} €.`,
+    `pošiljamo vam povezavo do ponudbe ${q.number} za ${project ? project.title : 'vaše naročilo'} v skupni vrednosti ${total.toFixed(2).replace('.', ',')} €.`,
     q.valid_until ? `Ponudba velja do ${q.valid_until}.` : '',
     '',
     'Ponudbo lahko potrdite s klikom na povezavo spodaj (podpis s prstom ali miško):',
-    `/potrditev.html?t=${tok}`,
+    url,
     '',
     'Za vsa vprašanja smo vam na voljo.',
     'Roksal d.o.o. · Ljubljanska cesta 24, 4000 Kranj · 04 201 55 20',
   ].filter((x) => x !== null).join('\n');
-  if (body.length < 10) return res.status(400).json({ error: 'Sporočilo je prazno.' });
+  if (body0.length < 10) return res.status(400).json({ error: 'Sporočilo je prazno.' });
+  const body = messageWithLink(body0, url);
   if (body.length > 4000) return res.status(400).json({ error: 'Sporočilo je predolgo (največ 4000 znakov).' });
 
   const now = new Date().toISOString().slice(0, 19).replace('T', ' ');

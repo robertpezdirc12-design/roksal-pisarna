@@ -393,7 +393,7 @@ async function openClaimNotify(claim, done, kind) {
           <textarea class="input" id="nt-body" rows="10">${esc(lines)}</textarea></div>
       </div>
       <div class="hint">${reminder
-        ? 'Opomnik se zabeleži (kdo, kdaj); pošlje se ista javna povezava do prijave. Priporočilo: po 7 dneh brez odgovora.'
+        ? 'Poskus se zabeleži in poveča števec opomnikov tudi ob napaki ali zgolj zabeleženem obvestilu. Priporočilo: po 7 dneh brez odgovora.'
         : 'Stranka v povezavi vidi stanje prijave, odgovor in svoje fotografije ter zapisnik natisne ali shrani kot PDF.'}
         Povezava je naključna in ne kaže drugih prijav.</div>`,
     footer: `<button class="btn btn-ghost" data-close>Prekliči</button>
@@ -414,10 +414,8 @@ async function openClaimNotify(claim, done, kind) {
       });
       S.data.warranty_claims = null;
       closeModal();
-      const delivered = res.delivered === 'poslano';
-      const word = res.kind === 'opomnik' ? 'Opomnik' : 'Obvestilo';
-      toast(delivered ? `${word} poslan na ${res.recipient}.`
-        : `${word} pripravljen (${res.delivered}) — povezava je v evidenci obvestil.`);
+      const result = messageDeliveryInfo(res);
+      toast(result, res.delivered === 'poslano' || res.delivered === 'demo' ? 'ok' : 'err');
       openModal({
         title: res.kind === 'opomnik' ? 'Opomnik pripravljen' : 'Povezava za stranko',
         subtitle: `${claim.number || ''} · ${res.recipient}${res.reminder_count ? ` · ${res.reminder_count}. opomnik` : ''}`,
@@ -425,9 +423,7 @@ async function openClaimNotify(claim, done, kind) {
             <input class="input" id="nt-link" value="${esc(res.url)}" readonly /></div>
           ${res.sms ? `<div class="field" style="margin-top:10px"><label for="nt-sms">Kratko besedilo za SMS / Viber</label>
             <textarea class="input" id="nt-sms" rows="3" readonly>${esc(res.sms)}</textarea></div>` : ''}
-          <p class="hint" style="margin-top:2px">${delivered
-            ? 'Sporočilo je bilo poslano po e-pošti.'
-            : `Poštni strežnik ni nastavljen (${esc(res.channel || 'demo')}) — povezavo lahko pošljete sami.`}${/^https?:\/\//.test(res.url || '') ? '' : ' Samostojna različica (brez strežnika) povezave ne more odpreti — na strežniku je povezava polna.'}</p>`,
+          <p class="hint" style="margin-top:2px">${esc(result)} ${res.kind === 'opomnik' ? 'Poskus se šteje kot opomnik tudi ob napaki ali zgolj zabeleženem obvestilu.' : ''}${/^https?:\/\//.test(res.url || '') ? '' : ' Samostojna različica (brez strežnika) povezave ne more odpreti — na strežniku je povezava polna.'}</p>`,
         footer: `<button class="btn btn-ghost" id="nt-copy-sms">${icon('bell', 15)} Kopiraj za SMS</button>
                  <button class="btn btn-ghost" id="nt-copy">${icon('file', 15)} Kopiraj povezavo</button>
                  <button class="btn btn-primary" data-close>Zapri</button>`,
@@ -442,7 +438,7 @@ async function openClaimNotify(claim, done, kind) {
       });
       if (typeof done === 'function') await done();
     } catch (e) {
-      toast(e.message, 'err');
+      toast((e.message || 'Napaka') + '. Izid morda ni potrjen; pred ponovitvijo preverite Obvestila in pri prejemniku.', 'err');
       btn.disabled = false;
     }
   });

@@ -2043,6 +2043,14 @@ function quotePrint(r) {
   setTimeout(() => { try { w.focus(); w.print(); } catch (e) {} }, 350);
 }
 
+function messageDeliveryInfo(res) {
+  const err = res.error || (res.notification && res.notification.error) || '';
+  if (res.delivered === 'poslano') return 'Oddano ponudniku. Dostava in branje nista potrjena.';
+  if (res.delivered === 'demo') return 'Samo zabeleženo v Obvestilih, ni poslano. Pošljite ločeno.';
+  if (res.delivered === 'napaka') return 'Pošiljanje ni potrjeno' + (err ? ': ' + err : '.') + ' Pred ponovitvijo preverite Obvestila in pri prejemniku.';
+  return 'Izid ni potrjen. Pred ponovitvijo preverite Obvestila in pri prejemniku.';
+}
+
 function openQuoteSend(r) {
   if (!S.data.clients) { loadResource('clients').catch(() => {}); }
   const client = (S.data.clients || []).find((c) => c.id === Number(r.client_id)) || {};
@@ -2050,7 +2058,7 @@ function openQuoteSend(r) {
   const link = r.accept_token ? `${location.origin}/potrditev.html?t=${r.accept_token}` : '(povezava se ustvari ob pošiljanju)';
   const bodyDefault = `Spoštovani${client.contact ? ' ' + client.contact : ''},
 
-v prilogi vam pošiljamo ponudbo ${r.number} v skupni vrednosti ${total.toFixed(2).replace('.', ',')} €${r.valid_until ? `, veljavno do ${fmtDate(r.valid_until)}` : ''}.
+pošiljamo vam povezavo do ponudbe ${r.number} v skupni vrednosti ${total.toFixed(2).replace('.', ',')} €${r.valid_until ? `, veljavno do ${fmtDate(r.valid_until)}` : ''}.
 
 Ponudbo lahko potrdite s klikom na povezavo spodaj (podpis s prstom ali miško):
 ${r.accept_token ? link : '(povezava se ustvari ob pošiljanju)'}
@@ -2059,7 +2067,7 @@ Za vsa vprašanja smo vam na voljo.
 Roksal d.o.o. · Ljubljanska cesta 24, 4000 Kranj · 04 201 55 20`;
   const m = openModal({
     title: `Pošlji ponudbo ${r.number}`,
-    subtitle: 'Stranka prejme e-pošto s povezavo do potrditve; ponudba se označi kot poslana.',
+    subtitle: 'Aplikacija doda povezavo, ne pa priponke PDF. Poskus označi ponudbo kot poslano tudi, če je obvestilo le zabeleženo ali pošiljanje ne uspe.',
     size: 'wide',
     body: `<div class="form-grid">
       <div class="field"><label>Prejemnik</label>
@@ -2091,10 +2099,12 @@ Roksal d.o.o. · Ljubljanska cesta 24, 4000 Kranj · 04 201 55 20`;
       const res = await api(`/quotes/${r.id}/send`, { method: 'POST', body: { recipient: to, subject, body } });
       S.data.quotes = null;
       closeModal();
-      toast(res.delivered === 'poslano' ? `Ponudba ${r.number} je poslana na ${to}.` : `Ponudba ${r.number} je pripravljena za pošiljanje (demo način) — zabeleženo na ${to}.`);
+      const result = messageDeliveryInfo(res);
+      toast(result, res.delivered === 'poslano' || res.delivered === 'demo' ? 'ok' : 'err');
+      openModal({ title: 'Izid pošiljanja ponudbe', subtitle: to, body: `<p class="hint" role="status">${esc(result)}</p><p class="hint">Ponudba je po poskusu označena kot poslana tudi, kadar izid ni potrjen. Preverite Obvestila.</p>`, footer: '<button class="btn btn-primary" data-close>Zapri</button>' });
       if (currentRoute() === 'quotes') await renderListPage(QUOTE_CFG);
     } catch (e) {
-      err.innerHTML = `<div class="form-error show">${esc(e.message)}</div>`;
+      err.innerHTML = `<div class="form-error show">${esc(e.message)}. Izid morda ni potrjen; pred ponovnim pošiljanjem preverite Obvestila in pri prejemniku.</div>`;
       btn.disabled = false; btn.textContent = 'Pošlji';
     }
   });
@@ -3082,7 +3092,7 @@ async function quoteSendReminder(id) {
           <textarea class="input" id="qr-body" rows="10">${esc(lines)}</textarea></div>
       </div>
       <div class="hint">Stranka v povezavi vidi ponudbo in jo lahko potrdi s podpisom ali vpisanim imenom.
-        Opomnik se zabeleži (kdo, kdaj) in vidi v seznamu ponudb.</div>`,
+        Poskus se zabeleži in poveča števec opomnikov tudi, če pošiljanje ne uspe ali je le zabeleženo.</div>`,
     footer: `<button class="btn btn-ghost" data-close>Prekliči</button>
              <button class="btn btn-primary" id="qr-send">${icon('mail', 15)} Pošlji opomnik</button>`,
   });
@@ -3100,8 +3110,8 @@ async function quoteSendReminder(id) {
       });
       S.data.quotes = null;
       closeModal();
-      toast(res.delivered === 'poslano' ? `Opomnik poslan na ${res.recipient}.`
-        : `Opomnik pripravljen (${res.delivered}) — povezava je v evidenci obvestil.`);
+      const result = messageDeliveryInfo(res);
+      toast(result, res.delivered === 'poslano' || res.delivered === 'demo' ? 'ok' : 'err');
       openModal({
         title: 'Opomnik pripravljen',
         subtitle: `${q.number || ''} · ${res.recipient}${res.reminder_count ? ` · ${res.reminder_count}. opomnik` : ''}`,
@@ -3109,9 +3119,7 @@ async function quoteSendReminder(id) {
             <input class="input" id="qr-link" value="${esc(res.url)}" readonly /></div>
           ${res.sms ? `<div class="field" style="margin-top:10px"><label for="qr-sms">Kratko besedilo za SMS / Viber</label>
             <textarea class="input" id="qr-sms" rows="3" readonly>${esc(res.sms)}</textarea></div>` : ''}
-          <p class="hint" style="margin-top:2px">${res.delivered === 'poslano'
-            ? 'Sporočilo je bilo poslano po e-pošti.'
-            : `Poštni strežnik ni nastavljen (${esc(res.channel || 'demo')}) — povezavo lahko pošljete sami.`}</p>`,
+          <p class="hint" style="margin-top:2px">${esc(result)} Poskus se šteje kot opomnik tudi ob napaki ali zgolj zabeleženem obvestilu.</p>`,
         footer: `<button class="btn btn-ghost" id="qr-copy-sms">${icon('bell', 15)} Kopiraj za SMS</button>
                  <button class="btn btn-ghost" id="qr-copy">${icon('file', 15)} Kopiraj povezavo</button>
                  <button class="btn btn-primary" data-close>Zapri</button>`,
@@ -3126,7 +3134,7 @@ async function quoteSendReminder(id) {
       });
       if (currentRoute() === 'quotes') await renderListPage(QUOTE_CFG);
     } catch (e) {
-      toast(e.message, 'err');
+      toast((e.message || 'Napaka') + '. Izid morda ni potrjen; pred ponovitvijo preverite Obvestila in pri prejemniku.', 'err');
       btn.disabled = false;
     }
   });

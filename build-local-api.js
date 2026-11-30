@@ -416,9 +416,12 @@ const js = `/* Vgrajeno demo zaledje — posnema REST API aplikacije Roksal.
       if (!/^[^@ ]+@[^@ ]+[.][a-z]{2,}$/i.test(recipient)) return [400, { error: 'Vnesite veljaven e-poštni naslov prejemnika.' }];
       if (!q.accept_token) q.accept_token = token();
       const now2 = now();
+      const path = '/potrditev.html?t=' + q.accept_token;
+      let body2 = String(b.body || '').split('(povezava se ustvari ob pošiljanju)').join(path);
+      if (!body2.includes(path)) body2 += '\\n\\nPovezava: ' + path;
       DB.notifications.unshift({ id: nextId++, schedule_id: null, project_id: q.project_id || null, client_id: q.client_id || null,
         channel: 'email', template: 'ponudba', recipient, subject: String(b.subject || ('Ponudba ' + q.number + ' – Roksal')),
-        body: String(b.body || ''), status: 'demo', error: '', sent_at: now2, sent_by: USER.name, created_at: now2 });
+        body: body2, status: 'demo', error: '', sent_at: now2, sent_by: USER.name, created_at: now2 });
       if (['osnutek', 'poslano'].indexOf(q.status) >= 0) q.status = 'poslano';
       q.sent_at = now2; q.sent_to = recipient;
       log('pošlje ponudbo ' + q.number + ' na ' + recipient);
@@ -494,7 +497,8 @@ const js = `/* Vgrajeno demo zaledje — posnema REST API aplikacije Roksal.
       const path = '/potrditev.html?t=' + q.accept_token;
       const now2 = now();
       const subject = String(b.subject || ('Opomnik: ponudba ' + q.number + ' vas čaka'));
-      const body2 = String(b.body || '').split('[TU-BO-POVEZAVA]').join(path);
+      let body2 = String(b.body || '').split('[TU-BO-POVEZAVA]').join(path).split('TU-BO-POVEZAVA').join(path);
+      if (!body2.includes(path)) body2 += '\\n\\nPovezava: ' + path;
       q.reminded_at = now2;
       q.reminder_count = Number(q.reminder_count || 0) + 1;
       DB.notifications.unshift({ id: nextId++, schedule_id: null, project_id: q.project_id || null, client_id: q.client_id || null,
@@ -528,7 +532,8 @@ const js = `/* Vgrajeno demo zaledje — posnema REST API aplikacije Roksal.
       const subject = String(b.subject || (kind === 'opomnik'
         ? 'Opomnik: garancijska prijava ' + c.number + ' je v obdelavi'
         : 'Garancijska prijava ' + c.number + ' – Roksal'));
-      const body2 = String(b.body || '').split('[TU-BO-POVEZAVA]').join(path);
+      let body2 = String(b.body || '').split('[TU-BO-POVEZAVA]').join(path).split('TU-BO-POVEZAVA').join(path);
+      if (!body2.includes(path)) body2 += '\\n\\nPovezava: ' + path;
       const now2 = now();
       if (kind === 'opomnik') {
         c.reminded_at = now2;

@@ -43,7 +43,7 @@ const BASE = process.env.BASE || 'http://127.0.0.1:3000';
   await p.goto(BASE); await p.fill('#email', 'igor@roksal.si'); await p.fill('#password', 'demo123');
   await p.click('#login-btn'); await p.waitForSelector('#day-msg-quick');
   await p.evaluate(() => { location.hash = '#/dashboard'; });
-  await p.waitForSelector('#view .stat-grid');
+  await p.getByText('Moji termini', { exact: true }).first().waitFor();
   assert.equal(await p.locator('.dashboard-priorities').count(), 0);
   assert.match(await p.locator('#view').innerText(), /Moji termini/);
   await monter.close();

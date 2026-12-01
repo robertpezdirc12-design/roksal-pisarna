@@ -185,7 +185,10 @@ dimenzioniranja: `RAZISKAVA-meritve-UI.md`.
   *»ocena ni na voljo«* — številke si ne izmišljujemo.
 * **Razlog pri urah** se prepiše iz opomb, ki so jih ljudje vpisali ob vnosu časa.
 * Vidi se v *Času in marži*: karta s seštevkom, stolpec **Ure** po naročilih in blok v razčlenitvi posla
-  z izračunom (`900,00 € montaže ÷ 22,00 €/h`) ter odstotkom porabljenega proračuna.
+  z izračunom (`1.440,00 € montaže ÷ 31,58 €/h`) ter odstotkom porabljenega proračuna.
+* **Enote so ekipne ure**, enako kot pri »Delu«: ura je ura ekipe (dva monterja = dve postavki na uro).
+  Postavka za proračun: nastavitev `money.labor_rate_eur` → povprečje ekip iz zabeleženih ur → »privzeto:
+  dva monterja«; blok vedno pove, od koder je.
 
 ### v3.41 — en zaslon Nastavitve in prag donosnosti
 

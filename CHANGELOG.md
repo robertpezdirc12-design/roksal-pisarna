@@ -5,11 +5,18 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.42.1 — 29. 11. 2026
+**Enote pri proračunu ur usklajene z »Delom«; objava tega popravka čaka na konec dnevne kvote za objave.**
+
+- **Napaka:** proračun ur je bil izračunan po povprečni postavki **enega monterja** (22 €/h), dejanske ure pa so **ure ekipe** — v tem obrazcu je znesek dela ure × vsota postavk vseh članov, zato sta dva monterja dve postavki na uro. Pri dvočlanski ekipi je to skrilo faktor dva in proračun napihnilo (1.440 € montaže je izpadlo kot 65,5 h, v resnici je 45,6 h).
+- **Zdaj:** vrstni red je nastavitev (`money.labor_rate_eur`) → **povprečna urna postavka ekipe iz zabeleženih ur** (1.440 € ÷ 31,58 €/h = 45,6 h) → »privzeto: dva monterja«, če ni ne enega ne drugega. Blok v razčlenitvi vedno pove, od koder postavka je.
+- Oznaka »Od koder proračun« je prestavljena v svojo vrstico (prej se je zalepila na znesek), `tests/v342.test.js` pa izračun zdaj preveri tako, da postavko prebere iz prikaza in primerja `900 € ÷ postavka` s proračunom v vrstici — test tako ne more zaobiti napačnih enot.
+- **Stanje objave:** v produkciji teče v3.42.0 (commit `ed03c10`). Ta popravek (`0cfe714`) je v repozitoriju, a ga ni bilo mogoče objaviti: Vercel je vrnil `payment_required — api-deployments-free-per-day (100)`; kvota se ponastavi **2. 12. 2026 ob 11.23**. Do takrat produkcija kaže proračun po postavki enega monterja.
+
 ## v3.42.0 — 29. 11. 2026
 **Soll–Ist ure: koliko ur cena montaže še pokrije in koliko smo jih res porabili (P5).**
 
 - **Ocene si ne izmišljujemo iz časovnega kataloga, ki ga nimamo.** Vrednost montažnih postavk ponudbe (cena − nabavna cena, če je vpisana) se deli z urno postavko; dobljeno število je **proračun ur** — koliko ur cena dela pokrije pri lastni ceni dela. Če ga prekoračimo, marža dela pade pod nič, tudi kadar je posel še v plusu.
-- **Enote so iste kot pri »Delu«.** Ura v tem obrazcu je ura ekipe (znesek dela = ure × vsota postavk članov), zato je tudi proračun v ekipnih urah: 1.440 € montaže ÷ 31,58 €/h (povprečna postavka ekipe iz zabeleženih ur) = 45,6 h. Če postavke ni ne v nastavitvah ne v zabeleženih urah, piše »privzeto: dva monterja« — brez skritega faktorja dva.
 - **Če lastnik v Nastavitvah vpiše prodajno ceno ure**, ista formula vrne **načrtovane ure** (vrednost montaže ÷ cena, po kateri prodajamo uro), prikaz pa se preimenuje v »ocena / res« z razliko v odstotkih — »ocenjeno 20,0 h · dejansko 7,5 h (−62 %)«.
 - **Kje se vidi:** nova karta v *Času in marži* (»Ure (proračun / res): 181,2 h / 7,5 h · 4 % porabljenega proračuna · 5 naročil z montažno postavko«), nov stolpec **Ure** v tabeli po naročilih in blok v razčlenitvi posla z izračunom (»900,00 € montaže ÷ 22,00 €/h (povprečje ekip)«).
 - **Razlog pri urah ni ugiban:** izpišejo se opombe, ki so jih ljudje vpisali ob vnosu časa (npr. »Zaključni profil ob stopnicah je vzel več časa«), in sicer najprej tista z največ urami.

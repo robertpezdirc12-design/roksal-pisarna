@@ -75,22 +75,19 @@ const AVG_RATE = 22;  // povprečje aktivnih urnih postavk v demu
     await page.reload({ waitUntil: 'networkidle' });
     await page.waitForTimeout(2500);
 
-    // ── 1. izračun (brez nastavljene prodajne cene ure = proračun ur) ──────
-    const calc = await page.evaluate((pid) => {
-      const p = (S.data.projects || []).find((x) => Number(x.id) === Number(pid));
-      return typeof marginFor === 'function' ? null : null;
-    }, project.id);
-    const est = await page.evaluate(({ pid, p2 }) => {
-      // marginFor je znotraj zaprtega obsega margins.js — vzamemo vrednosti s strani
-      const rows = [...document.querySelectorAll('.mg-table tbody tr')].map((tr) => tr.innerText.replace(/\n/g, ' | '));
-      return rows.filter((r) => r.includes('Soll–Ist') || r.includes('brez montaže'));
-    }, { pid: project.id, p2: project2.id });
-    const rowTxt = est.find((r) => /Soll–Ist/.test(r)) || '';
-    assert(rowTxt, 'vrstica testnega naročila je v tabeli: ' + est.join(' || '));
-    // 900 € ÷ 22 €/h = 40,9 h proračuna; 7,5 h porabljenih = 18 %
-    assert(/7,5 h od 40,9 h proračuna/.test(rowTxt), 'ocena iz montažne postavke: ' + rowTxt);
-    assert(/18 % porabljenega/.test(rowTxt), 'odstotek porabe proračuna: ' + rowTxt);
-    const row2Txt = est.find((r) => /brez montaže/.test(r)) || '';
+    // ── 1. proračun ur (brez nastavljene prodajne cene ure) ────────────────
+    const rowOf = async (needle) => {
+      const rows = await page.locator('.mg-table tbody tr').allInnerTexts();
+      return (rows.find((r) => r.includes(needle)) || '').replace(/\n/g, ' | ');
+    };
+    const rowTxt = await rowOf('Soll–Ist');
+    assert(rowTxt, 'vrstica testnega naročila je v tabeli');
+    assert(/7,5 h od [\d,]+ h proračuna/.test(rowTxt), 'dejansko proti proračunu: ' + rowTxt);
+    const estFromRow = Number((rowTxt.match(/od ([\d,]+) h proračuna/) || [])[1].replace(',', '.'));
+    assert(estFromRow > 5 && estFromRow < 100, 'proračun ur je smiseln: ' + estFromRow);
+    assert(new RegExp(Math.round((7.5 / estFromRow) * 100) + ' % porabljenega').test(rowTxt),
+      'odstotek porabe proračuna: ' + rowTxt);
+    const row2Txt = await rowOf('brez montaže');
     assert(/ocena ni na voljo/.test(row2Txt), 'brez montažne postavke piše, da ocene ni: ' + row2Txt);
 
     // karta s seštevkom
@@ -98,14 +95,19 @@ const AVG_RATE = 22;  // povprečje aktivnih urnih postavk v demu
     assert(/h \/ /.test(kpi.replace(/\n/g, ' ')), 'karta ure ima proračun in res: ' + kpi.replace(/\n/g, ' '));
     assert(/z montažno postavko/.test(kpi), 'karta pove, na koliko naročilih temelji');
 
-    // ── 2. razčlenitev posla: od koder ocena + razlog iz opomb ur ──────────
+    // ── 2. razčlenitev posla: izračun, enote in razlog iz opomb ur ─────────
     await page.locator('.mg-table tbody tr', { hasText: 'Soll–Ist' }).first().click();
     await page.waitForTimeout(1200);
-    const plan = await page.locator('.mg-plan').first().innerText();
-    assert(/Proračun ur/.test(plan), 'razčlenitev pove, da gre za proračun: ' + plan.replace(/\n/g, ' | '));
+    const plan = (await page.locator('.mg-plan').first().innerText()).replace(/\n/g, ' | ');
+    assert(/Proračun ur/.test(plan), 'razčlenitev pove, da gre za proračun: ' + plan);
     assert(/900,00\s*€ montaže/.test(plan), 'pove, iz katere vrednosti je izračun');
-    assert(/22,00\s*€\/h/.test(plan), 'pove, po kateri urni postavki');
     assert(/Zaključni profil ob stopnicah/.test(plan), 'razlog pri urah pride iz opomb, ne iz vedeževanja');
+    const rateTxt = (plan.match(/÷ ([\d.,]+)\s*€\/h/) || [])[1];
+    assert(rateTxt, 'pove, po kateri urni postavki: ' + plan);
+    const rate = Number(rateTxt.replace('.', '').replace(',', '.'));
+    // 900 € ÷ urna postavka ekipe = proračun ur (enote se morajo ujemati z »Delom«)
+    assert(Math.abs(900 / rate - estFromRow) < 0.2,
+      `proračun ${estFromRow} h se ujema z 900 € ÷ ${rate} €/h = ${(900 / rate).toFixed(1)} h`);
     await page.locator('.modal button[data-close]').first().click();
     await page.waitForTimeout(400);
 

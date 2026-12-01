@@ -64,18 +64,32 @@
     }
     return { value: value, lines: lines };
   }
-  // urna postavka za oceno: nastavitev (Nastavitve → Prag donosnosti), sicer povprečje
-  // aktivnih postavk ekip, nazadnje 22 €/h — nikoli tiho izmišljena številka
+  // urna postavka za proračun ur. Enote morajo biti iste kot pri »Delu«: tam je ura
+  // ura ekipe (znesek = ure × vsota postavk članov), zato tudi tu štejemo ekipne ure.
+  // Vrstni red: nastavitev (Nastavitve → Prag donosnosti) → efektivna postavka ekipe iz
+  // vseh zabeleženih ur → 2 monterja po povprečni postavki (in to tudi piše).
   function planRate() {
     var set = num(typeof setNum === 'function' ? setNum('money.labor_rate_eur') : 0);
     if (set > 0) return { rate: set, source: 'nastavitve' };
+    var map = ratesMap();
+    var entries = S.data.time_entries || [];
+    var minutes = 0; var cost = 0;
+    entries.forEach(function (t) {
+      var m = num(t.minutes);
+      if (!m || !t.ended_at) return;
+      minutes += m; cost += (m / 60) * crewRate(t.crew, map);
+    });
+    if (minutes > 0 && cost > 0) {
+      return { rate: Math.round((cost / (minutes / 60)) * 100) / 100, source: 'povprečje ekip iz zabeleženih ur' };
+    }
     var active = (S.data.crew_rates || []).filter(function (r) { return Number(r.active === undefined ? 1 : r.active) !== 0; });
     var list = active.length ? active : (S.data.crew_rates || []);
     var rates = list.map(function (r) { return num(r.rate); }).filter(function (v) { return v > 0; });
-    if (!rates.length) return { rate: 22, source: 'privzeto' };
+    if (!rates.length) return { rate: 44, source: 'privzeto: dva monterja' };
     var sum = rates.reduce(function (a, b) { return a + b; }, 0);
-    return { rate: Math.round((sum / rates.length) * 100) / 100, source: 'povprečje ekip' };
+    return { rate: Math.round((sum / rates.length) * 2 * 100) / 100, source: 'privzeto: dva monterja' };
   }
+
   // kratko človeško pojasnilo razlike — iz opomb, ki so jih ljudje vpisali ob urah
   function hoursReason(entries) {
     var notes = entries
@@ -250,7 +264,7 @@
             '<div class="value">' + hTxt(estSum) + ' / ' + hTxt(actSum) + '</div>' +
             '<div class="meta">' + sub + ' · ' + withPlan.length + ' ' +
             (withPlan.length === 1 ? 'naročilo' : 'naročil') + ' z montažno postavko · ' +
-            (planned ? 'ocena iz montažnih postavk in prodajne cene ure' : 'proračun = ure, ki jih cena montaže še pokrije pri lastni ceni dela') +
+            (planned ? 'ocena iz montažnih postavk in prodajne cene ure' : 'proračun = ekipne ure, ki jih cena montaže še pokrije pri lastni ceni dela') +
             '</div></div>';
         })() +
       '</div>' +
@@ -354,7 +368,7 @@
             '<div><span class="sub">' + head + '</span><b>' + hTxt(r.estHours) + '</b></div>' +
             '<div><span class="sub">Dejansko</span><b>' + hTxt(r.hours) + '</b></div>' +
             '<div><span class="sub">' + third[0] + '</span><b class="' + third[2] + '">' + third[1] + '</b></div>' +
-            '<div class="mg-plan-why"><span class="sub">Od koder ' + (r.estIsPlan ? 'ocena' : 'proračun') + '</span>' +
+            '<div class="mg-plan-why"><span class="sub" style="display:block">Od koder ' + (r.estIsPlan ? 'ocena' : 'proračun') + '</span>' +
               money2(r.estLaborValue) + ' montaže ÷ ' + money2(r.estRate) + '/h (' + esc(r.estRateSource) + ')' +
               (r.hoursReason ? '<div class="sub">Razlog pri urah: ' + esc(r.hoursReason) + '</div>' : '') +
               (r.estIsPlan ? '' : '<div class="sub">Proračun ur = koliko ur cena montaže pokrije pri lastni ceni dela; če ga prekoračite, marža dela pade pod nič.</div>') +

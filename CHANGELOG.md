@@ -9,6 +9,7 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 **Soll–Ist ure: koliko ur cena montaže še pokrije in koliko smo jih res porabili (P5).**
 
 - **Ocene si ne izmišljujemo iz časovnega kataloga, ki ga nimamo.** Vrednost montažnih postavk ponudbe (cena − nabavna cena, če je vpisana) se deli z urno postavko; dobljeno število je **proračun ur** — koliko ur cena dela pokrije pri lastni ceni dela. Če ga prekoračimo, marža dela pade pod nič, tudi kadar je posel še v plusu.
+- **Enote so iste kot pri »Delu«.** Ura v tem obrazcu je ura ekipe (znesek dela = ure × vsota postavk članov), zato je tudi proračun v ekipnih urah: 1.440 € montaže ÷ 31,58 €/h (povprečna postavka ekipe iz zabeleženih ur) = 45,6 h. Če postavke ni ne v nastavitvah ne v zabeleženih urah, piše »privzeto: dva monterja« — brez skritega faktorja dva.
 - **Če lastnik v Nastavitvah vpiše prodajno ceno ure**, ista formula vrne **načrtovane ure** (vrednost montaže ÷ cena, po kateri prodajamo uro), prikaz pa se preimenuje v »ocena / res« z razliko v odstotkih — »ocenjeno 20,0 h · dejansko 7,5 h (−62 %)«.
 - **Kje se vidi:** nova karta v *Času in marži* (»Ure (proračun / res): 181,2 h / 7,5 h · 4 % porabljenega proračuna · 5 naročil z montažno postavko«), nov stolpec **Ure** v tabeli po naročilih in blok v razčlenitvi posla z izračunom (»900,00 € montaže ÷ 22,00 €/h (povprečje ekip)«).
 - **Razlog pri urah ni ugiban:** izpišejo se opombe, ki so jih ljudje vpisali ob vnosu časa (npr. »Zaključni profil ob stopnicah je vzel več časa«), in sicer najprej tista z največ urami.

@@ -30,7 +30,7 @@
     // prag donosnosti (P3)
     { k: 'money.min_order_eur', g: 'money', label: 'Najnižja vrednost naročila (€)', type: 'num', min: 0, max: 100000, def: 0, used: 'opozorilo pri ponudbi; 0 = izklopljeno' },
     { k: 'money.travel_cost_eur', g: 'money', label: 'Ocena priprave in poti na naročilo (€)', type: 'num', min: 0, max: 10000, def: 0, used: 'zapiše se v opozorilo pod pragom' },
-    { k: 'money.labor_rate_eur', g: 'money', label: 'Urna postavka za proračun ur (€/h)', type: 'num', min: 0, max: 500, def: 0, used: 'Soll–Ist ure v Času in marži; 0 = povprečje urnih postavk ekip (proračun), prodajna cena ure = načrtovane ure' },
+    { k: 'money.labor_rate_eur', g: 'money', label: 'Urna postavka za proračun ur (€/h)', type: 'num', min: 0, max: 500, def: 0, used: 'Soll–Ist ure v Času in marži. 0 = povprečna urna postavka ekipe iz zabeleženih ur (brez ur: dva monterja po povprečni postavki). Z vpisano prodajno ceno ure postane proračun načrtovan.' },
   ];
 
   const cleanIban = (v) => String(v || '').replace(/\s+/g, '').toUpperCase();

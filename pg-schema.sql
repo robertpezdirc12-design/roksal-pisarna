@@ -208,6 +208,9 @@ CREATE TABLE IF NOT EXISTS project_costs (
   label text,
   amount double precision,
   date text,
+  photo text DEFAULT '',
+  source text DEFAULT 'rocno',
+  supplier text DEFAULT '',
   created_at text DEFAULT to_char(now() AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI:SS')
 );
 
@@ -279,7 +282,14 @@ CREATE TABLE IF NOT EXISTS quotes (
   reminder_count integer DEFAULT 0,
   rating integer DEFAULT 0,
   rating_text text DEFAULT '',
-  rated_at text DEFAULT ''
+  rated_at text DEFAULT '',
+  code_required integer DEFAULT 0,
+  code_hash text DEFAULT '',
+  code_sent_at text DEFAULT '',
+  code_expires_at text DEFAULT '',
+  code_attempts integer DEFAULT 0,
+  code_sent_to text DEFAULT '',
+  verified_by text DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS schedule (

@@ -12,7 +12,7 @@ const store = {
 };
 
 // ── stanje ───────────────────────────────────────────────────────────────────
-const APP_VERSION = 'v3.37.0';
+const APP_VERSION = 'v3.38.0';
 
 const S = {
   token: store.get('roksal_token') || null,
@@ -958,7 +958,8 @@ async function openQuoteRevisions(quote) {
       <td style="width:44px">${revChip(q.rev)}</td>
       <td>
         <div class="strong">${esc(q.variant || 'Osnovna izvedba')}</div>
-        <div class="sub">${esc(q.number)} · ${q.items?.length || 0} postavk${isLatest ? ' · najnovejša' : ''}</div>
+        <div class="sub">${esc(q.number)} · ${(() => { const n = (q.items || []).filter((i) => !i.section).length;
+          return n + ' ' + slPlural(n, 'postavka', 'postavki', 'postavke', 'postavk'); })()}${isLatest ? ' · najnovejša' : ''}</div>
       </td>
       <td class="num"><div class="strong">${money2(total)}</div>
         ${diff ? `<div class="sub" style="color:${diff > 0 ? 'var(--red)' : 'var(--green)'}">${diff > 0 ? '+' : ''}${money2(diff)}</div>` : '<div class="sub">osnova</div>'}</td>
@@ -1861,7 +1862,8 @@ const QUOTE_CFG = {
     } },
     { label: 'Kupec', render: (r) => clientName(r.client_id) !== '—' ? `<div style="display:flex;align-items:center;gap:8px">${avatar(clientName(r.client_id))}<span>${esc(clientName(r.client_id))}</span></div>` : '<span class="muted">—</span>' },
     { label: 'Status', render: (r) => badge(STATUS.quote, r.status) },
-    { label: 'Postavk', cls: 'num', render: (r) => `<span class="muted">${r.items?.length || 0}</span>` },
+    { label: 'Postavk', cls: 'num', render: (r) => { const n = (r.items || []).filter((i) => !i.section).length; const ns = (r.items || []).filter((i) => i.section).length;
+      return `<span class="muted">${n}${ns ? `<div class="sub">${ns} ${slPlural(ns, 'razdelek', 'razdelka', 'razdelki', 'razdelkov')}</div>` : ''}</span>`; } },
     { label: 'Veljavna do', cls: 'num', render: (r) => fmtDate(r.valid_until) },
     { label: 'Potrditev', cls: 'num', render: (r) => r.accepted_at
       ? `<span style="color:var(--green);font-weight:650;display:inline-flex;align-items:center;gap:4px">${icon('check', 12)} ${fmtDateShort(r.accepted_at)}</span>
@@ -2049,6 +2051,9 @@ function rowActions(endpoint, r) {
     btns.push(`<button data-revs="${r.id}" title="Različice ponudbe (A/B/C)"${sibs.length > 1 ? ' style="color:var(--amber)"' : ''}>${icon('layers', 15)}</button>`);
     btns.push(`<button data-share="${r.id}" title="Spletna potrditev (link + QR)"${r.accepted_at ? ' style="color:#15703a"' : ''}>${icon('qr', 15)}</button>`);
     btns.push(`<button data-sendq="${r.id}" title="Pošlji ponudbo po e-pošti"${r.sent_at ? ' style="color:#15703a"' : ''}>${icon('mail', 15)}</button>`);
+    if (!r.accepted_at) {
+      btns.push(`<button data-q-code="${r.id}" title="${Number(r.code_required) ? 'Koda pri potrditvi je zahtevana — klikni za izklop' : 'Zahtevaj kodo po e-pošti pri potrditvi'}"${Number(r.code_required) ? ' style="color:#15703a"' : ''}>${icon('lock', 15)}</button>`);
+    }
     if (String(r.status) === 'sprejeto') {
       btns.push(`<button data-invfrom="${r.id}" title="Račun iz ponudbe (ali avans)" style="color:#15703a">${icon('receipt', 15)}</button>`);
     }
@@ -2079,9 +2084,16 @@ function quotePdfHtml(r) {
   const total = items.reduce((s2, i) => s2 + (Number(i.qty) || 0) * (Number(i.price) || 0), 0);
   const client = (S.data.clients || []).find((c) => c.id === Number(r.client_id)) || {};
   const proj = (S.data.projects || []).find((p) => p.id === Number(r.project_id)) || {};
-  const rows = items.map((i, n) => `<tr><td class="c">${n + 1}</td><td>${esc(i.desc)}</td>
+  let lineNo = 0;
+  const rows = items.map((i) => {
+    if (i.section) {
+      return `<tr class="sec"><td colspan="5">${esc(i.desc || '')}</td></tr>`;
+    }
+    lineNo += 1;
+    return `<tr><td class="c">${lineNo}</td><td>${esc(i.desc)}</td>
       <td class="r">${num(i.qty)} ${esc(i.unit || '')}</td><td class="r">${money2(i.price)}</td>
-      <td class="r">${money2((Number(i.qty) || 0) * (Number(i.price) || 0))}</td></tr>`).join('');
+      <td class="r">${money2((Number(i.qty) || 0) * (Number(i.price) || 0))}</td></tr>`;
+  }).join('');
   return `<!doctype html><html lang="sl"><head><meta charset="utf-8"><title>Ponudba ${esc(r.number)}</title>
   <style>
     @page { size: A4; margin: 16mm 14mm; }
@@ -2096,6 +2108,7 @@ function quotePdfHtml(r) {
     th { background:#faf9f8; text-align:left; font-size:10px; text-transform:uppercase; letter-spacing:.3px; color:#57534e; border-bottom:1px solid #d6d3d1; padding:6px }
     td { border-bottom:1px solid #e7e5e4; padding:6px; vertical-align:top }
     .c { width:26px; color:#a8a29e } .r { text-align:right; white-space:nowrap }
+    tr.sec td { background:#f6f4f1; font-weight:700; font-size:11px; text-transform:uppercase; letter-spacing:.4px; color:#57534e; padding:7px 8px }
     .tot { display:flex; justify-content:flex-end; gap:24px; font-size:13px; margin-top:6px }
     .tot b { font-size:15px }
     .notes { margin-top:14px; padding:8px 10px; background:#fbfaf9; border:1px solid #efeceb; border-radius:6px; font-size:11px; white-space:pre-wrap }
@@ -2210,6 +2223,10 @@ function bindRowActions(root, endpoint) {
   root.querySelectorAll('[data-invprint]').forEach((b) => b.addEventListener('click', () => {
     const row = (S.data.invoices || []).find((x) => x.id === Number(b.dataset.invprint));
     if (row && typeof invPrint === 'function') invPrint(row);
+  }));
+  root.querySelectorAll('[data-q-code]').forEach((b) => b.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    await toggleQuoteCode(Number(b.dataset.qCode));
   }));
   root.querySelectorAll('[data-inv-remind]').forEach((b) => b.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -2853,9 +2870,12 @@ function fieldHTML(f, row, prefill) {
         <div class="items-head"><span>Opis</span><span>Kol.</span><span>Enota</span><span style="text-align:right">Cena</span><span></span></div>
         <div id="items-rows"></div>
         <div class="items-total"><span>Skupaj</span><b id="items-total">0,00 €</b></div>
-        <button type="button" class="add-item" id="add-item">${icon('plus', 14)} Dodaj postavko</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button type="button" class="add-item" id="add-item">${icon('plus', 14)} Dodaj postavko</button>
+          <button type="button" class="add-item" id="add-section">${icon('layers', 14)} Dodaj razdelek</button>
+        </div>
       </div>
-      <div class="hint">Znesek se izračuna samodejno (količina × cena).</div></div>`;
+      <div class="hint">Znesek se izračuna samodejno (količina × cena). Razdelek (npr. »Material«, »Montaža«) samo razdeli postavke in ne vpliva na seštevek.</div></div>`;
   }
   const step = f.step ? `step="${f.step}"` : '';
   return `<div class="field ${span}"><label for="f-${f.name}">${esc(f.label)} ${req}</label>
@@ -2949,6 +2969,7 @@ function initItemsEditor(root, items) {
   const recalc = () => {
     let t = 0;
     rows.querySelectorAll('.item-row').forEach((r) => {
+      if (r.dataset.section) return; // razdelek ne prispeva k seštevku
       const qty = Number(r.querySelector('[data-k="qty"]').value) || 0;
       const price = Number(r.querySelector('[data-k="price"]').value) || 0;
       const amt = qty * price;
@@ -2960,15 +2981,20 @@ function initItemsEditor(root, items) {
 
   const addRow = (item = {}) => {
     const row = document.createElement('div');
-    row.className = 'item-row';
-    row.innerHTML = `
-      <input class="input" data-k="desc" placeholder="Opis postavke" value="${esc(item.desc || '')}" />
-      <input class="input" data-k="qty" type="number" step="0.01" min="0" value="${item.qty ?? 1}" />
-      <input class="input" data-k="unit" placeholder="m" value="${esc(item.unit || 'kos')}" />
-      <input class="input" data-k="price" type="number" step="0.01" min="0" value="${item.price ?? 0}" />
-      <button type="button" class="del" title="Odstrani">${icon('trash', 14)}</button>
-      <div class="amt" style="grid-column:1/-1;display:none">0,00 €</div>`;
-    // amount shown inline on desktop via 5th column? keep simple: append after row
+    const isSection = !!(item && item.section);
+    row.className = 'item-row' + (isSection ? ' item-section' : '');
+    row.dataset.section = isSection ? '1' : '';
+    row.innerHTML = isSection
+      ? `<input class="input" data-k="desc" placeholder="Naziv razdelka (npr. Material)" value="${esc(item.desc || '')}" />
+         <span class="sec-tag">razdelek</span>
+         <button type="button" class="del" title="Odstrani razdelek">${icon('trash', 14)}</button>
+         <div class="amt" style="display:none"></div>`
+      : `<input class="input" data-k="desc" placeholder="Opis postavke" value="${esc(item.desc || '')}" />
+         <input class="input" data-k="qty" type="number" step="0.01" min="0" value="${item.qty ?? 1}" />
+         <input class="input" data-k="unit" placeholder="m" value="${esc(item.unit || 'kos')}" />
+         <input class="input" data-k="price" type="number" step="0.01" min="0" value="${item.price ?? 0}" />
+         <button type="button" class="del" title="Odstrani">${icon('trash', 14)}</button>
+         <div class="amt" style="grid-column:1/-1;display:none">0,00 €</div>`;
     row.querySelector('.del').addEventListener('click', () => { row.remove(); recalc(); });
     row.querySelectorAll('input').forEach((i) => i.addEventListener('input', recalc));
     rows.appendChild(row);
@@ -2980,16 +3006,24 @@ function initItemsEditor(root, items) {
     addRow();
     rows.lastElementChild.querySelector('[data-k="desc"]').focus();
   });
+  root.querySelector('#add-section')?.addEventListener('click', () => {
+    addRow({ section: true, desc: '' });
+    rows.lastElementChild.querySelector('[data-k="desc"]').focus();
+  });
   recalc();
 }
 function collectItems(root) {
   if (!root) return [];
-  return [...root.querySelectorAll('.item-row')].map((r) => ({
-    desc: r.querySelector('[data-k="desc"]').value,
-    qty: Number(r.querySelector('[data-k="qty"]').value) || 0,
-    unit: r.querySelector('[data-k="unit"]').value,
-    price: Number(r.querySelector('[data-k="price"]').value) || 0,
-  })).filter((i) => i.desc.trim() || i.price);
+  return [...root.querySelectorAll('.item-row')].map((r) => {
+    const desc = r.querySelector('[data-k="desc"]').value;
+    if (r.dataset.section) return { section: true, desc: String(desc).trim(), qty: 0, unit: '', price: 0 };
+    return {
+      desc,
+      qty: Number(r.querySelector('[data-k="qty"]').value) || 0,
+      unit: r.querySelector('[data-k="unit"]').value,
+      price: Number(r.querySelector('[data-k="price"]').value) || 0,
+    };
+  }).filter((i) => (i.section ? String(i.desc || '').trim() : (i.desc.trim() || i.price)));
 }
 
 // ── brisanje (optimistično) ──────────────────────────────────────────────────
@@ -3180,6 +3214,29 @@ function quoteNeedsReminder(q) {
   const rem = String(q.reminded_at || '').slice(0, 10);
   if (!rem) return true;
   return Math.round((Date.now() - Date.parse(rem + 'T00:00:00Z')) / 86400000) >= QUOTE_REMIND_DAYS;
+}
+
+// v3.38: pisarna odloči, ali potrditev zahteva kodo po e-pošti
+async function toggleQuoteCode(id) {
+  const q = (S.data.quotes || []).find((x) => Number(x.id) === Number(id));
+  if (!q) return;
+  if (q.accepted_at) return toast('Ponudba je že potrjena — kode ni več smiselno zahtevati.', 'warn');
+  const client = (S.data.clients || []).find((c) => Number(c.id) === Number(q.client_id)) || {};
+  const next = Number(q.code_required) ? 0 : 1;
+  if (next && !client.email) {
+    return toast('Kupec nima e-pošte — kode ni kam poslati. Najprej dodajte e-pošto kupca.', 'err');
+  }
+  try {
+    const res = await api(`/quotes/${q.id}`, { method: 'PUT', body: { code_required: next } });
+    const i = (S.data.quotes || []).findIndex((x) => x.id === q.id);
+    if (i >= 0) S.data.quotes[i] = { ...S.data.quotes[i], ...res };
+    toast(next
+      ? `Potrditev ponudbe ${q.number} bo zahtevala kodo, poslano na ${client.email}.`
+      : `Potrditev ponudbe ${q.number} gre znova z imenom in podpisom.`);
+    if (currentRoute() === 'quotes') await renderListPage(QUOTE_CFG);
+  } catch (e) {
+    toast(e.message || 'Nastavitve ni bilo mogoče shraniti.', 'err');
+  }
 }
 
 async function quoteSendReminder(id) {

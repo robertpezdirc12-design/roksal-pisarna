@@ -177,6 +177,39 @@ meter ali laser da številko; takšna mera dobi prednost in na listu oznako ✓)
 merilo in trak meritev. Podrobnosti in kaj smo prevzeli od ImageMeter, Photo Measures in pravil
 dimenzioniranja: `RAZISKAVA-meritve-UI.md`.
 
+### v3.38 — Razdelki v ponudbi, fotografija računa, potrditev s kodo
+
+* **Razdelki v ponudbi (P1-5).** Urejevalnik postavk ima gumb **Dodaj razdelek**: vrstica z nazivom
+  (»1. Material in dobava«, »2. Izvedba na objektu«) samo razdeli postavke. Razdelek **ni postavka** —
+  ne šteje v skupni znesek, ne pride v račun iz ponudbe, pri seštevanju količin in pri marži se
+  preskoči, oštevilčenje postavk pa teče naprej samo po dejanskih postavkah. V seznamu ponudb stolpec
+  *Postavk* pokaže še število razdelkov (»5 · 2 razdelka«), na potrditveni strani in v tiskanem PDF pa
+  je razdelek naslov skupine. V pogojih potrditve (`terms_hash`) je razdelek zapisan z zastavico
+  `section: true`, zato se hash ob potrditvi ne spremeni.
+* **Fotografija računa pri drugih stroških (P2-2).** V marži naročila je gumb **Skeniraj račun**:
+  fotografirate račun (kamera telefona ali datoteka), vpišete znesek, dobavitelja in datum. Slika se pred
+  pošiljanjem **pomanjša v brskalniku** (do 1000 px, JPEG), strežnik sprejme le PNG/JPG/WEBP do ~500 kB
+  (`COST_PHOTO_MAX`) in ob preveliki ali napačni datoteki vrne razlago (413/400), ne splošne napake.
+  Strošek dobi vir `racun` in ikono dokumenta; fotografija se odpre v povečavi. **OCR ni vgrajen** —
+  znesek prepiše človek, aplikacija tega ne skriva.
+* **Potrditev ponudbe s kodo po e-pošti (P2-3).** Gumb z **ključavnico** na ponudbi vklopi zahtevo po
+  kodi. Kupec na potrditveni strani vpiše ime, se podpiše in vnese **šestmestno kodo**, ki jo prejme po
+  e-pošti (`POST /api/public/quote/:token/code`). Koda velja `QUOTE_CODE_TTL_MIN` (10 min), shranjena je
+  kot sha256 od `žeton:koda`, uporabi se **enkrat**, po **5 napačnih poskusih** je potrditev blokirana,
+  ponovno pošiljanje pa ima 45-sekundni premor (429). Naslov kupca je v odgovoru zamaskan
+  (`fr***@siol.net`). Brez nastavljene pošte se v demu koda pokaže na strani z jasno oznako; v pravi
+  namestitvi gre po e-pošti. Po potrditvi se zabeleži `verified_by: email_code` in stran pove, da je bila
+  potrditev zavarovana s kodo. Zavrnitev zaradi napačne kode pusti gumb aktiven — kupec popravi vnos in
+  poskusi znova brez osvežitve strani.
+* **Demo.** Ponudba PON-2026-043 ima dva razdelka in vklopljeno kodo (v demu se koda izpiše na strani);
+  različici B in C dobita razdelka skupaj s postavkami, razdelek brez postavk pa se pri različici »samo
+  dobava« ne prikaže.
+* **Test `tests/v338.test.js`**: razdelka se shranita in ne štejejo v vsoto (250 €), pogled in
+  `terms_hash` ostaneta enaka, fotografija računa (shranjena, vir, 400 za GIF, 413 za preveliko,
+  ohranjena pri urejanju), koda (201 ob pošiljanju, 429 premor, 400 brez kode, 403 napačna koda s
+  številom poskusov, 200 s pravilno kodo in `verified_by`, 409 ob drugem poskusu), UI (razdelek v
+  urejevalniku ne spremeni vsote, stran za potrditev s kodo in razdelkom).
+
 ### v3.37 — Opomniki, izkaz stranke in prošnja za oceno
 
 * **Opomniki po lestvici (P1-3).** Tri stopnje: **3 dni pred rokom** (prijazen opomnik),

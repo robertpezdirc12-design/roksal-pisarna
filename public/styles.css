@@ -351,6 +351,15 @@ table.tbl tbody tr:hover .row-actions { opacity: 1; }
 .item-row .amt { font-size: 13px; font-variant-numeric: tabular-nums; text-align: right; padding-right: 4px; font-weight: 600; }
 .item-row .del { background: none; border: 0; color: var(--muted); width: 30px; height: 30px; border-radius: 7px; display: grid; place-items: center; }
 .item-row .del:hover { background: var(--red-soft); color: var(--red); }
+/* v3.38: razdelek v ponudbi — ni postavka, zato ima svojo mrežo in ne šteje v skupni znesek */
+.item-row.item-section { grid-template-columns: 1fr auto 32px; padding-top: 12px; border-bottom: 0; }
+.item-row.item-section .input { font-weight: 600; background: #f7f6f3; border-color: var(--line-soft); }
+.sec-tag { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted);
+  background: var(--line-soft); border-radius: 999px; padding: 3px 9px; white-space: nowrap; }
+@media (max-width: 720px) {
+  .item-row.item-section { grid-template-columns: 1fr 32px; }
+  .item-row.item-section .sec-tag { display: none; }
+}
 .items-total { display: flex; justify-content: space-between; align-items: center; padding: 11px 12px; background: #fcfbf9; border-top: 1px solid var(--line); font-size: 13px; }
 .items-total b { font-size: 16px; letter-spacing: -.4px; font-variant-numeric: tabular-nums; }
 .add-item { display: flex; align-items: center; gap: 6px; justify-content: center; width: 100%; padding: 9px; background: #fff; border: 0; border-top: 1px dashed var(--line); font-size: 12.5px; color: var(--brand); font-weight: 600; }

@@ -94,6 +94,10 @@ jobs:
           node tests/quote-terms-ui.test.js
           node tests/project-delete-protection.test.js
           node tests/project-delete-ui.test.js
+          node tests/racun-dokument.test.js
+          node tests/racuni-opomini.test.js
+          node tests/v338.test.js
+          node tests/primeri.test.js
           TEST_SQLITE_DB="$PWD/data/roksal.db" node tests/quote-accept-rollback.test.js
 
       - name: Gradnja samostojne različice

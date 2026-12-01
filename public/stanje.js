@@ -1,4 +1,4 @@
-/* Roksal · stanje funkcij (v3.37)
+/* Roksal · stanje funkcij (v3.38)
    En seznam za javno stran in za pomoč v aplikaciji — brez dveh resnic.
    Oznake: danes = na voljo zdaj · delno = deluje z omejitvijo · razvoj = v razvoju · ni = ni v načrtu.  */
 (function () {
@@ -37,6 +37,12 @@
       note: 'Postavke se prepišejo iz ponudbe, plačan avans se odšteje na končnem računu, izvoz za računovodstvo bere DDV iz postavk.', group: 'Pisarna' },
     { name: 'Opomniki za račune po lestvici (3 dni pred rokom, 3 in 14 dni po roku)', st: 'danes',
       note: 'Vsaka stopnja se pošlje enkrat; plačilo računa ustavi vse nadaljnje opomnike. Aplikacija obresti ne obračuna sama — opozori in besedilo pripravi.', group: 'Pisarna' },
+    { name: 'Razdelki v ponudbi (Material, Izvedba …)', st: 'danes',
+      note: 'Razdelek samo razdeli postavke: ne šteje v skupni znesek, ne pride na račun, na potrditveni strani in v PDF pa je naslov skupine postavk.', group: 'Ponudbe' },
+    { name: 'Fotografija računa pri drugih stroških naročila', st: 'delno',
+      note: 'Fotografija se shrani kot dokazilo ob strošku (do ~500 kB) in se odpre iz marže; zneska aplikacija iz slike ne prebere sama — brez OCR.', group: 'Pisarna' },
+    { name: 'Potrditev ponudbe s kodo, poslano po e-pošti', st: 'danes',
+      note: 'Šestmestna koda velja 10 minut, uporabi se enkrat, po 5 napačnih poskusih je potrditev blokirana. Brez nastavljene pošte se koda v demu pokaže na strani.', group: 'Ponudbe' },
     { name: 'Izkaz stranke in plačilna disciplina', st: 'danes',
       note: 'Odprto, zapadlo, povprečni dnevi do plačila in delež pravočasnih plačil; natisne se A4 ali izvozi v CSV. Stanje plačil preverite na bančnem izpisku.', group: 'Pisarna' },
     { name: 'Prošnja za oceno po plačilu', st: 'delno',

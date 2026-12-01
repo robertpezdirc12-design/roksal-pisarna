@@ -612,6 +612,30 @@ function invNormalize(body) {
   if (body.note !== undefined) out.note = String(body.note || '').slice(0, 500);
   return out;
 }
+// v3.38: strošek s fotografijo računa — shranimo le sliko, podatke vnese človek
+const COST_PHOTO_MAX = 700000; // ~0,7 MB base64 (približno 500 kB slike)
+function costNormalize(body) {
+  const out = {};
+  if (body.photo !== undefined) {
+    const photo = String(body.photo || '');
+    if (photo && !/^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(photo)) {
+      const err = new Error('Fotografija računa mora biti slika PNG, JPG ali WEBP.');
+      err.status = 400;
+      throw err;
+    }
+    if (photo.length > COST_PHOTO_MAX) {
+      const err = new Error('Fotografija računa je prevelika (največ ~500 kB). Približajte ali zmanjšajte sliko.');
+      err.status = 413;
+      throw err;
+    }
+    out.photo = photo;
+  }
+  // vir je vedno znan: račun (s fotografijo) ali ročni vnos
+  out.source = String(body.source) === 'racun' ? 'racun' : 'rocno';
+  if (body.supplier !== undefined) out.supplier = String(body.supplier || '').slice(0, 120);
+  return out;
+}
+
 async function nextInvoiceNumber() {
   const year = new Date().getFullYear();
   const prefix = `RAČ-${year}-`;
@@ -640,7 +664,7 @@ const RESOURCES = {
   },
   quotes: {
     table: 'quotes',
-    fields: ['project_id', 'client_id', 'drawing_id', 'number', 'status', 'items', 'notes', 'valid_until', 'variant'],
+    fields: ['project_id', 'client_id', 'drawing_id', 'number', 'status', 'items', 'notes', 'valid_until', 'variant', 'code_required'],
     required: ['number'],
     label: 'ponudbo',
   },
@@ -746,9 +770,12 @@ const RESOURCES = {
   },
   project_costs: {
     table: 'project_costs',
-    fields: ['project_id', 'kind', 'label', 'amount', 'date'],
+    fields: ['project_id', 'kind', 'label', 'amount', 'date', 'photo', 'source', 'supplier'],
     required: ['label'],
     label: 'strošek',
+    // v3.38: fotografija računa je dokazilo, ne pa vir podatkov — OCR ni vgrajen
+    beforeCreate: (req, body) => costNormalize(body),
+    beforeUpdate: (req, body, existing) => costNormalize({ ...existing, ...body }),
   },
   // ── v3.36: račun kot dokument ─────────────────────────────────────────────
   // Znesek, osnova in DDV se nikoli ne prepisujejo ročno: izračunajo se iz
@@ -1285,7 +1312,7 @@ function quoteTerms(quote, project, client, drawing) {
       post_spacing: drawing.post_spacing, post_size: drawing.post_size, board_w: drawing.board_w,
       board_gap: drawing.board_gap, board_dir: drawing.board_dir, title: drawing.title, rev: drawing.rev || 1 } : null,
     rev: quote.rev || 'A', variant: quote.variant || '',
-    items: items.map(i => ({ desc: i.desc, qty: i.qty, unit: i.unit, price: i.price })),
+    items: items.map(i => ({ desc: i.desc, qty: i.qty, unit: i.unit, price: i.price, section: i.section ? true : undefined })),
     total: quoteTotal(items), notes: quote.notes || '', valid_until: quote.valid_until || '',
     disclaimer: 'Cene so v EUR. DDV se obračuna po veljavni zakonodaji. V ceni montaže je zajeta izvedba po priloženi risbi; morebitna odstopanja na terenu se obračunajo po dogovoru.',
     client: client ? { name: client.name, city: client.city, address: client.address, tax_no: client.tax_no } : null,
@@ -1316,6 +1343,14 @@ async function publicQuotePayload(quote) {
     ...terms, terms_hash: stored ? stored.terms_hash : quoteTermsHash(terms), snapshot_recorded: !!stored,
     status: quote.status, group, accepted: !!quote.accepted_at, accepted_at: quote.accepted_at || '',
     accepted_by: quote.accepted_by || '', has_sig: !!quote.accepted_sig, signature: quote.accepted_sig || '',
+    // v3.38: potrditev s kodo, poslano na e-pošto kupca
+    code_required: !!Number(quote.code_required || 0),
+    code_sent: !!quote.code_sent_at,
+    code_sent_at: quote.code_sent_at || '',
+    code_expires_at: quote.code_expires_at || '',
+    verified_by: quote.verified_by || '',
+    // naslov kupca v javnem odgovoru zamaskiramo — dovolj je namig, kam je koda šla
+    code_sent_to: quote.code_sent_to ? maskEmail(quote.code_sent_to) : '',
   };
 }
 
@@ -1751,6 +1786,66 @@ app.get('/api/public/quote/:token', async (req, res) => {
   res.json(payload);
 });
 
+// ── v3.38: koda za potrditev ponudbe, poslana na e-pošto kupca ───────────────
+const CODE_TTL_MIN = Number(process.env.QUOTE_CODE_TTL_MIN || 10);
+const CODE_MAX_ATTEMPTS = 5;
+const hashCodeFor = (token, code) => crypto.createHash('sha256').update(`${token}:${String(code)}`).digest('hex');
+const maskEmail = (e) => {
+  const s2 = String(e || '');
+  const at = s2.indexOf('@');
+  if (at < 1) return s2 ? s2[0] + '***' : '';
+  return s2.slice(0, Math.min(2, at)) + '***' + s2.slice(at);
+};
+function codeStamp() { return new Date().toISOString().slice(0, 19).replace('T', ' '); }
+function codeExpiry() { return new Date(Date.now() + CODE_TTL_MIN * 60000).toISOString().slice(0, 19).replace('T', ' '); }
+
+app.post('/api/public/quote/:token/code', async (req, res) => {
+  const q = await quoteByToken(req.params.token);
+  if (!q) return res.status(404).json({ error: 'Ponudba ne obstaja ali je povezava preklicana.' });
+  if (q.accepted_at) return res.status(409).json({ error: 'Ponudba je že potrjena.' });
+  if (!Number(q.code_required || 0)) {
+    return res.status(409).json({ error: 'Za to ponudbo koda ni zahtevana — potrditev gre z imenom in podpisom.' });
+  }
+  const project = q.project_id ? await dbq.get('SELECT * FROM projects WHERE id=?', q.project_id) : null;
+  const clientId = q.client_id || (project && project.client_id);
+  const client = clientId ? await dbq.get('SELECT * FROM clients WHERE id=?', clientId) : null;
+  const recipient = String((client && client.email) || '').trim();
+  if (!recipient) return res.status(400).json({ error: 'Ponudba nima e-pošte kupca — pisarna naj jo doda, sicer kode ni kam poslati.' });
+  // prepoved prehitrega ponovnega pošiljanja (razen če je koda potekla)
+  const since = q.code_sent_at ? (Date.now() - Date.parse(String(q.code_sent_at).replace(' ', 'T') + 'Z')) / 1000 : 1e9;
+  if (Number.isFinite(since) && since < 45) {
+    return res.status(429).json({ error: `Kodo smo pravkar poslali — poskusite znova čez ${Math.ceil(45 - since)} s.` });
+  }
+  const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+  const now = codeStamp();
+  const expires = codeExpiry();
+  await dbq.run('UPDATE quotes SET code_hash=?, code_sent_at=?, code_expires_at=?, code_attempts=0, code_sent_to=? WHERE id=?',
+    hashCodeFor(req.params.token, code), now, expires, recipient, q.id);
+  const subject = `Koda za potrditev ponudbe ${q.number}`;
+  const body = [
+    'Pozdravljeni,', '',
+    `za potrditev ponudbe ${q.number} vnesite to kodo:`, '', `    ${code}`, '',
+    `Koda velja ${CODE_TTL_MIN} minut in jo lahko uporabite enkrat.`,
+    'Če ponudbe niste odpirali vi, sporočilo prezrite in nas pokličite.',
+    '', COMPANY.name, `${COMPANY.phone} · ${COMPANY.email}`,
+  ].join('\n');
+  const info = await dbq.run(`INSERT INTO notifications (schedule_id, project_id, client_id, channel, template, recipient,
+      subject, body, status, error, sent_at, sent_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+    null, q.project_id || null, clientId || null, 'email', 'potrditev_koda', recipient, subject, body, 'demo', '', now, 'spletna potrditev');
+  const rec = await dbq.get('SELECT * FROM notifications WHERE id=?', info.lastInsertRowid);
+  const result = await deliverNotification(rec);
+  await dbq.run('UPDATE notifications SET status=?, error=? WHERE id=?', result.status, result.error || '', rec.id);
+  await logActivity({ name: 'Spletna potrditev' }, `pošlje kodo za potrditev ponudbe ${q.number} (${result.status})`);
+  // Brez nastavljene pošte kode ni mogoče dostaviti: v demu jo vrnemo, da je tok mogoče
+  // preizkusiti, in to tudi povemo. V produkciji se koda nikoli ne vrne v odgovoru.
+  const noMail = result.status === 'demo';
+  res.status(201).json({
+    ok: true, sent_to: maskEmail(recipient), channel: mailChannel(), delivered: result.status,
+    expires_at: expires, ttl_min: CODE_TTL_MIN, demo_code: noMail ? code : undefined,
+    note: noMail ? 'Pošta ni nastavljena — v demu je koda prikazana spodaj. V pravi namestitvi pride po e-pošti.' : '',
+  });
+});
+
 // javno: potrditev ponudbe (podpis ali ime + datum + ura + IP)
 app.post('/api/public/quote/:token/accept', async (req, res) => {
   const body = req.body || {};
@@ -1761,6 +1856,26 @@ app.post('/api/public/quote/:token/accept', async (req, res) => {
   if (sig.length > 400000) return res.status(413).json({ error: 'Podpis je prevelik.' });
   if (sig && !/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(sig)) return res.status(400).json({ error: 'Podpis ni veljaven PNG.' });
   if (typeof body.terms_hash !== 'string' || !/^[a-f0-9]{64}$/.test(body.terms_hash)) return res.status(400).json({ error: 'Ponudbo ponovno odprite in preverite pogoje pred potrditvijo.' });
+  // v3.38: če pisarna zahteva kodo, brez nje ni potrditve
+  const codeGiven = String(body.code || '').trim();
+  const pre = await quoteByToken(req.params.token);
+  if (!pre) return res.status(404).json({ error: 'Ponudba ne obstaja ali je povezava preklicana.' });
+  if (Number(pre.code_required || 0)) {
+    if (!/^[0-9]{6}$/.test(codeGiven)) return res.status(400).json({ error: 'Vnesite 6-mestno kodo, ki smo jo poslali na e-pošto.' });
+    if (!pre.code_hash) return res.status(409).json({ error: 'Koda še ni bila poslana — kliknite »Pošlji kodo« in jo vnesite.' });
+    const expires = Date.parse(String(pre.code_expires_at || '').replace(' ', 'T') + 'Z');
+    if (!Number.isFinite(expires) || expires < Date.now()) {
+      return res.status(409).json({ error: 'Koda je potekla — zahtevajte novo.' });
+    }
+    if (Number(pre.code_attempts || 0) >= CODE_MAX_ATTEMPTS) {
+      return res.status(429).json({ error: 'Preveč napačnih poskusov — zahtevajte novo kodo.' });
+    }
+    if (hashCodeFor(req.params.token, codeGiven) !== String(pre.code_hash)) {
+      await dbq.run('UPDATE quotes SET code_attempts=COALESCE(code_attempts,0)+1 WHERE id=?', pre.id);
+      const left = Math.max(0, CODE_MAX_ATTEMPTS - (Number(pre.code_attempts || 0) + 1));
+      return res.status(403).json({ error: `Koda ni pravilna. ${left ? 'Preostalih poskusov: ' + left + '.' : 'Zahtevajte novo kodo.'}` });
+    }
+  }
   const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
   const ip = (req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || '';
   const fail = (status, message) => Object.assign(new Error(message), { status });
@@ -1800,7 +1915,8 @@ app.post('/api/public/quote/:token/accept', async (req, res) => {
       const terms = quoteTerms(q, project, client, drawing), hash = quoteTermsHash(terms);
       if (hash !== body.terms_hash) throw fail(409, 'Ponudba se je spremenila. Znova jo odprite in preverite pogoje pred potrditvijo.');
       yield { sql: 'INSERT INTO quote_acceptance_snapshots (quote_id,terms_hash,terms_json,accepted_at) VALUES (?,?,?,?)', args: [q.id, hash, JSON.stringify(terms), now], method: 'run' };
-      const changed = yield { sql: "UPDATE quotes SET status='sprejeto', accepted_at=?, accepted_by=?, accepted_ip=?, accepted_sig=? WHERE id=? AND accept_token=? AND (accepted_at IS NULL OR accepted_at='')", args: [now, name, ip, sig, q.id, req.params.token], method: 'run' };
+      const verifiedBy = Number(q.code_required || 0) ? 'email_code' : 'signature';
+      const changed = yield { sql: "UPDATE quotes SET status='sprejeto', accepted_at=?, accepted_by=?, accepted_ip=?, accepted_sig=?, verified_by=?, code_hash='', code_attempts=0 WHERE id=? AND accept_token=? AND (accepted_at IS NULL OR accepted_at='')", args: [now, name, ip, sig, verifiedBy, q.id, req.params.token], method: 'run' };
       if (!changed.changes) throw fail(409, 'Stanje ponudbe se je spremenilo. Osvežite stran.');
       let advanced = false;
       if (q.project_id) {
@@ -1810,7 +1926,7 @@ app.post('/api/public/quote/:token/accept', async (req, res) => {
       const others = yield { sql: "UPDATE quotes SET status='ni_izbrana' WHERE group_no=? AND id<>? AND (accepted_at IS NULL OR accepted_at='')", args: [group, q.id], method: 'run' };
       const revLabel = q.rev && q.rev !== 'A' ? ` (različica ${q.rev})` : '';
       yield { sql: 'INSERT INTO activity (user_name,text) VALUES (?,?)', args: [name, `potrdi ponudbo ${q.number}${revLabel} na spletu (${now.slice(0, 16).replace('T', ' ')})${others.changes ? ` — ${others.changes} drugih različic ni izbranih` : ''}${advanced ? ' — naročilo prešlo v »Naročeno«' : ''}`], method: 'run' };
-      return { ok: true, accepted_at: now, accepted_by: name, advanced };
+      return { ok: true, accepted_at: now, accepted_by: name, advanced, verified_by: verifiedBy };
     });
     res.json(result);
   } catch (err) { if (err.status) return res.status(err.status).json({ error: err.message }); throw err; }
@@ -2587,6 +2703,9 @@ app.use((err, req, res, next) => {
   if (res.headersSent) return next(err);
   if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Neveljaven zapis JSON.' });
   if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Zahtevek je prevelik.' });
+  // v3.38: preverjanja vnosa (npr. fotografija računa) vržejo napako s statusom —
+  // uporabnik mora dobiti razlog, ne splošne strežniške napake.
+  if (err && err.status >= 400 && err.status < 500) return res.status(err.status).json({ error: err.message });
   console.error('strežnik:', err && err.message ? err.message : err);
   return res.status(500).json({ error: 'Napaka na strežniku. Poskusite znova.' });
 });

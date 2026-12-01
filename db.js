@@ -568,6 +568,7 @@ function seed() {
     'INSERT INTO quotes (project_id,client_id,number,status,items,notes,valid_until) VALUES (?,?,?,?,?,?,?)'
   );
   const q = (desc, qty, unit, price) => ({ desc, qty, unit, price });
+  const sec = (desc) => ({ section: true, desc, qty: 0, unit: '', price: 0 });
   const quoteRows = [
     [projectIds[0], clientIds[0], 'PON-2026-041', 'sprejeto', [
       q('WoodCore deska za teraso 140×25 – hrast (m²)', 34, 'm²', 98),
@@ -585,9 +586,12 @@ function seed() {
       q('Podkonstrukcija (m²)', 48, 'm²', 22),
       q('Montaža v dveh fazah (m²)', 48, 'm²', 30),
     ], 'Montaža izven obratovalnega časa.', '2026-11-25'],
+    // v3.38: ponudba z razdelki — razdelek ni postavka in ne šteje v skupni znesek
     [projectIds[4], clientIds[4], 'PON-2026-043', 'poslano', [
+      sec('1. Material in dobava'),
       q('Ograja DP57 prečna – hrast (m)', 18, 'm', 132),
       q('Inox stebri 60×60 (kos)', 16, 'kos', 38),
+      sec('2. Izvedba na objektu'),
       q('Montaža (m)', 18, 'm', 45),
     ], 'Cena velja ob prevzemu do 15. 12.', '2026-12-15'],
     [projectIds[5], clientIds[5], 'PON-2026-044', 'poslano', [
@@ -604,6 +608,8 @@ function seed() {
     const [pid, cid, num, status, items, notes, valid] = row;
     insQuote.run(pid, cid, num, status, JSON.stringify(items), notes, valid);
   });
+  // v3.38: pri eni poslani ponudbi je potrditev zavarovana s kodo po e-pošti
+  db.prepare("UPDATE quotes SET code_required=1 WHERE number='PON-2026-043'").run();
 
   // ── skladišče ────────────────────────────────────────────────────────────
   const insMat = db.prepare('INSERT INTO materials (name,sku,category,stock,unit,price,min_stock) VALUES (?,?,?,?,?,?,?)');
@@ -911,8 +917,20 @@ function seedQuoteRevisions() {
       (base.notes || '') + '\nRazličica B: alu zaključni profili in skrita pritrditev — brez vidnih vijakov.',
       base.valid_until, base.group_no || base.number, 'B', 'Alu zaključki, skrita pritrditev', base.id);
 
+    // v3.38: razdelek brez postavk (npr. po odstranitvi montaže) v različici ne ostane
+    const tidy = (list) => {
+      const out = [];
+      list.forEach((it, i) => {
+        if (!it.section) { out.push(it); return; }
+        let j = i + 1; let has = false;
+        while (j < list.length && !list[j].section) { has = true; j++; }
+        if (has) out.push(it);
+      });
+      return out;
+    };
+
     // C: samo dobava, montažo izvede kupec
-    const itemsC = items.filter((i) => !/montaž/i.test(i.desc));
+    const itemsC = tidy(items.filter((i) => !/montaž/i.test(i.desc)));
     insert.run(base.project_id, base.client_id, `${base.number}-C`, 'poslano', JSON.stringify(itemsC),
       (base.notes || '') + '\nRazličica C: samo dobava materiala, montažo izvede kupec po priloženi risbi.',
       base.valid_until, base.group_no || base.number, 'C', 'Samo dobava, brez montaže', base.id);
@@ -1244,6 +1262,30 @@ function seedReturns() {
     console.log('✓ Demo vračilo materiala (čaka na knjiženje)');
   } catch (e) { console.warn('demo vračilo materiala:', e.message); }
 }
+
+// migracija v3.38: potrditev ponudbe s kodo po e-pošti + fotografija računa pri stroških
+try {
+  const qcols38 = db.prepare('PRAGMA table_info(quotes)').all().map((c) => c.name);
+  [
+    ['code_required', 'INTEGER DEFAULT 0'],
+    ['code_hash', "TEXT DEFAULT ''"],
+    ['code_sent_at', "TEXT DEFAULT ''"],
+    ['code_expires_at', "TEXT DEFAULT ''"],
+    ['code_attempts', 'INTEGER DEFAULT 0'],
+    ['code_sent_to', "TEXT DEFAULT ''"],
+    ['verified_by', "TEXT DEFAULT ''"],
+  ].forEach(([name, type]) => {
+    if (!qcols38.includes(name)) db.exec(`ALTER TABLE quotes ADD COLUMN ${name} ${type}`);
+  });
+  const ccols38 = db.prepare('PRAGMA table_info(project_costs)').all().map((c) => c.name);
+  [
+    ['photo', "TEXT DEFAULT ''"],
+    ['source', "TEXT DEFAULT 'rocno'"],
+    ['supplier', "TEXT DEFAULT ''"],
+  ].forEach(([name, type]) => {
+    if (!ccols38.includes(name)) db.exec(`ALTER TABLE project_costs ADD COLUMN ${name} ${type}`);
+  });
+} catch (e) { console.error('migracija v3.38:', e.message); }
 
 // migracija v3.37: opomniki, datum plačila in prošnja za oceno pri računih
 try {

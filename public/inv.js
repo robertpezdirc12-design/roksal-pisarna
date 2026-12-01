@@ -32,7 +32,8 @@
     var list = raw;
     if (typeof list === 'string') { try { list = JSON.parse(list || '[]'); } catch (e) { list = []; } }
     if (!Array.isArray(list)) list = [];
-    return list.map(function (it) {
+    // v3.38: razdelki ponudbe niso postavke računa
+    return list.filter(function (it) { return !(it && it.section); }).map(function (it) {
       return {
         desc: String((it && it.desc) || ''),
         qty: Number(it && it.qty) || 0,

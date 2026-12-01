@@ -205,9 +205,13 @@
 
     var costs = r.costs;
     var costsHtml = costs.length ? costs.map(function (c) {
-      return '<tr><td>' + esc(WORK_KINDS[c.kind] || 'Drugo') + '</td><td>' + esc(c.label || '') + '</td>' +
+      var doc = c.photo
+        ? '<button class="ico-btn" data-mg-photo="' + c.id + '" title="Fotografija računa">' + icon('file', 14) + '</button>'
+        : (c.source === 'racun' ? '<span class="sub">račun</span>' : '');
+      return '<tr><td>' + esc(WORK_KINDS[c.kind] || 'Drugo') + (c.supplier ? '<div class="sub">' + esc(c.supplier) + '</div>' : '') + '</td>' +
+        '<td>' + esc(c.label || '') + '</td>' +
         '<td class="num">' + fmtDate(c.date) + '</td><td class="num">' + money2(c.amount) + '</td>' +
-        '<td class="num"><button class="ico-btn" data-mg-del-cost="' + c.id + '" title="Izbriši strošek">' + icon('trash', 14) + '</button></td></tr>';
+        '<td class="num">' + doc + ' <button class="ico-btn" data-mg-del-cost="' + c.id + '" title="Izbriši strošek">' + icon('trash', 14) + '</button></td></tr>';
     }).join('') : '<tr><td colspan="5"><span class="muted">Drugih stroškov ni.</span></td></tr>';
 
     var m = openModal({
@@ -233,11 +237,27 @@
         '<div class="table-wrap"><table class="tbl mg-mini"><thead><tr><th>Vrsta</th><th>Opis</th><th class="num">Datum</th>' +
           '<th class="num">Znesek</th><th></th></tr></thead><tbody>' + costsHtml + '</tbody></table></div>',
       footer: '<button class="btn btn-ghost" data-close>Zapri</button>' +
+        '<button class="btn btn-ghost" id="mg-scan-cost">' + icon('camera', 15) + ' Skeniraj račun</button>' +
         '<button class="btn btn-ghost" id="mg-add-cost">' + icon('plus', 15) + ' Dodaj strošek</button>' +
         '<button class="btn btn-primary" id="mg-add-time">' + icon('clock', 15) + ' Vnesi ure ročno</button>',
     });
 
     m.querySelector('#mg-add-cost').addEventListener('click', function () { openCostForm(p.id); });
+    m.querySelector('#mg-scan-cost').addEventListener('click', function () { openReceiptScan(p.id); });
+    m.querySelectorAll('[data-mg-photo]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var c = costs.filter(function (x) { return Number(x.id) === Number(b.dataset.mgPhoto); })[0];
+        if (!c || !c.photo) return;
+        openModal({
+          title: 'Račun · ' + (c.supplier || c.label || ''),
+          subtitle: fmtDate(c.date) + ' · ' + money2(c.amount),
+          size: 'wide',
+          body: '<img src="' + c.photo + '" alt="Fotografija računa" style="width:100%;border-radius:10px;border:1px solid var(--line)" />' +
+            '<p class="hint">Fotografija je dokazilo ob vnosu stroška. Podatke v marži je vnesel človek — fotografije aplikacija ne bere samodejno.</p>',
+          footer: '<button class="btn btn-ghost" data-close>Zapri</button>',
+        });
+      });
+    });
     m.querySelector('#mg-add-time').addEventListener('click', function () { openManualTime(p.id); });
     m.querySelectorAll('[data-mg-del-time]').forEach(function (b) {
       b.addEventListener('click', function () {
@@ -302,6 +322,102 @@
         S.data.project_costs = [row].concat(S.data.project_costs || []);
         closeModal(); toast('Strošek je dodan v maržo.'); renderMargins();
       } catch (e) { toast(e.message, 'err'); }
+    });
+  }
+
+  // ── v3.38: fotografija računa kot strošek naročila ───────────────────────
+  // Sliko pomanjšamo v brskalniku (do 1000 px, JPEG), da ostane v bazi majhna.
+  function shrinkImage(file, maxPx, quality) {
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onerror = function () { reject(new Error('Slike ni mogoče prebrati.')); };
+      reader.onload = function () {
+        var img = new Image();
+        img.onerror = function () { reject(new Error('Datoteka ni veljavna slika.')); };
+        img.onload = function () {
+          var ratio = Math.min(1, maxPx / Math.max(img.width, img.height));
+          var w = Math.round(img.width * ratio);
+          var h = Math.round(img.height * ratio);
+          var cv = document.createElement('canvas');
+          cv.width = w; cv.height = h;
+          cv.getContext('2d').drawImage(img, 0, 0, w, h);
+          resolve(cv.toDataURL('image/jpeg', quality));
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function openReceiptScan(projectId) {
+    var projects = (S.data.projects || []).slice().sort(function (a, b) { return a.title.localeCompare(b.title); });
+    var opts = projects.map(function (p) {
+      return '<option value="' + p.id + '"' + (Number(projectId) === Number(p.id) ? ' selected' : '') + '>' + esc(p.title) + '</option>';
+    }).join('');
+    var photo = '';
+    var m = openModal({
+      title: 'Skeniraj račun dobavitelja',
+      subtitle: 'Fotografirajte račun in prepišite znesek — fotografija ostane priložena strošku.',
+      size: 'wide',
+      body: '<div class="form-grid">' +
+        '<div class="field full"><label>Fotografija računa</label>' +
+          '<input class="input" id="rc-file" type="file" accept="image/*" capture="environment" />' +
+          '<div id="rc-prev" class="hint">Slika še ni izbrana. Uporabite kamero telefona ali izberite datoteko.</div>' +
+          '<img id="rc-img" alt="" style="display:none;width:100%;max-height:280px;object-fit:contain;border:1px solid var(--line);border-radius:10px;margin-top:8px" />' +
+        '</div>' +
+        '<div class="field"><label>Naročilo</label><select class="input" id="rc-proj">' + opts + '</select></div>' +
+        '<div class="field"><label>Vrsta stroška</label><select class="input" id="rc-kind">' +
+          Object.keys(WORK_KINDS).map(function (k) { return '<option value="' + k + '">' + WORK_KINDS[k] + '</option>'; }).join('') +
+        '</select></div>' +
+        '<div class="field"><label>Znesek z DDV (€)</label><input class="input" id="rc-amount" type="number" step="0.01" placeholder="0,00" /></div>' +
+        '<div class="field"><label>Datum računa</label><input class="input" id="rc-date" type="date" value="' + new Date().toISOString().slice(0, 10) + '" /></div>' +
+        '<div class="field"><label>Dobavitelj</label><input class="input" id="rc-supplier" placeholder="npr. AluTrade SI d.o.o." /></div>' +
+        '<div class="field full"><label>Opis</label><input class="input" id="rc-label" placeholder="npr. Vijaki in distančniki, račun 2026-118" /></div>' +
+        '</div><p class="hint">Aplikacija fotografije ne bere samodejno (brez OCR) — znesek in opis prepišite iz računa. Slika se shrani kot dokazilo.</p>',
+      footer: '<button class="btn btn-ghost" data-close>Prekliči</button>' +
+        '<button class="btn btn-primary" id="rc-save">Shrani strošek z računom</button>',
+    });
+    m.querySelector('#rc-file').addEventListener('change', async function (e) {
+      var f = e.target.files && e.target.files[0];
+      if (!f) return;
+      try {
+        photo = await shrinkImage(f, 1000, 0.72);
+        var img = m.querySelector('#rc-img');
+        img.src = photo;
+        img.style.display = 'block';
+        m.querySelector('#rc-prev').textContent = 'Slika pripravljena (' + Math.round(photo.length / 1024) + ' kB).';
+      } catch (err) {
+        photo = '';
+        m.querySelector('#rc-prev').textContent = err.message;
+      }
+    });
+    m.querySelector('#rc-save').addEventListener('click', async function () {
+      var btn = m.querySelector('#rc-save');
+      var amount = num(m.querySelector('#rc-amount').value);
+      if (!amount) return toast('Vnesite znesek z računa.', 'err');
+      btn.disabled = true;
+      try {
+        var row = await api('/project_costs', {
+          method: 'POST',
+          body: {
+            project_id: Number(m.querySelector('#rc-proj').value),
+            kind: m.querySelector('#rc-kind').value,
+            label: m.querySelector('#rc-label').value.trim() || (WORK_KINDS[m.querySelector('#rc-kind').value] + ' po računu'),
+            supplier: m.querySelector('#rc-supplier').value.trim(),
+            amount: amount,
+            date: m.querySelector('#rc-date').value,
+            photo: photo,
+            source: 'racun',
+          },
+        });
+        S.data.project_costs = [row].concat(S.data.project_costs || []);
+        closeModal();
+        toast('Strošek z računom je dodan v maržo.', 'ok');
+        renderMargins();
+      } catch (e) {
+        btn.disabled = false;
+        toast(e.message || 'Stroška ni bilo mogoče shraniti.', 'err');
+      }
     });
   }
 

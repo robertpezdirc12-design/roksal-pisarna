@@ -177,6 +177,16 @@ meter ali laser da številko; takšna mera dobi prednost in na listu oznako ✓)
 merilo in trak meritev. Podrobnosti in kaj smo prevzeli od ImageMeter, Photo Measures in pravil
 dimenzioniranja: `RAZISKAVA-meritve-UI.md`.
 
+### v3.43 — PWA: ikona na zaslonu in delo brez povezave
+
+* `manifest.webmanifest` + ikone (192/512, maskabilna): aplikacijo se doda na začetni zaslon in odpre
+  brez naslovne vrstice brskalnika.
+* `sw.js` predpomni lupino in vse datoteke iz `index.html` (skupaj z `?v=`); navigacija gre vedno najprej
+  na omrežje, `/api/` se ne predpomnilni nikoli. Brez povezave se stran naloži, podatki pa ne lažejo.
+* Nova različica **nikoli ne zamenja stare tiho**: pas »Na voljo je nova različica · Osveži / Pozneje«.
+* Ob izdaji je treba dvigniti `CACHE` v `public/sw.js` — to preveri `tests/v343.test.js` (primerja z
+  `APP_VERSION`), da se predpomnilnik ne »zatakne«.
+
 ### v3.42 — Soll–Ist ure (proračun ur proti zabeleženemu času)
 
 * **Iz ponudbe, ne iz kataloga.** Vrednost montažnih postavk (cena − nabavno, če je vpisano) ÷ urna postavka =

@@ -5,6 +5,17 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.43.0 — 1. 12. 2026
+**PWA: ikona na zaslonu, delo brez povezave in pas »Na voljo je nova različica« (P6).**
+
+- **Ikona na začetnem zaslonu telefona ali tablice** (`manifest.webmanifest`, ikone 192 in 512 px + maskabilna za Android, barva vratu `#b45309`, `display: standalone`). Aplikacija se odpre brez naslovne vrstice brskalnika — monterju ni treba tipkati naslova.
+- **Service worker** (`sw.js`) predpomni **lupino in vse, kar naloži index.html**, skupaj s `?v=`; seznam se prebere iz `index.html`, da ga ob novi datoteki ni treba ročno dopolnjevati (ob namestitvi se v predpomnilnik zapiše 37 kosov).
+- **Pravila, ki jih držimo:** navigacija gre vedno najprej na omrežje (po objavi ne ostanemo na stari strani), `/api/` se ne predpomnilni nikoli (zaledje ima svoj outbox in svoja pravila), ostale datoteke se postrežejo iz predpomnilnika in v ozadju osvežijo. Preizkus: z izklopljenim omrežjem se stran naloži in izriše, `/api/health` pa pošteno vrne, da zaledja ni.
+- **Nova različica se nikoli ne zamenja tiho.** Ko se service worker posodobi, se prikaže pas »Na voljo je nova različica« z gumboma **Osveži** in **Pozneje**; če človek izbere »Pozneje«, nadaljuje z delom, pas izgine, stran se ne osveži. Preverjanje se ponovi ob vrnitvi na stran (telefon pogosto oživi iz ozadja).
+- **Kjer PWA ni mogoča, se ne zgodi nič:** `file://` (samostojna različica) in predogledi brez omrežja service workerja ne registrirajo, aplikacija dela naprej. Samostojna različica ostane ena datoteka, brez service workerja.
+- **Vercel:** `sw.js` in `manifest.webmanifest` imata `max-age=0, must-revalidate` (service worker se ne sme predpomniti dolgoročno) in `Service-Worker-Allowed: /`.
+- **Preverjeno:** nov `tests/v343.test.js` — manifest v slovenščini z ikonama 192/512 in maskabilno, ikone res PNG, `CACHE` v `sw.js` se ujema z `APP_VERSION` (da se predpomnilnik ob izdaji ne pozabi dvigniti), registracija in aktivacija v brskalniku, delo brez povezave, zaledje brez predpomnjenja, pas za novo različico z obema gumboma.
+
 ## v3.42.1 — 29. 11. 2026
 **Enote pri proračunu ur usklajene z »Delom«; objava tega popravka čaka na konec dnevne kvote za objave.**
 

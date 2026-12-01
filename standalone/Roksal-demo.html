@@ -1793,6 +1793,30 @@ body.touch-big .day-outbox { font-size: 15px; padding: 14px 16px; }
 .mg-plan .mg-plan-why { font-size: 12.5px; color: var(--ink-2); }
 .mg-plan-no { display: block; color: #7c4a03; background: #fff8ec; border-color: #f0dcb4; line-height: 1.6; }
 
+/* v3.43 · PWA: pas »Na voljo je nova različica« in ikona na začetnem zaslonu */
+.pwa-bar {
+  position: fixed; left: 50%; transform: translateX(-50%); bottom: 18px; z-index: 95;
+  display: flex; align-items: center; gap: 12px; width: min(700px, calc(100vw - 24px));
+  padding: 13px 15px; border-radius: 14px; background: #1c1917; color: #faf9f7;
+  box-shadow: 0 14px 34px rgba(28, 25, 23, .28); font-size: 13.5px; line-height: 1.35;
+}
+.pwa-bar-ic {
+  display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px;
+  background: rgba(255, 255, 255, .12); color: #fdba74; flex: none;
+}
+.pwa-bar-t { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 auto; }
+.pwa-bar-t b { font-size: 13.5px; letter-spacing: -.1px; }
+.pwa-bar-t span { color: #d6d3d1; font-size: 12.5px; }
+.pwa-bar .btn { flex: none; height: 34px; padding: 0 14px; font-size: 13px; border-radius: 9px; }
+.pwa-bar .btn-ghost { background: transparent; border-color: rgba(255, 255, 255, .28); color: #e7e5e4; }
+.pwa-bar .btn-ghost:hover { background: rgba(255, 255, 255, .12); border-color: rgba(255, 255, 255, .38); color: #fff; }
+.pwa-bar .btn-primary { box-shadow: none; }
+@media (max-width: 640px) {
+  .pwa-bar { flex-wrap: wrap; gap: 10px 12px; bottom: 10px; padding: 13px 14px 12px; }
+  .pwa-bar-t { flex: 1 1 calc(100% - 44px); }
+  .pwa-bar .btn { height: 38px; flex: 1 1 0; }
+}
+
 </style>
 </head>
 <body>
@@ -13551,7 +13575,7 @@ const store = {
 };
 
 // ── stanje ───────────────────────────────────────────────────────────────────
-const APP_VERSION = 'v3.42.1';
+const APP_VERSION = 'v3.43.0';
 
 const S = {
   token: store.get('roksal_token') || null,

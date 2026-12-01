@@ -324,6 +324,29 @@ const login = async (email) => (await call('/auth/login', { method: 'POST', body
     ok(cadMonter.status === 403, 'monter modela ne vidi (403)');
   }
 
+  // ── v3.45 (F1): profili in palice iz baze ───────────────────────────────────
+  // Preizkus ne spreminja podatkov: zavrnjena vrednost (400) in branje sta varna
+  // tudi na produkciji, kjer smoke teče po objavi.
+  const prof = await call('/profiles', { token: rok });
+  if (prof.status === 404) {
+    console.log('  · profili: te različice strežnik še nima (preskočeno)');
+  } else {
+    const plist = Array.isArray(prof.data) ? prof.data : (prof.data.items || []);
+    ok(prof.status === 200 && plist.length >= 26, 'profili iz baze (' + plist.length + ')');
+    const palica = plist.find((p) => p.key === 'deska140');
+    ok(!!palica && palica.stock_len_mm > 0 && palica.eur_m > 0, 'deska140 ima dolžino palice in ceno ('
+      + (palica ? palica.stock_len_mm + ' mm · ' + palica.eur_m + ' €/m' : '—') + ')');
+    ok(plist.every((p) => p.key && p.code && p.family), 'vsak profil ima ključ, oznako in družino');
+    ok(plist.filter((p) => p.source === 'baza').length === plist.length, 'profili se berejo iz baze, ne iz kode');
+    const bad = await call('/profiles/deska140', { method: 'PUT', token: rok, body: { stock_len_mm: 50 } });
+    ok(bad.status === 400, 'nesmiselna dolžina palice je zavrnjena (400)');
+    const after = await call('/profiles', { token: rok });
+    const same = (Array.isArray(after.data) ? after.data : (after.data.items || [])).find((p) => p.key === 'deska140');
+    ok(same && palica && same.stock_len_mm === palica.stock_len_mm, 'zavrnjena vrednost baze ne spremeni');
+    const profMonter = await call('/profiles', { token: igor });
+    ok(profMonter.status === 403, 'monter profilov in cen ne vidi (403)');
+  }
+
   console.log(`\n${fail ? '✘' : '✅'} ${pass} uspešnih, ${fail} neuspešnih`);
   process.exit(fail ? 1 : 0);
 })();

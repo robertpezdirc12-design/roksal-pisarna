@@ -201,6 +201,26 @@ Risba ostane, kakršna je; ob njej nastane model, iz katerega bodo računani 3D,
   Zastareli model ne kaže novih mer.
 * Preizkus: `node tests/v344.test.js` (primerja model z generatorjem v brskalniku), `scripts/pg-smoke.js` (+8 preizkusov).
 
+### v3.45 — profili in palice iz baze (F1)
+
+Doslej so bile širine desk, dolžine palic, cene in pakiranja v `public/workshop.js`; vsaka sprememba
+dobaviteljeve cene je zahtevala novo izdajo. Zdaj so v tabeli `profiles` in jih pisarna popravi sama
+(Nastavitve → **Profili in palice**). Risba se ne spremeni.
+
+* **Preliv, ne prepis.** `public/profiles.js` vrednosti iz baze prelije v `WS_P`/`WS_W`/`WS_BARPACK`/`WS_PACK`.
+  `workshop.js` bere profile na 26 mestih; prepis teh mest bi pomenil, da lahko eno ostane staro in risba
+  kaže drugo ceno kot BOM. Tako je koda ista, resnica pa je v bazi.
+* **Konstante ostanejo seme** in edini vir brez strežnika (samostojna različica, monter) — tam preliv tiho
+  odpove in risba uporabi kodo, kot doslej.
+* **`GET /api/profiles`, `PUT /api/profiles/:key`** (admin/prodaja; monter 403, ker so cene denar).
+  Meje: palica 300–12.000 mm, širina 10–600 mm, pakiranje 1–1000, cena ≤ 5000; vsak prepis gre v dnevnik.
+* **Sejanje** `node scripts/profiles-seed.js` je idempotentno, seme pa je izvoženo iz konstant prek
+  `value()` (`cad/workshop-node.js`) — seme in risba se ne moreta razhajati. V novem okolju teče za
+  `scripts/pg-migrate.js` (tabela je prazna, dokler je ne napolni seme); obstoječih vrstic ne prepisuje.
+* **Neaktiven profil** ostane v obstoječih risbah, le za nova dela se ne ponudi.
+* Preizkus: `node tests/v345.test.js` (baza == koda po vseh poljih, idempotentno sejanje, sprememba palice
+  spremeni razrez v brskalniku in vrnitev ga vrne, meje/pravice), `scripts/pg-smoke.js` (+7 preizkusov).
+
 ### v3.42 — Soll–Ist ure (proračun ur proti zabeleženemu času)
 
 * **Iz ponudbe, ne iz kataloga.** Vrednost montažnih postavk (cena − nabavno, če je vpisano) ÷ urna postavka =

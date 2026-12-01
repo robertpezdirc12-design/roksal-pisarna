@@ -1460,4 +1460,31 @@ CREATE UNIQUE INDEX IF NOT EXISTS derived_u ON derived(construction_id, kind);
 `);
 try { db.prepare('SELECT 1 FROM constructions LIMIT 1').get(); } catch (e) { console.warn('migracija constructions:', e.message); }
 
+// ── migracija v3.45 (F1): profili iz kode v bazo ──────────────────────────
+// Doslej so bili profili (širine, dolžine palic, cene, pakiranja) konstante v
+// `public/workshop.js` — novega profila ali popravljene cene dobavitelja ni bilo
+// mogoče vnesti brez razvijalca. Zdaj so v bazi; konstante ostanejo kot seme in
+// kot edini vir v samostojni različici brez strežnika.
+db.exec(`
+CREATE TABLE IF NOT EXISTS profiles (
+  key TEXT PRIMARY KEY,
+  code TEXT NOT NULL DEFAULT '',
+  name TEXT NOT NULL DEFAULT '',
+  family TEXT NOT NULL DEFAULT 'palica',
+  eur_m REAL,
+  eur_kos REAL,
+  stock_len_mm REAL,
+  w_mm REAL,
+  kgm REAL,
+  pack INTEGER,
+  pack_half INTEGER,
+  active INTEGER NOT NULL DEFAULT 1,
+  note TEXT DEFAULT '',
+  supplier TEXT DEFAULT '',
+  updated_at TEXT DEFAULT (datetime('now')),
+  updated_by TEXT DEFAULT ''
+);
+`);
+try { db.prepare('SELECT 1 FROM profiles LIMIT 1').get(); } catch (e) { console.warn('migracija profiles:', e.message); }
+
 module.exports = db;

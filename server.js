@@ -1041,6 +1041,72 @@ async function validateFieldWrite(req, resource, body, existing = null) {
 
 // tabele, kjer monter vidi in ureja le svoje zapise
 const OWN_TABLES = ['measurements', 'sketches'];
+// ── v3.45 (F1): profili ────────────────────────────────────────────────────
+// Profili so v bazi (širine, dolžine palic, cene, pakiranja). Risba jih bere od
+// tod; konstante v public/workshop.js ostanejo kot seme in kot edini vir v
+// samostojni različici brez strežnika.
+const PROFILE_FIELDS = ['code', 'name', 'eur_m', 'eur_kos', 'stock_len_mm', 'w_mm', 'kgm', 'pack', 'pack_half', 'active', 'note', 'supplier'];
+
+app.get('/api/profiles', auth, async (req, res) => {
+  // cene so denar: monter jih ne vidi (enako kot pri risbah samih)
+  if (!can(req.user.role, 'drawings', 'read')) return res.status(403).json({ error: 'Za to vlogo ni dovoljenja.' });
+  try {
+    const rows = await dbq.all('SELECT * FROM profiles ORDER BY family DESC, key');
+    res.json(rows.map((r) => ({
+      key: r.key, code: r.code, name: r.name, family: r.family,
+      eur_m: r.eur_m == null ? null : Number(r.eur_m),
+      eur_kos: r.eur_kos == null ? null : Number(r.eur_kos),
+      stock_len_mm: r.stock_len_mm == null ? null : Number(r.stock_len_mm),
+      w_mm: r.w_mm == null ? null : Number(r.w_mm),
+      kgm: r.kgm == null ? null : Number(r.kgm),
+      pack: r.pack == null ? null : Number(r.pack),
+      pack_half: r.pack_half == null ? null : Number(r.pack_half),
+      active: Number(r.active) ? 1 : 0,
+      note: r.note || '', supplier: r.supplier || '',
+      updated_at: r.updated_at, updated_by: r.updated_by || '',
+      source: 'baza',
+    })));
+  } catch (e) {
+    res.status(500).json({ error: 'Profilov ni bilo mogoče prebrati: ' + e.message });
+  }
+});
+
+app.put('/api/profiles/:key', auth, async (req, res) => {
+  if (req.user.role !== 'admin' && req.user.role !== 'prodaja') {
+    return res.status(403).json({ error: 'Za to vlogo ni dovoljenja.' });
+  }
+  try {
+    const row = await dbq.get('SELECT * FROM profiles WHERE key=?', String(req.params.key));
+    if (!row) return res.status(404).json({ error: 'Tega profila ni v registru.' });
+    const body = req.body || {};
+    const clean = {};
+    const errors = [];
+    for (const f of PROFILE_FIELDS) {
+      if (body[f] === undefined) continue;
+      if (['code', 'name', 'note', 'supplier'].includes(f)) { clean[f] = String(body[f] ?? '').slice(0, 120); continue; }
+      if (f === 'active') { clean[f] = Number(body[f]) ? 1 : 0; continue; }
+      const v = body[f] === '' || body[f] === null ? null : Number(String(body[f]).replace(',', '.'));
+      if (v !== null && (!isFinite(v) || v < 0)) { errors.push(`${f}: vrednost mora biti število ≥ 0`); continue; }
+      if (f === 'stock_len_mm' && v !== null && (v < 300 || v > 12000)) errors.push('stock_len_mm: dolžina palice 300–12.000 mm');
+      if (f === 'w_mm' && v !== null && (v < 10 || v > 600)) errors.push('w_mm: širina 10–600 mm');
+      if ((f === 'eur_m' || f === 'eur_kos') && v !== null && v > 5000) errors.push(`${f}: cena nad 5.000 € ni verjetna`);
+      if (f === 'pack' && v !== null && (v < 1 || v > 1000)) errors.push('pack: pakiranje 1–1000 kosov');
+      clean[f] = v;
+    }
+    if (errors.length) return res.status(400).json({ error: errors.join(' · '), errors });
+    if (!Object.keys(clean).length) return res.status(400).json({ error: 'Ni sprememb — pošljite vsaj eno polje.' });
+    const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
+    const sets = Object.keys(clean).map((f) => `${f}=?`).join(',');
+    await dbq.run(`UPDATE profiles SET ${sets}, updated_at=?, updated_by=? WHERE key=?`,
+      ...Object.values(clean), now, req.user.name, row.key);
+    const after = await dbq.get('SELECT * FROM profiles WHERE key=?', row.key);
+    await logActivity(req.user, `popravi profil ${after.code} ${after.name}`.trim());
+    res.json({ ok: true, key: after.key, changed: Object.keys(clean), profile: after });
+  } catch (e) {
+    res.status(500).json({ error: 'Profila ni bilo mogoče shraniti: ' + e.message });
+  }
+});
+
 // ── v3.44 (F0): kanonični model konstrukcije ───────────────────────────────
 // Risba ostane vir za izris; ob njej teče model (nizi + elementi s stabilnimi
 // ID-ji). Beremo ga ločeno, ker je to edini vir za 3D, BOM in razrez v

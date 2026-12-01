@@ -12,7 +12,7 @@ const store = {
 };
 
 // ── stanje ───────────────────────────────────────────────────────────────────
-const APP_VERSION = 'v3.44.0';
+const APP_VERSION = 'v3.45.0';
 
 const S = {
   token: store.get('roksal_token') || null,
@@ -1459,6 +1459,9 @@ async function boot() {
   // nastavitve so potrebne pri prvem izrisu (številčenje, prag, proračun ur) —
   // zato jih počakamo, ne le sprožimo; drugače stran izriše privzete vrednosti
   if (typeof loadSettingsClient === 'function') { try { await loadSettingsClient(); } catch (e) {} }
+  // profili (širine, palice, cene) so v bazi — risba jih mora imeti, preden se
+  // prvič izriše, sicer bi kazala privzete vrednosti iz kode
+  if (typeof loadProfiles === 'function') { try { await loadProfiles(); } catch (e) {} }
   loadResource('clients').catch(() => {});
   loadResource('projects').catch(() => {});
   if (!location.hash || location.hash === '#/login') {

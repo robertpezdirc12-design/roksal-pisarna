@@ -5,6 +5,22 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.45.0 — 29. 11. 2026
+**F1: profili in palice iz kode v bazo (druga faza načrta CAD iz issue #1).**
+
+Do zdaj so bile širine desk, dolžine palic, cene in pakiranja zapisane v `public/workshop.js`. Ko je dobavitelj spremenil ceno ali ko je zmanjkalo palic v dolžini 4000 mm, je bil za to potreben razvijalec in nova izdaja. Zdaj so v tabeli `profiles` in jih pisarna popravi sama.
+
+Risba se **ne spremeni**: konstante v `workshop.js` ostanejo, vrednosti iz baze se vanje le prelijejo (`public/profiles.js`). Zakaj tako in ne s prepisom vseh 26 mest, kjer `workshop.js` profile bere: ob prepisu bi eno mesto zlahka ostalo staro in risba bi kazala drugo ceno kot BOM. Tako je koda ista, resnica pa je v bazi.
+
+- **Nova tabela `profiles`** (26 profilov: 13 palic in 13 drobnega materiala) z oznako, imenom, družino, €/m ali €/kos, dolžino palice, širino, kg/m, pakiranjem, polovičnim pakiranjem, dobaviteljem, opombo in oznako *aktivno*.
+- **Sejanje je idempotentno** (`node scripts/profiles-seed.js`): prvi tek doda 26 vrstic, drugi ne doda ničesar („dodanih 0, obstoječih 26“). Seme ni prepisano ročno — izvoženo je iz konstant prek `value()` v `cad/workshop-node.js`, zato se seme in risba ne moreta razhajati.
+- **`GET /api/profiles` in `PUT /api/profiles/:key`** (admin in prodaja; monter dobi 403 — cene so denar). Odgovor pove, kaj se je spremenilo (`changed`), zavrnitev pa vrne 400 s slovenskim sporočilom: dolžina palice 300–12.000 mm, širina 10–600 mm, pakiranje 1–1000, cena največ 5000. Vsak prepis se zapiše v dnevnik aktivnosti.
+- **Nastavitve → kartica „Profili in palice“:** tabela vseh profilov, urejanje cene, palice, širine, pakiranja in oznake *aktivno*, gumb **Shrani profile** pošlje le spremenjene vrstice (diff), nato prebere profile znova in ponovno izriše pogled.
+- **Neaktiven profil ne izgine iz obstoječih risb.** Označen je kot neaktiven (pisarna ga ne ponudi za novega), stara dela pa se ne pokvarijo — nič se ne zgodi tiho.
+- **Brez strežnika ostane koda edini vir.** V samostojni različici in pri monterju preliv odpove tiho in risba uporabi konstante iz `workshop.js` — enako kot do zdaj.
+- **Preverjeno:** nov `tests/v345.test.js` (baza == koda za vseh 26 profilov po vsakem polju; idempotentno sejanje; sprememba palice 4000 → 2200 mm v brskalniku spremeni razrez terase — 64 → 83 palic desk; vrnitev na prvotno vrednost vrne tudi risbo; meje, 404, prazno telo; monter 403, prodaja 200) in sedem novih preizkusov v `scripts/pg-smoke.js`, ki podatkov ne spreminjajo (zavrnjena vrednost je varna tudi na produkciji). Skupaj **118 ✔ / 0 ✘**.
+- **V oblak gre kot migracija + dokaz:** `scripts/pg-migrate.js` ustvari tabelo `profiles`, `node scripts/profiles-seed.js` jo napolni; preizkus to preveri proti produkciji.
+
 ## v3.44.0 — 1. 12. 2026
 **F0: kanonični model konstrukcije — nizi in elementi s stabilnimi ID-ji (prva faza CAD načrta iz issue #1).**
 

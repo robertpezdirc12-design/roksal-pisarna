@@ -90,6 +90,8 @@ async function renderNastavitve() {
   // predogled številčenja potrebuje obstoječe številke dokumentov
   await Promise.all([loadResource('quotes').catch(() => {}), loadResource('invoices').catch(() => {})]);
   const r = await api('/settings').catch((e) => ({ error: e.message }));
+  // profili (F1): širine, palice, cene — ločena tabela, zato ločen klic
+  const profileRows = await api('/profiles').catch(() => []);
   if (r.error) {
     view.innerHTML = `<div class="card"><div class="empty" style="padding:30px">
       <div class="ico-wrap">${icon('lock', 24)}</div>
@@ -136,6 +138,45 @@ async function renderNastavitve() {
     </div>`;
   }).join('');
 
+
+  // ── profili (v3.45) ────────────────────────────────────────────────────────
+  const money3 = (v) => (v == null || v === '' ? '—' : Number(v).toLocaleString('sl-SI', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €');
+  const profCard = !Array.isArray(profileRows) || !profileRows.length ? '' : `
+    <div class="card" style="margin-bottom:14px" id="prof-card">
+      <div class="card-head" style="padding:16px 18px 0"><div>
+        <h3>Profili in palice</h3>
+        <p class="sub">Širine, dolžine palic, cene in pakiranja, iz katerih delata risba in BOM. Do v3.45 so bile v kodi — zdaj jih popravite tukaj, ko dobavitelj spremeni ceno ali dolžino palice.</p>
+      </div></div>
+      <div class="card-body">
+        <table class="tbl" style="width:100%">
+          <thead><tr>
+            <th>Profil</th><th class="num">Cena</th><th class="num">Palica (mm)</th>
+            <th class="num">Širina (mm)</th><th class="num">Pakiranje</th><th>Aktivno</th>
+          </tr></thead>
+          <tbody>
+            ${profileRows.map((p) => {
+              const bar = p.family === 'palica';
+              const price = bar ? p.eur_m : p.eur_kos;
+              const input = (f, v, extra) => `<input class="input" style="width:92px;text-align:right" type="number" step="${bar && f === 'eur_m' ? '0.01' : '1'}"
+                data-pk="${esc(p.key)}" data-pf="${f}" data-pv="${v == null ? '' : v}" value="${v == null ? '' : v}" ${canWrite ? '' : 'disabled'}${extra || ''} />`;
+              return `<tr${p.active ? '' : ' style="opacity:.55"'}>
+                <td><b>${esc(p.code || p.key)}</b><div class="sub">${esc(p.name || '')} · ${bar ? 'palica' : 'drobni material'}</div></td>
+                <td class="num">${input(bar ? 'eur_m' : 'eur_kos', price)}<div class="sub">${bar ? '€/m' : '€/kos'}</div></td>
+                <td class="num">${bar ? input('stock_len_mm', p.stock_len_mm, ' min="300" max="12000"') : '<span class="sub">—</span>'}</td>
+                <td class="num">${bar ? input('w_mm', p.w_mm, ' min="10" max="600"') : '<span class="sub">—</span>'}</td>
+                <td class="num">${input('pack', p.pack, ' min="1" max="1000"')}</td>
+                <td><input type="checkbox" data-pk="${esc(p.key)}" data-pf="active" data-pv="${p.active ? 1 : 0}" ${p.active ? 'checked' : ''} ${canWrite ? '' : 'disabled'} /></td>
+              </tr>`;
+            }).join('')}
+          </tbody>
+        </table>
+        <div style="display:flex;align-items:center;gap:10px;margin-top:12px">
+          ${canWrite ? `<button class="btn" id="prof-save">${icon('check', 15)} Shrani profile</button>` : ''}
+          <span class="sub" id="prof-msg">Spremembe veljajo za nove risbe in preračune; izdane risbe se ne spreminjajo same.</span>
+        </div>
+      </div>
+    </div>`;
+
   const upd = r.updated && r.updated.at
     ? `Nazadnje spremenjeno ${esc(String(r.updated.at).replace('T', ' ').slice(0, 16))}${r.updated.by ? ' (' + esc(r.updated.by) + ')' : ''}.`
     : 'Od v3.41 naprej so te vrednosti v bazi; prej so bile v kodi in okolju.';
@@ -152,6 +193,7 @@ async function renderNastavitve() {
       <div><b>Preizkusni IBAN.</b> Dokler v polju IBAN ni pravega računa, dokumenti in UPN QR koda nosijo opozorilo
       »Preizkusni IBAN — koda ni za pravo plačilo.« Vnesite IBAN iz pogodbe z banko (preveri se kontrolna številka).</div></div>` : ''}
     ${sections}
+    ${profCard}
     <div class="card" style="margin-bottom:14px">
       <div class="card-head" style="padding:16px 18px 0"><div><h3>Predogled številčenja</h3>
         <p class="sub">Kaj bo aplikacija predlagala pri naslednjem dokumentu — s trenutnimi vrednostmi v obrazcu.</p></div></div>
@@ -174,6 +216,47 @@ async function renderNastavitve() {
       </div>
     </div>`;
 
+  // ── shranjevanje profilov ─────────────────────────────────────────────────
+  const profSave = document.getElementById('prof-save');
+  if (profSave) {
+    profSave.addEventListener('click', async () => {
+      const byKey = {};
+      view.querySelectorAll('[data-pk]').forEach((el) => {
+        const k = el.dataset.pk;
+        byKey[k] = byKey[k] || {};
+        const v = el.type === 'checkbox' ? (el.checked ? 1 : 0) : el.value;
+        byKey[k][el.dataset.pf] = v;
+      });
+      const changedKeys = Object.keys(byKey).filter((k) =>
+        Object.keys(byKey[k]).some((f) => String(byKey[k][f]) !== String(view.querySelector(`[data-pk="${k}"][data-pf="${f}"]`).dataset.pv)));
+      if (!changedKeys.length) { toast('V profilu ni sprememb.'); return; }
+      profSave.disabled = true;
+      profSave.textContent = 'Shranjujem …';
+      let saved = 0;
+      const problems = [];
+      for (const k of changedKeys) {
+        const body = {};
+        Object.keys(byKey[k]).forEach((f) => {
+          const el = view.querySelector(`[data-pk="${k}"][data-pf="${f}"]`);
+          if (String(byKey[k][f]) !== String(el.dataset.pv)) body[f] = byKey[k][f];
+        });
+        try {
+          await api('/profiles/' + encodeURIComponent(k), { method: 'PUT', body });
+          saved++;
+        } catch (e) {
+          problems.push(k + ': ' + e.message);
+        }
+      }
+      profSave.disabled = false;
+      profSave.innerHTML = `${icon('check', 15)} Shrani profile`;
+      if (problems.length) toast('Nekaterih profilov ni bilo mogoče shraniti — ' + problems.join(' · '), 'err');
+      else toast(`Profili shranjeni (${saved}).`);
+      if (saved) {
+        await loadProfiles(true);          // risba takoj bere nove vrednosti
+        renderNastavitve();
+      }
+    });
+  }
   if (!canWrite) return;
   const readDraft = () => {
     const out = {};

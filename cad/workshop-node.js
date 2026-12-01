@@ -65,6 +65,12 @@ function pick(name) {
   } catch (e) { return null; }
 }
 
+// vrednost katerekoli `const` iz skripta (npr. WS_P, WS_W) — za izvoz semen
+function value(name) {
+  const box = load();
+  try { return vm.runInContext(name, box); } catch (e) { return undefined; }
+}
+
 // model za risbo: ograja → wsFenceModel, ostalo → wsDeckModel (kot v workshop.js)
 function modelFor(drawing) {
   const box = load();
@@ -83,4 +89,4 @@ function rulesFor(drawing, model) {
   return wsRules ? wsRules(drawing, model) : [];
 }
 
-module.exports = { modelFor, rulesFor, load, pick };
+module.exports = { modelFor, rulesFor, load, pick, value };

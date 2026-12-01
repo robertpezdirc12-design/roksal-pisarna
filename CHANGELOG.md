@@ -5,6 +5,13 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.57.2 — 29. 11. 2026
+**Skladišče: test mobilnih kartic ni več nihajen (CI je zaradi njega padel).**
+
+- Prehod na `#/materials` se v CI kdaj izgubi, ker se usmerjevalnik veže po prvem izrisu. Test zdaj pogled odpre s ponovitvijo (do 3×, z osvežitvijo strani) in ob neuspehu izpiše hash, vsebino pogleda in število kartic — prej je samo potekel s »waiting for locator('.material-mobile-card')«.
+- Preklop na namizno tabelo ob `1024 × 768` je asinhron (poslušalec na `resize`), zato test počaka, da je tabela vidna in mobilni seznam skrit, namesto da bi to preveril v istem trenutku.
+- **Rezultat:** 5/5 zelenih zaporednih ponovitev (prej 2/3, v CI 0/1). Aplikacijska koda nespremenjena.
+
 ## v3.57.1 — 29. 11. 2026
 **Test naročilnic ni več nihajen (CI je zaradi njega padel dvakrat zapored).**
 

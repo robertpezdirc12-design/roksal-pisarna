@@ -141,7 +141,10 @@ const attr = (svg, name) => {
       window.__printed = '';
       window.open = () => ({ document: { write: (h) => { window.__printed = h; }, close: () => {} }, focus: () => {}, print: () => {} });
     });
-    await p2.locator('[data-sendq]').first().click();
+    // poiščemo ponudbo, ki ima risbo — drugače A4 nima iz česa narisati 3D
+    const withDrawingQ = qList.find((x) => x.drawing_id);
+    assert(withDrawingQ, 'demo ima ponudbo, povezano z risbo');
+    await p2.locator(`[data-sendq="${withDrawingQ.id}"]`).first().click();
     await p2.waitForTimeout(800);
     await p2.locator('#qs-pdf').click();
     await p2.waitForTimeout(2500);

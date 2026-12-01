@@ -177,6 +177,15 @@ meter ali laser da številko; takšna mera dobi prednost in na listu oznako ✓)
 merilo in trak meritev. Podrobnosti in kaj smo prevzeli od ImageMeter, Photo Measures in pravil
 dimenzioniranja: `RAZISKAVA-meritve-UI.md`.
 
+### v3.38.1 — Popravek za PostgreSQL
+
+* **Ustvarjanje ponudbe v oblaku.** Na Neonu je `POST /api/quotes` vrnil 500
+  (*invalid input syntax for type integer: ""*), ker `normalize()` ni poznal novih celoštevilskih polj
+  `code_required` in `code_attempts`. Obe sta dodani v `NUM_FIELDS`, zato gresta v bazo kot 0/1 tudi v
+  PostgreSQL. Preverjeno lokalno (SQLite) in v oblaku (`scripts/pg-smoke.js`: 83/83).
+* **Oblak.** Shema v Neonu je dopolnjena (`node scripts/pg-migrate.js`), ponudba PON-2026-043 ima v
+  demu dva razdelka in vklopljeno kodo, iz baze so pobrisane preizkusne ponudbe.
+
 ### v3.38 — Razdelki v ponudbi, fotografija računa, potrditev s kodo
 
 * **Razdelki v ponudbi (P1-5).** Urejevalnik postavk ima gumb **Dodaj razdelek**: vrstica z nazivom

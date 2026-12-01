@@ -83,9 +83,15 @@ const attr = (svg, name) => {
   // ── 4. javna scena za stranko ───────────────────────────────────────────
   const quotes = (await api('/quotes', rok)).data;
   const qList = quotes.items || quotes;
-  const q = qList.find((x) => x.accept_token && x.drawing_id);
-  assert(q, 'demo ima ponudbo z žetonom in risbo');
-  const pub = await api('/public/quote/' + q.accept_token + '/scene');
+  // v3.57.1: ponudb z žetonom in risbo je v bazi več (dodajo jih drugi testi), zato
+  // izberemo prvo, ki ima res model — prej je test vzel prvo po vrstnem redu in padel,
+  // ko je v bazi ostala ponudba z risbo brez modela.
+  let q = null, pub = null;
+  for (const x of qList.filter((c) => c.accept_token && c.drawing_id)) {
+    const r = await api('/public/quote/' + x.accept_token + '/scene');
+    if (r.status === 200) { q = x; pub = r; break; }
+  }
+  assert(q, 'demo ima ponudbo z žetonom in risbo, ki ima model');
   assert.equal(pub.status, 200, 'javna scena je na voljo: ' + JSON.stringify(pub.data).slice(0, 120));
   assert.equal(pub.data.source, 'model', 'javna scena pride iz modela, ne iz približka');
   assert(Array.isArray(pub.data.boxes) && pub.data.boxes.length > 0, 'javna scena ima geometrijo');
@@ -141,8 +147,9 @@ const attr = (svg, name) => {
       window.__printed = '';
       window.open = () => ({ document: { write: (h) => { window.__printed = h; }, close: () => {} }, focus: () => {}, print: () => {} });
     });
-    // poiščemo ponudbo, ki ima risbo — drugače A4 nima iz česa narisati 3D
-    const withDrawingQ = qList.find((x) => x.drawing_id);
+    // v3.57.1: uporabimo ponudbo, za katero smo zgoraj potrdili, da ima model
+    // (prej je test vzel prvo ponudbo z risbo, ki pa je bila lahko brez modela)
+    const withDrawingQ = q || qList.find((x) => x.drawing_id);
     assert(withDrawingQ, 'demo ima ponudbo, povezano z risbo');
     await p2.locator(`[data-sendq="${withDrawingQ.id}"]`).first().click();
     await p2.waitForTimeout(800);

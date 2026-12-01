@@ -5,6 +5,15 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.57.1 — 29. 11. 2026
+**Test naročilnic ni več nihajen (CI je zaradi njega padel dvakrat zapored).**
+
+- `tests/purchase-create-ui.test.js` je »izgubljen odgovor« simuliral po vrstnem redu zahteve (`route.abort()` takoj po `route.fetch()`). Če je brskalnik odgovor že prejel, je aplikacija videla uspeh, opozorila »Izid ni potrjen« ni bilo in čakanje je poteklo — v CI dvakrat zapored, lokalno občasno (2 od 8).
+- Zdaj test zahtevo prepozna **po vsebini** (2. postavka) in vrne **502** — strežnik naročilnico zapiše, odjemalec pa vidi napako, ki ni dokončna. Samo prvi poskus izgubi odgovor, nadaljevanje mora uspeti.
+- Klik na »Preverjam in ustvarjam …« se ponovi, če modal še ni pripet na dogodke (test klikne hitreje kot človek); ob tem se preverja, da se naročilnice **ne podvojijo**.
+- **Rezultat:** 8/8 zelenih zaporednih lokalnih ponovitev (prej 6/8), čas testa s 54 s na 3 s. Aplikacijska koda nespremenjena glede na v3.57.0.
+- **Ista past v drugih testih:** `v3.54` je vzel prvo ponudbo z risbo (lahko brez modela) — zdaj uporabi ponudbo, za katero je prej potrdil model; `v3.57` je vzel prvi `project_id` v seznamu izmer — zdaj vzame projekt, katerega **najnovejša** izmera je zajem s terena (natanko tako izbira terenski paket). Oba testa sta zdaj neodvisna od podatkov, ki jih pustijo drugi testi: **46 + 20 testov zelenih tudi na onesnaženi bazi**.
+
 ## v3.57.0 — 29. 11. 2026
 **Ista mera povsod: kar pokaže meritev, to dobi Delavnica in monter na terenu.**
 

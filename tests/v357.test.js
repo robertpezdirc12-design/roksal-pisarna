@@ -52,8 +52,19 @@ const BASE = process.env.BASE || 'http://127.0.0.1:3000';
       if (typeof closeModal === 'function') closeModal();
       await new Promise((res) => setTimeout(res, 300));
 
-      // 3) terenski paket (projekt, ki ima izmero)
-      const pid = (S.data.measurements || []).map((m) => m.project_id).find((x) => x);
+      // 3) terenski paket — terenski paket vzame NAJNOVEJŠO izmero projekta,
+      // zato izberemo projekt, katerega najnovejša izmera je zajem s terena
+      // (v3.57.1: prej je test vzel prvi project_id v seznamu, kar je po drugih
+      // testih pokazalo izmero drugega projekta)
+      const groups = {};
+      (S.data.measurements || []).filter((m) => m.project_id).forEach((m) => {
+        (groups[m.project_id] = groups[m.project_id] || []).push(m);
+      });
+      let pid = null;
+      for (const [k, list] of Object.entries(groups)) {
+        const top = list.slice().sort((a, b) => b.id - a.id)[0];
+        if (/Zajem s terena/i.test(top.title || '')) { pid = Number(k); break; }
+      }
       out.pid = pid;
       const ctx = fieldContext(pid, 0);
       out.packMeasurement = ctx.measurement ? { id: ctx.measurement.id, title: ctx.measurement.title } : null;
@@ -74,9 +85,15 @@ const BASE = process.env.BASE || 'http://127.0.0.1:3000';
 
     assert(r.picker.some((t) => /425 × 110 cm/.test(t)), 'izbira v Delavnici ponudi 425 × 110 cm: ' + JSON.stringify(r.picker));
     assert(r.picker.some((t) => /408 × 100 cm/.test(t)), 'izbira v Delavnici ponudi 408 × 100 cm: ' + JSON.stringify(r.picker));
-    assert(!r.picker.some((t) => /1018|10,18|brez orisa/.test(t)), 'nobena izmera ni več »brez orisa« ali podvojena: ' + JSON.stringify(r.picker));
+    // v3.57.1: izmere brez orisa (brez geometrije) dodajo tudi drugi testi, zato
+    // strogo preverjamo izmere iz dema, po celotnem seznamu pa staro osnovo 10,18 m.
+    const demoRows = r.picker.filter((t) => /Hočevar|Zajem|balkon/.test(t));
+    assert(demoRows.length >= 2, 'v izbiri sta obe demovi izmeri: ' + JSON.stringify(r.picker));
+    assert(demoRows.every((t) => !/brez orisa|1018|10,18/.test(t)), 'demovi izmeri nista več »brez orisa«: ' + JSON.stringify(demoRows));
+    assert(!r.picker.some((t) => /1018|10,18/.test(t)), 'nobena izmera ne kaže stare osnove 10,18 m: ' + JSON.stringify(r.picker));
 
-    assert(r.packMeasurement, 'terenski paket ima izmero projekta ' + r.pid);
+    assert(r.pid, 'v demu obstaja projekt, katerega najnovejša izmera je zajem s terena');
+    assert(r.packMeasurement && /Zajem s terena/i.test(r.packMeasurement.title || ''), 'terenski paket ima izmero zajema: ' + JSON.stringify(r.packMeasurement));
     assert(r.pack.m425, 'terenski paket izpiše 4,25 m: ' + JSON.stringify(r.pack));
     assert(!r.pack.m1018, 'terenski paket ne izpiše podvojenega obsega: ' + JSON.stringify(r.pack));
 

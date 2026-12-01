@@ -15,22 +15,47 @@ async function api(path, token, method = 'GET', body) {
     const page = await browser.newPage();
     await page.goto(BASE); await page.fill('#email', 'rok@roksal.si'); await page.fill('#password', 'demo123'); await page.click('#login-btn');
     await page.waitForSelector('#sidebar');
-    let postCount = 0;
+    // Namerno »izgubljen odgovor«: naročilnica na strežniku NASTANE (route.fetch),
+    // odjemalec pa ne dobi uspeha. Prej je test poslal route.abort() po fetch in
+    // uganjalo se je po vrstnem redu zahteve — če je brskalnik odgovor že prejel,
+    // je aplikacija videla uspeh in čakanje na »Izid ni potrjen« je teklo v prazno.
+    // Zdaj prepoznamo zahtevo po vsebini (2. postavka), 502 pa je nedvoumna napaka,
+    // ki ni dokončna (ni v 400/403/404/409) — torej »izid ni potrjen«.
+    let dropped = false; // le prvi poskus 2. postavke izgubi odgovor, nadaljevanje mora uspeti
     await page.route('**/api/purchase_orders*', async route => {
-      if (route.request().method() === 'POST' && ++postCount === 2) { const r = await route.fetch(); assert.strictEqual(r.status(), 201); await route.abort('failed'); }
-      else await route.continue();
+      const req = route.request();
+      if (req.method() === 'POST' && !dropped && String(req.postData() || '').includes('Test UI 2')) {
+        dropped = true;
+        const r = await route.fetch();
+        assert.strictEqual(r.status(), 201);
+        await route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: 'prehod med strežniki' }) });
+      } else await route.continue();
     });
+    // Gumb lahko kliknemo, še preden je risba modala pripeta na dogodke (test
+    // klikne hitreje kot človek). Zato poskus ponovimo, dokler ni izpolnjen
+    // pogoj — aplikacija sama obljublja, da ponovni poskus ne podvoji naročilnic.
+    const runBatchUntil = async (cond, label, arg, tries = 6, perTry = 8000) => {
+      for (let i = 0; i < tries; i++) {
+        if (await page.waitForFunction(cond, arg, { timeout: 500 }).then(() => true).catch(() => false)) return i;
+        const btn = await page.$('#po-batch-run');
+        if (btn) await btn.click({ force: true }).catch(() => {});
+        if (await page.waitForFunction(cond, arg, { timeout: perTry }).then(() => true).catch(() => false)) return i + 1;
+      }
+      const dbg = await page.evaluate(() => ({
+        pending: localStorage.getItem('roksal.pendingPurchaseBatch.live.1'),
+        modal: ((document.querySelector('#modal-root') || {}).textContent || '').replace(/\s+/g, ' ').slice(0, 240),
+      }));
+      throw Error(label + ' · ' + JSON.stringify(dbg));
+    };
     await page.evaluate(b => window.startPurchaseBatch(b), bodies);
-    await page.click('#po-batch-run');
     await page.waitForSelector('#po-batch-run');
-    await page.waitForFunction(() => document.querySelector('#modal-root')?.textContent.includes('Izid ni potrjen'), null, { timeout: 60000 });
+    await runBatchUntil(() => document.querySelector('#modal-root')?.textContent.includes('Izid ni potrjen'), 'Brez »Izid ni potrjen«');
     assert.strictEqual((await api('/purchase_orders', token)).filter(x => x.note === tag).length, 2);
     await page.reload(); await page.waitForSelector('#sidebar');
     await page.evaluate(() => { location.hash = '#/orders'; });
     await page.waitForSelector('#po-batch-resume'); await page.click('#po-batch-resume');
     assert.match(await page.locator('#modal-root').textContent(), /Potrjeno: 1 od 2/);
-    await page.click('#po-batch-run');
-    await page.waitForFunction(() => !localStorage.getItem('roksal.pendingPurchaseBatch.live.1'), null, { timeout: 60000 });
+    await runBatchUntil(() => !localStorage.getItem('roksal.pendingPurchaseBatch.live.1'), 'Skupine ni bilo mogoče dokončati');
     assert.strictEqual((await api('/purchase_orders', token)).filter(x => x.note === tag).length, 2, 'ponovni poskus ne podvoji naročilnic');
     console.log('✅ UI: delni uspeh, izgubljen odziv in nadaljevanje skupine.');
   } finally { await browser.close(); }

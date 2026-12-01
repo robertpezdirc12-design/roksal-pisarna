@@ -3,6 +3,12 @@
 // brskalnika, ta skript pa jih zapiše v public/primeri.js. tests/primeri.test.js
 // ob vsaki izdaji preveri, da so v datoteki natanko iste številke kot v modelu.
 // Uporaba: node scripts/primeri.js   (strežnik teče na :3000)
+//
+// POZOR: primere izračuna iz TRENUTNIH demo načrtov, zato jih je treba ustvariti
+// na sveži demo bazi. Če jih poženete po preizkusih, ki so načrt spremenili
+// (npr. v349/v351 dvigneta višino ograje), se v primere zapišejo številke iz
+// testnega stanja in CI pade na primerjavi s svežo bazo. Zato:
+//   bash scripts/demo-reset.sh && node scripts/cad-migrate.js && node scripts/primeri.js
 const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');

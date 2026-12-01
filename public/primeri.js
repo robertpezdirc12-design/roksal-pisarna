@@ -73,9 +73,9 @@ window.ROKSAL_PRIMERI = {
       "id": "ograja-18",
       "title": "Ograja 18 m – Hočevar",
       "system": "Ograja",
-      "dimens": "18,00 m · 130 cm · steber 120 cm",
+      "dimens": "18,00 m · 110 cm · steber 120 cm",
       "lead": {
-        "value": "53 → 49",
+        "value": "48 → 44",
         "unit": "palic",
         "label": "s polico odrezkov namesto novih palic"
       },
@@ -86,26 +86,26 @@ window.ROKSAL_PRIMERI = {
         ],
         [
           "Izkoristek",
-          "87,1 %"
+          "85,6 %"
         ],
         [
           "Uporabni ostanki",
-          "22,5 m v 41 kosih"
+          "25,9 m v 44 kosih"
         ],
         [
           "Masa in material",
-          "733 kg · 2.526,20 €"
+          "638 kg · 2.232,80 €"
         ]
       ],
       "profiles": [
         {
           "code": "D150",
           "name": "Deska WoodCore 150×25",
-          "pieces": 105,
-          "bars": 31,
-          "used": "118,9",
-          "yieldPct": 86.4,
-          "remnant": "18,5 m / 31",
+          "pieces": 90,
+          "bars": 26,
+          "used": "101,9",
+          "yieldPct": 86.6,
+          "remnant": "15,5 m / 26",
           "fromShelf": "13,6 m (12 odrezkov)"
         },
         {
@@ -123,18 +123,18 @@ window.ROKSAL_PRIMERI = {
           "name": "Alu steber 68×68 (barvan)",
           "pieces": 16,
           "bars": 8,
-          "used": "20,8",
-          "yieldPct": 86.7,
-          "remnant": "0,0 m / 0",
+          "used": "17,6",
+          "yieldPct": 73.3,
+          "remnant": "6,4 m / 8",
           "fromShelf": "—"
         }
       ],
       "learn": [
-        "18,00 m ograje se reže iz 49 palic; brez odrezkov s police bi jih bilo 53 (12 odrezkov, 13,6 m).",
-        "Deske D150: 105 kosov iz 31 palic — izkoristek 86,4 %, 18,5 m ostankov gre naprej v razrez.",
+        "18,00 m ograje se reže iz 44 palic; brez odrezkov s police bi jih bilo 48 (12 odrezkov, 13,6 m).",
+        "Deske D150: 90 kosov iz 26 palic — izkoristek 86,6 %, 15,5 m ostankov gre naprej v razrez.",
         "Letev Z45: 10 kosov po 3 600 mm — vsak kos je krajši od palice, zato spojev ni; spoj bi bil potreben šele pri daljši ograji.",
-        "Izkoristek celote je 87,1 %: 11,2 % ostane kot uporabni ostanki (≥ 400 mm), v odpadek pade 1,7 %.",
-        "Masa 733 kg in 2.526,20 € materiala: pri 18,00 m je to 140,34 €/m brez montaže."
+        "Izkoristek celote je 85,6 %: 14,3 % ostane kot uporabni ostanki (≥ 400 mm), odpadek je pod 0,1 %.",
+        "Masa 638 kg in 2.232,80 € materiala: pri 18,00 m je to 124,04 €/m brez montaže."
       ],
       "workshop": [
         "Razrezna lista po profilih (deska, letev, steber) z izkoristkom na profil",

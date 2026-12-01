@@ -119,7 +119,8 @@ const AVG_RATE = 22;  // povprečje aktivnih urnih postavk v demu
     const row3 = (await page.locator('.mg-table tbody tr', { hasText: 'Soll–Ist' }).first().innerText()).replace(/\n/g, ' | ');
     // 900 € ÷ 45 €/h = 20 h načrtovanih; 7,5 h = −62 %
     assert(/7,5 h od 20,0 h/.test(row3), 's prodajno ceno ure so to načrtovane ure: ' + row3);
-    assert(/-6\d %/.test(row3), 'razlika je izračunana: ' + row3);
+    // minus je pravi znak (−), ne vezaj — slovenska tipografija
+    assert(/−62 %/.test(row3), 'razlika je izračunana z znakom minus: ' + row3);
     const kpi2 = await page.locator('.mg-kpi-plan').innerText();
     assert(/Ocena/.test(kpi2) || /ocena/i.test(kpi2), 'karta se preimenuje v oceno: ' + kpi2.replace(/\n/g, ' '));
 

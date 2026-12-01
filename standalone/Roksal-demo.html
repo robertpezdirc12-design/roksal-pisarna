@@ -17449,7 +17449,7 @@ async function openDigestSend() {
   function varTxt(p) {
     if (p == null || !isFinite(p)) return '';
     var v = Math.round(p);
-    return (v > 0 ? '+' : '') + String(v).replace('.', ',') + ' %';
+    return (v > 0 ? '+' : v < 0 ? '−' : '') + String(Math.abs(v)).replace('.', ',') + ' %';
   }
   function varCls(p) {
     if (p == null) return 'muted';
@@ -17575,10 +17575,10 @@ async function openDigestSend() {
         '<div><b>Kako se računa:</b> prihodek = zadnja sprejeta (ali poslana) ponudba naročila, sicer predračun naročila. ' +
         'Material = količina × <b>nabavna cena</b> postavke. Delo = zabeležene ure × vsota urnih postavk članov ekipe. ' +
         'Drugi stroški = prevoz, najem, drobni material. Marža = prihodek − material − delo − drugi. ' +
-        '<b>Ure (ocena → res):</b> vrednost montažnih postavk ponudbe (cena − nabavno, če je vpisano) ÷ urna postavka. ' +
-        'Če je v Nastavitvah vpisana prodajna cena ure, so to načrtovane ure; sicer je to <b>proračun ur</b> — koliko ur ' +
-        'cena montaže pokrije pri lastni ceni dela. Kjer ponudba montažne postavke nima, piše »ocena ni na voljo« — ' +
-        'številke si ne izmišljamo.</div></div></div>';
+        '<b>Ure:</b> vrednost montažnih postavk ponudbe (cena − nabavno, če je vpisano) ÷ urna postavka ekipe. ' +
+        'Če je v Nastavitvah vpisana prodajna cena ure, so to načrtovane ure; sicer je to <b>proračun ur</b> — koliko ' +
+        'ekipnih ur cena montaže pokrije pri lastni ceni dela (dva monterja = dve postavki na uro, enako kot pri Delu). ' +
+        'Kjer ponudba montažne postavke nima, piše »ocena ni na voljo« — številke si ne izmišljamo.</div></div></div>';
 
     view.querySelectorAll('[data-mgf]').forEach(function (b) {
       b.addEventListener('click', function () { S.ui.margins.filter = b.dataset.mgf; renderMargins(); });

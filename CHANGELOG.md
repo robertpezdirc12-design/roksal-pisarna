@@ -10,6 +10,7 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 - **Napaka:** proračun ur je bil izračunan po povprečni postavki **enega monterja** (22 €/h), dejanske ure pa so **ure ekipe** — v tem obrazcu je znesek dela ure × vsota postavk vseh članov, zato sta dva monterja dve postavki na uro. Pri dvočlanski ekipi je to skrilo faktor dva in proračun napihnilo (1.440 € montaže je izpadlo kot 65,5 h, v resnici je 45,6 h).
 - **Zdaj:** vrstni red je nastavitev (`money.labor_rate_eur`) → **povprečna urna postavka ekipe iz zabeleženih ur** (1.440 € ÷ 31,58 €/h = 45,6 h) → »privzeto: dva monterja«, če ni ne enega ne drugega. Blok v razčlenitvi vedno pove, od koder postavka je.
+- Pojasnilo pod tabelo govori o **»Ure«** (prej »Ure (ocena → res)«, kar ni držalo za proračun), razlika v odstotkih pa uporablja pravi znak minus (»−62 %«) namesto vezaja.
 - Oznaka »Od koder proračun« je prestavljena v svojo vrstico (prej se je zalepila na znesek), `tests/v342.test.js` pa izračun zdaj preveri tako, da postavko prebere iz prikaza in primerja `900 € ÷ postavka` s proračunom v vrstici — test tako ne more zaobiti napačnih enot.
 - **Stanje objave:** v produkciji teče v3.42.0 (commit `ed03c10`). Ta popravek (`0cfe714`) je v repozitoriju, a ga ni bilo mogoče objaviti: Vercel je vrnil `payment_required — api-deployments-free-per-day (100)`; kvota se ponastavi **2. 12. 2026 ob 11.23**. Do takrat produkcija kaže proračun po postavki enega monterja.
 

@@ -3290,6 +3290,7 @@ async function renderWorkshop() {
             </div>
             <div class="r2">
               <button class="btn btn-ghost btn-sm" data-sheet="${d.id}">${icon('file', 14)} Risba</button>
+              <button class="btn btn-ghost btn-sm" data-model="${d.id}" title="Predogled spremembe, potrditev in razveljavitev">${icon('layers', 14)} Model</button>
               <button class="btn btn-ghost btn-sm" data-edit="${d.id}">${icon('edit', 14)} Uredi</button>
               <button class="btn btn-ghost btn-icon" data-del="${d.id}" style="color:#b91c1c" aria-label="Izbriši">${icon('trash', 14)}</button>
             </div>
@@ -3301,6 +3302,11 @@ async function renderWorkshop() {
     list.querySelectorAll('[data-sheet]').forEach((b) => b.addEventListener('click', () => {
       const d = (S.data.drawings || []).find((x) => x.id === Number(b.dataset.sheet));
       if (d) openWorkshopSheet(d);
+    }));
+    list.querySelectorAll('[data-model]').forEach((b) => b.addEventListener('click', () => {
+      const d = (S.data.drawings || []).find((x) => x.id === Number(b.dataset.model));
+      if (d && typeof openCadTools === 'function') openCadTools(d);
+      else toast('Urejanje modela v tej različici ni na voljo.', 'err');
     }));
     list.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => {
       const d = (S.data.drawings || []).find((x) => x.id === Number(b.dataset.edit));
@@ -3327,6 +3333,8 @@ async function renderWorkshop() {
       });
     }));
   };
+  // v3.49: orodja vmesnik po vsaki spremembi osveži tudi ta seznam
+  window.redrawWorkshopList = draw;
 
   document.getElementById('ws-new').addEventListener('click', () => openWorkshopEditor());
   document.getElementById('ws-from-measure').addEventListener('click', () => openWorkshopPicker());

@@ -5,6 +5,47 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.49.0 — 29. 11. 2026
+**R9: vmesnik za orodja nad modelom (orodja iz F3a dobijo obraz).**
+
+Do zdaj so bila orodja (`preview` / `apply` / `undo`) dostopna le prek API-ja — človek v pisarni jih ni mogel uporabiti, ne da bi klical `curl`. Zdaj je na kartici načrta v Delavnici gumb **Model**: izbereš polje in novo vrednost, pritisneš **Predoglej**, vidiš razliko (stara → nova vrednost, elementi, stebri, kosi, material) in šele nato **Potrdi spremembo**.
+
+- **Predogled nič ne zapiše.** Dokazano s preizkusom: revizija, kosovnica in zgodovina orodij so po predogledu nespremenjeni (`135 kosov`, R ostane). „Potrdi“ je do predogleda zaklenjen.
+- **Potrditev gre vedno z revizijo podlage.** Vmesnik pošlje `base_rev`, ki ga je vrnil predogled; če je risbo medtem kdo drug spremenil, strežnik vrne 409 in vmesnik to pove z besedilom *„Risba je bila medtem spremenjena — predoglejte znova“*, gumb pa se znova zaklene. Nikoli ne prepiše tuje spremembe in nikoli ne ponovi sam.
+- **Revizija nosi razlog.** Zapis v risbi: `orodje Nastavi parameter: vmesnik Delavnice` — v zgodovini risbe je vidno, da sprememba ni prišla od ročnega urejanja.
+- **Razveljavitev iz zgodovine je nova revizija**, nikoli prepis; drugi klik istega koraka vrne 409. Preizkus to preveri skozi gumb v oknu, ne prek API-ja.
+- **Imena polj se ravnajo po sistemu:** pri ograji *Višina / Razmik stebrov / Debelina stebra*, pri terasi in napušču *Globina / Razmik nosilcev / Širina nosilca*, pri fasadi *Razmik podkonstrukcije / Debelina morale*. Napačno ime bi človeka zavedlo pri vnosu številke.
+- **Zgodovina na načrtu** kaže kdaj, kaj (orodje + razlika), kdo, stanje in gumb *Razveljavi* le pri korakih, ki še veljajo.
+- **Monter gumba ne vidi**, orodja so zanj 403. V samostojni različici brez strežnika okno pove, da urejanje modela potrebuje povezavo s pisarno.
+- **Dopolnjena manjkajoča poglavja** v tej zgodovini za v3.46.0, v3.47.0 in v3.48.0 (v izdajah so bili opisani le v README); vsebina je povzeta po izdanem stanju, nič ni nazaj datirano na novo.
+- **Preverjeno:** nov `tests/v349.test.js` (predogled ne zapiše ničesar; razlika vidna v brskalniku z novo vrednostjo, kosi in ceno; potrditev dvigne revizijo z razlogom iz vmesnika; razveljavitev prek gumba = nova revizija, druga 409; tuja sprememba med predogledom = 409 z razumljivim sporočilom in zaklenjenim gumbom; monter brez gumba in 403 na obeh klicih; brez napak v konzoli), poleg tega v345–v348 in `scripts/pg-smoke.js` **135 ✔ / 0 ✘**. Nobena obstoječa risba se ne spremeni.
+
+## v3.48.0 — 1. 12. 2026
+**F5: DXF razrezni list za žago.**
+
+Žaga je doslej mere prepisovala z risbe; zdaj dobi datoteko, ki jo odpre neposredno.
+
+- **`GET /api/cad/:id/dxf`** sestavi iz modela DXF R12 (AC1009) v milimetrih: vsak kos je pravokotnik prave dolžine z oznako (profil, dolžina, ID elementa), plasti `KOSI` / `OZNAKE` / `GLAVA`, vsebina v celoti ASCII (šumniki prečrkovani), ime datoteke nosi revizijo (`razrez-<načrt>-R<rev>.dxf`).
+- **Zastarel model se ne izvozi (409)** — žaga ne sme dobiti starega razreza; po `rebuild` izvoz spet deluje. Monter 403, neznana konstrukcija 404.
+- V 3D predogledu ponudbe je gumb **DXF za žago**.
+- Preverjeno: `tests/v348.test.js` (R12, mm, ASCII, dolžine kosov proti modelu na ± 1 mm — 132 kosov, največja razlika 0,000 mm, pravice, 409, prenos v brskalniku), `scripts/pg-smoke.js` **135 ✔ / 0 ✘**.
+
+## v3.47.0 — 1. 12. 2026
+**F3a: orodja nad modelom — predogled, uporaba, razveljavitev.**
+
+- **`POST /api/cad/:id/preview`** vrne razliko po poljih, elemente, kose in ceno pred/po ter `base_rev`; nič ne zapiše. **`POST /api/cad/:id/apply`** naredi novo revizijo z razlogom in zgradi model znova; `base_rev` varuje pred tujo spremembo (409), neveljaven predlog 400. **`POST /api/cad/:id/tool/:runId/undo`** povrne prejšnje mere kot novo revizijo (drugi klic 409).
+- **`GET /api/cad/:id/bom`** sestavi kosovnico iz modela; **`GET /api/cad/:id/tools`** vrne zgodovino korakov.
+- **Nova tabela `tool_runs`** (kaj, prej, potem, kdo, kdaj, razveljavljeno) in vpis v dnevnik aktivnosti.
+- **Brez klica na jezikovni model** — F3a je deterministična; meje in zapis ostanejo v `cad/tools.js`.
+- Preverjeno: `tests/v347.test.js`, `scripts/pg-smoke.js` (+7 preizkusov, samo branje).
+
+## v3.46.0 — 1. 12. 2026
+**F2: 3D iz modela.**
+
+- **`GET /api/cad/:id/scene`** vrne škatle v metrih, števila (stebri, deske, letve, nosilci), razpon, revizijo in oznako zastarelosti. Sceno sestavi isti generator, po katerem se riše, zato se števila ne morejo razhajati z risbo in razrezom.
+- Zastarel model ostane pri starih merah in to pove; `POST /api/cad/:id/rebuild` ga prestavi na novo revizijo skupaj z risbo.
+- Preverjeno: `tests/v346.test.js`.
+
 ## v3.45.1 — 29. 11. 2026
 **Drobno dopolnilo k F1: jasnost pri praznih poljih in preizkus neaktivnega profila.**
 

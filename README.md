@@ -201,6 +201,28 @@ Risba ostane, kakršna je; ob njej nastane model, iz katerega bodo računani 3D,
   Zastareli model ne kaže novih mer.
 * Preizkus: `node tests/v344.test.js` (primerja model z generatorjem v brskalniku), `scripts/pg-smoke.js` (+8 preizkusov).
 
+### v3.49 — vmesnik za orodja nad modelom (R9)
+
+Orodja iz v3.47 so bila dostopna le prek API-ja. Zdaj imajo obraz: človek izbere, kaj bi
+spremenil, **vidi razliko** (mere, elementi, kosi, material) in šele nato potrdi.
+
+* **Gumb „Model“ na kartici načrta v Delavnici** odpre okno z izbiro polja in novo vrednostjo,
+  gumboma **Predoglej** in **Potrdi spremembo**, razliko po poljih in zgodovino korakov na tem načrtu.
+* **Predogled nič ne zapiše**; „Potrdi“ je do predogleda zaklenjen. Potrditev gre vedno z
+  `base_rev`, ki ga vrne predogled — tuje spremembe se ne prepišejo.
+* **Zastarela podlaga (409)** je v vmesniku povedana z besedilom („risba je bila medtem
+  spremenjena — predoglejte znova“), gumb pa se znova zaklene; nobene slepe ponovitve.
+* **Razveljavitev iz zgodovine** je nova revizija z razlogom, nikoli prepis; drugi klik istega
+  koraka vrne 409.
+* Imena polj se ravnajo po sistemu (pri terasi je „višina“ **globina**, pri fasadi razmik
+  podkonstrukcije) — napačno ime bi človeka zavedlo pri vnosu.
+* Monter gumba ne vidi (orodja so zanj 403); v samostojni različici brez strežnika okno pošteno
+  pove, da ni na voljo.
+* Preizkus: `node tests/v349.test.js` (predogled ne zapiše ničesar; razlika vidna v brskalniku;
+  potrditev dvigne revizijo z razlogom „vmesnik Delavnice“; razveljavitev skozi gumb = nova
+  revizija, druga 409; tuja sprememba med predogledom = 409 z razumljivim sporočilom; monter brez
+  gumba). `scripts/pg-smoke.js` ostaja **135 ✔ / 0 ✘** (bere samo).
+
 ### v3.48 — DXF razrezni list (F5)
 
 Žaga dobi datoteko, ki jo odpre neposredno, namesto prepisovanja mer z risbe.

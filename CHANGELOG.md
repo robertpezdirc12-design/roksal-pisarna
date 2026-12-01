@@ -5,6 +5,13 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.45.1 — 29. 11. 2026
+**Drobno dopolnilo k F1: jasnost pri praznih poljih in preizkus neaktivnega profila.**
+
+- **Prazno polje v kartici „Profili in palice“ zdaj pove, kaj pomeni.** Pri svedrih pakiranje v kodi ni določeno in se v izračunu šteje 1 kos; prej je bilo polje tiho prazno. Zdaj ima napis *„ni določeno“* in pojasnilo ob kazalcu — prazno polje ni napaka, je pa res, da pakiranja ni.
+- **Preizkus neaktivnega profila.** `tests/v345.test.js` zdaj preveri še, da profil z oznako *aktivno = ne* ostane v risbi (obstoječa dela se ne pokvarijo), ostane označen in obdrži ceno.
+- Skupaj **118 ✔ / 0 ✘** na `scripts/pg-smoke.js`.
+
 ## v3.45.0 — 29. 11. 2026
 **F1: profili in palice iz kode v bazo (druga faza načrta CAD iz issue #1).**
 

@@ -141,6 +141,18 @@ const NUM_FIELDS = [
     const koncno = await stanje();
     assert.deepEqual(koncno, prej, 'po vrnitvi je stanje enako prvotnemu');
 
+    // ── 4b. neaktiven profil ostane v risbi, le označen je ──────────────────
+    const off = await api('/profiles/klip', rok, 'PUT', { active: 0 });
+    assert.equal(off.status, 200, 'profil se da označiti kot neaktiven');
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.waitForFunction(() => typeof WS_P !== 'undefined' && typeof wsDeckModel === 'function', null, { timeout: 15000 });
+    const neakt = await page.evaluate(() => ({ obstaja: !!WS_P.klip, inactive: WS_P.klip.inactive, cena: WS_P.klip.eurKos }));
+    assert(neakt.obstaja, 'neaktiven profil ostane v risbi (obstoječa dela se ne pokvarijo)');
+    assert.equal(neakt.inactive, true, 'neaktiven profil je označen kot neaktiven');
+    assert.equal(neakt.cena, 0.6, 'neaktiven profil obdrži ceno');
+    await api('/profiles/klip', rok, 'PUT', { active: 1 });
+    console.log('  neaktiven profil: ostane v risbi, označen');
+
     // ── 5. preverjanje vrednosti ────────────────────────────────────────────
     const prekratka = await api('/profiles/deska140', rok, 'PUT', { stock_len_mm: 50 });
     assert.equal(prekratka.status, 400, 'prekratka palica je zavrnjena');

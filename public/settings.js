@@ -157,8 +157,12 @@ async function renderNastavitve() {
             ${profileRows.map((p) => {
               const bar = p.family === 'palica';
               const price = bar ? p.eur_m : p.eur_kos;
+              // prazen vnos ni napaka: pri svedrih pakiranje ni določeno in se v
+              // izračunu šteje 1 kos — zato to tudi pove, namesto da bi pustil tiho prazno polje
               const input = (f, v, extra) => `<input class="input" style="width:92px;text-align:right" type="number" step="${bar && f === 'eur_m' ? '0.01' : '1'}"
-                data-pk="${esc(p.key)}" data-pf="${f}" data-pv="${v == null ? '' : v}" value="${v == null ? '' : v}" ${canWrite ? '' : 'disabled'}${extra || ''} />`;
+                data-pk="${esc(p.key)}" data-pf="${f}" data-pv="${v == null ? '' : v}" value="${v == null ? '' : v}"
+                ${v == null ? 'placeholder="ni določeno" title="Ni določeno — v izračunu se šteje 1 kos."' : ''}
+                ${canWrite ? '' : 'disabled'}${extra || ''} />`;
               return `<tr${p.active ? '' : ' style="opacity:.55"'}>
                 <td><b>${esc(p.code || p.key)}</b><div class="sub">${esc(p.name || '')} · ${bar ? 'palica' : 'drobni material'}</div></td>
                 <td class="num">${input(bar ? 'eur_m' : 'eur_kos', price)}<div class="sub">${bar ? '€/m' : '€/kos'}</div></td>

@@ -1171,7 +1171,7 @@ for (const [key, cfg] of Object.entries(RESOURCES)) {
       }
       // v3.39: potrditev »pripravljeno za izdelavo« velja le za izdano geometrijo —
       // vsaka sprememba mere, sistema ali nova revizija jo razveljavi (nov kontrolni seznam).
-      if (changed.length || revUp) await dbq.run("UPDATE drawings SET ready='' WHERE id=?", [existing.id]);
+      if (changed.length || revUp) await dbq.run("UPDATE drawings SET ready='' WHERE id=?", existing.id);
       // nova revizija pomeni, da prejšnja izdaja ne velja več
       if (revUp) body.issued_at = '';
       // datum izdaje zapiše strežnik ob prehodu v »izdan«
@@ -1538,9 +1538,8 @@ app.post('/api/drawings/:id/ready', auth, guard('drawings', 'write'), async (req
   }
   const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
   const ready = { at: now, by: (req.user && req.user.name) || '', skips: clean };
-  await dbq.run('UPDATE drawings SET ready=?, updated_at=? WHERE id=?', [
-    JSON.stringify(ready), now, d.id,
-  ]);
+  await dbq.run('UPDATE drawings SET ready=?, updated_at=? WHERE id=?',
+    JSON.stringify(ready), now, d.id);
   const izjeme = Object.keys(clean).length;
   await logActivity(req.user, `potrdi, da je načrt »${d.title}« pripravljen za izdelavo` +
     (izjeme ? ` (izjeme: ${Object.keys(clean).join(', ')})` : ' (brez izjem)'));
@@ -1551,9 +1550,8 @@ app.post('/api/drawings/:id/ready', auth, guard('drawings', 'write'), async (req
 app.delete('/api/drawings/:id/ready', auth, guard('drawings', 'write'), async (req, res) => {
   const d = await dbq.get('SELECT * FROM drawings WHERE id=?', req.params.id);
   if (!d) return res.status(404).json({ error: 'Načrt ni najden.' });
-  await dbq.run("UPDATE drawings SET ready='', updated_at=? WHERE id=?", [
-    new Date().toISOString().slice(0, 19).replace('T', ' '), d.id,
-  ]);
+  await dbq.run("UPDATE drawings SET ready='', updated_at=? WHERE id=?",
+    new Date().toISOString().slice(0, 19).replace('T', ' '), d.id);
   await logActivity(req.user, `prekliče pripravljenost za izdelavo načrta »${d.title}«`);
   res.json({ ok: true });
 });

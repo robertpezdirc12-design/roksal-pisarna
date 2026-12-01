@@ -233,6 +233,31 @@ const login = async (email) => (await call('/auth/login', { method: 'POST', body
   ok(qrAcc.status === 409, 'za sprejeto ponudbo opomnika ni (409)');
   await call('/quotes/' + spread.data.id, { method: 'DELETE', token: rok });
 
+  // v3.39: pripravljenost za izdelavo + finance config (UPN QR)
+  const fin = await call('/finance/config', { token: rok });
+  ok(fin.status === 200 && !!fin.data.company && !!fin.data.company.iban, 'finance: podatki prejemnika za UPN QR');
+  ok(fin.data.company.street && fin.data.company.city && !!fin.data.company.purposeCode,
+    'finance: ulica, kraj in koda namena so ločeni');
+  const dc = await call('/clients', { method: 'POST', token: rok, body: { name: 'PG ready – stranka' } });
+  const dp = await call('/projects', { method: 'POST', token: rok, body: { client_id: dc.data.id, title: 'PG ready – projekt' } });
+  const dd = await call('/drawings', { method: 'POST', token: rok,
+    body: { project_id: dp.data.id, title: 'PG ready – načrt', system: 'ograja', length_cm: 600, height_cm: 120 } });
+  ok(dd.status === 201 && dd.data.ready === '', 'načrt: nov načrt nima potrditve');
+  const dNo = await call('/drawings/' + dd.data.id + '/ready', { method: 'POST', token: rok, body: { skips: { izmera: '' } } });
+  ok(dNo.status === 400, 'pripravljenost: izjema brez razloga je zavrnjena');
+  const dOk = await call('/drawings/' + dd.data.id + '/ready', { method: 'POST', token: rok,
+    body: { skips: { izmera: 'merjeno na papirju' } } });
+  ok(dOk.status === 201 && !!dOk.data.ready.at, 'pripravljenost: potrditev se shrani (' + dOk.status + ')');
+  const dPut = await call('/drawings/' + dd.data.id, { method: 'PUT', token: rok,
+    body: { length_cm: 650, rev: 2, rev_note: 'PG test' } });
+  ok(dPut.status === 200, 'načrt: sprememba z novo revizijo je dovoljena (' + dPut.status + ')');
+  const dList = await call('/drawings', { token: rok });
+  const dRow = dList.data.find((x) => x.id === dd.data.id) || {};
+  ok((dRow.ready || '') === '', 'pripravljenost: nova revizija razveljavi potrditev');
+  await call('/drawings/' + dd.data.id, { method: 'DELETE', token: rok });
+  await call('/projects/' + dp.data.id, { method: 'DELETE', token: rok });
+  await call('/clients/' + dc.data.id, { method: 'DELETE', token: rok });
+
   // pravice
   const forbidden = await call('/quotes', { method: 'POST', token: igor, body: { number: 'X', items: [] } });
   ok(forbidden.status === 403, 'monter ne more ustvariti ponudbe (403)');

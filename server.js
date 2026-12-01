@@ -1479,7 +1479,7 @@ app.get('/api/ai/budget', auth, async (req, res) => {
         remaining_eur: Math.max(0, Math.round((budget.limit_eur - u.cost_eur) * 100) / 100),
         remaining_tasks: Math.max(0, budget.limit_tasks - u.tasks),
       },
-      provider: { name: aiGateway.provider().name, label: aiGateway.provider().label, external: !!aiGateway.provider().external },
+      provider: aiGateway.providerStatus(),
       tasks: Object.entries(aiGateway.TASKS).map(([k, v]) => ({ task: k, label: v.label })),
       defaults: aiGateway.DEFAULTS,
     });
@@ -1530,6 +1530,8 @@ app.post('/api/ai/run', auth, async (req, res) => {
       const drawing = con.drawing_id ? await dbq.get('SELECT * FROM drawings WHERE id=?', con.drawing_id) : null;
       if (!drawing) return res.status(404).json({ error: 'Konstrukcija nima risbe.' });
       input.drawing_title = con.drawing_title || con.title || '';
+      // model dobi samo povzetek načrta (cad/ai/prompt.js), ne cele vrstice iz baze
+      input.drawing = drawing;
       const r = await aiGateway.run(dbq, { task, input, user: req.user });
       if (!r.ok) return res.status(r.http || 502).json({ ok: false, code: r.code, error: r.message, budget: r.budget });
       const sug = r.output || {};

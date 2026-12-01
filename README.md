@@ -201,6 +201,33 @@ Risba ostane, kakršna je; ob njej nastane model, iz katerega bodo računani 3D,
   Zastareli model ne kaže novih mer.
 * Preizkus: `node tests/v344.test.js` (primerja model z generatorjem v brskalniku), `scripts/pg-smoke.js` (+8 preizkusov).
 
+### v3.51 — predlog iz zahteve, potrditev ostane človekova (F3b, prvi del)
+
+Človek v oknu modela vpiše, kaj bi spremenil (»naredi ograjo višjo na 130 cm«), dobi
+**predlog + predogled razlike** in ga potrdi ali ne. Zunanji model še ni priključen —
+in se ne vključi sam.
+
+* **`cad/ai/schema.js`** — edina vrata med besedilom in orodjem: dovoljena orodja
+  (`set_parameter`, `add_segment`, `remove_segment`), dovoljena polja iz `cad/tools.js`,
+  tipi in oznake odsekov. Izmišljeno orodje, izmišljeno polje, »približno 130« ali odvečen
+  argument se zavržejo **v celoti** in z razlogom.
+* **`cad/ai/prompt.js`** — model dobi le povzetek načrta (naslov, sistem, revizijo, mere,
+  odseke) in zahtevo; ne strank, cen, naslovov ali česar koli drugega iz baze.
+* **`cad/ai/provider-external.js`** — edini kraj, od koder bi lahko šel plačan klic. Vklopi
+  se šele ob **vseh štirih** nastavitvah (`AI_ENABLED=1`, `AI_API_KEY`, `AI_BASE_URL`,
+  `AI_MODEL`) in ob `AI_PROVIDER=openai-compatible`; sicer ostane lokalni preizkuševalnik in
+  status pove, kaj manjka. Brez tega noben razvojni zagon ne more porabiti denarja.
+* **V oknu „Uredi model“** je polje *Povej, kaj bi spremenil*: predlog izpolni polje in
+  vrednost, pokaže razliko, porabo (žetoni, €) in ostane pri tem — **Potrdi** pritisne človek.
+  Nejasna zahteva počisti razliko in zaklene gumb; izčrpan proračun (402) pove, kje se meja dvigne.
+* **`tests/ai-kakovost.test.js` (R11)** — 20 stavkov, kot jih napiše človek, z
+  pričakovanimi izidi (15 jasnih · 4 nejasni · 1 zavrnjen zaradi mej). Test preveri tudi, da
+  20 predlogov ne spremeni risbe: ista revizija, isti kosi, isti ID-ji. Ko se zamenja ponudnik,
+  ta datoteka ostane ista — razlika v kakovosti je vidna takoj.
+* Preizkus: `node tests/v351.test.js` (ponudnik privzeto ugasnjen, shema zavrača, privatnost
+  navodila, predlog ne spremeni risbe, potrditev z `base_rev`, vmesnik), `scripts/pg-smoke.js`
+  **143 ✔ / 0 ✘**.
+
 ### v3.50 — proračun in merjenje porabe (F4)
 
 Vsak »pameten« klic gre skozi gateway, ki **pred** klicem preveri mesečno mejo in **po** njem

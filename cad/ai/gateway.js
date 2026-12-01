@@ -19,6 +19,9 @@
    meja res vrne 402 z razumljivim sporočilom. */
 
 const rules = require('./rules');
+const prompt = require('./prompt');
+const schema = require('./schema');
+const external = require('./provider-external');
 
 const period = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 
@@ -31,32 +34,53 @@ const TASKS = {
 };
 
 // ── ponudniki ────────────────────────────────────────────────────────────────
-// Vsak ponudnik vrne { output, prompt_text, output_text }. Žetone iz besedila
-// izračuna gateway sam (≈ 4 znaki = 1 žeton), da so vse poti merjene enako in
-// da preizkus ne potrebuje mreže.
+// Vsak ponudnik vrne { prompt_text, output_text } (+ po želji usage iz odgovora
+// ponudnika). Žetone, kadar jih ponudnik ne pove, izračuna gateway sam
+// (≈ 4 znaki = 1 žeton) — da so vse poti merjene enako.
+//
+// Zunanji ponudnik je privzeto ugasnjen (glej provider-external.js): brez njega
+// gateway uporabi lokalna pravila, ki ne potrebujejo mreže. V obeh primerih gre
+// odgovor skozi isto shemo (cad/ai/schema.js) — predlog, ki ni veljaven, se
+// zavrže enako, ne glede na to, kdo ga je sestavil.
 const PROVIDERS = {
   mock: {
     name: 'mock',
     label: 'deterministična pravila (brez klica na model)',
     external: false,
-    run({ task, input }) {
+    run({ task, input, drawing }) {
       if (task === 'ping') {
         const out = { ok: true, echo: String(input.text || '').slice(0, 200) };
-        return { output: out, prompt_text: String(input.text || ''), output_text: JSON.stringify(out) };
+        return { prompt_text: String(input.text || ''), output_text: JSON.stringify(out) };
       }
       if (task === 'cad.edit') {
-        const out = rules.suggest(input.request);
-        return {
-          output: out,
-          prompt_text: `${input.drawing_title || ''}\n${input.request || ''}`,
-          output_text: JSON.stringify(out),
-        };
+        const built = prompt.buildMessages(drawing || {}, String(input.request || ''));
+        return { prompt_text: built.messages.map((m) => m.content).join('\n'), output_text: JSON.stringify(rules.suggest(input.request)) };
       }
       throw new Error('Neznano opravilo: ' + task);
     },
   },
+  'openai-compatible': {
+    name: 'openai-compatible',
+    get label() { return external.status().label; },
+    get external() { return true; },
+    async run({ task, input, drawing }) {
+      const built = prompt.buildMessages(drawing || {}, String(input.request || ''));
+      return external.run({ task, messages: built.messages });
+    },
+  },
 };
-const provider = () => PROVIDERS[String(process.env.AI_PROVIDER || 'mock')] || PROVIDERS.mock;
+
+// izbira ponudnika: zunanji le, če je izrecno vklopljen in ima vse nastavitve
+function provider() {
+  const st = external.status();
+  return st.available ? PROVIDERS['openai-compatible'] : PROVIDERS.mock;
+}
+
+function providerStatus() {
+  const st = external.status();
+  const p = provider();
+  return { name: p.name, label: p.label, external: !!p.external, model: st.model || '', missing: st.missing || [], reason: st.reason || '' };
+}
 
 const tokensOf = (text) => Math.max(0, Math.ceil(String(text || '').length / 4));
 const eurOf = (tokens, per1k) => Math.round((tokens / 1000) * Number(per1k || 0) * 10000) / 10000;
@@ -152,6 +176,19 @@ async function usage(dbq, p = period()) {
   };
 }
 
+// odgovor ponudnika (besedilo) → preverjen predlog. Za `ping` je to samo JSON.
+function shapeOutput(task, text) {
+  const parsed = prompt.parseAnswer(text);
+  if (task === 'ping') return parsed.ok ? parsed.value : { ok: false, error: parsed.error };
+  if (!parsed.ok) return { tool: null, unclear: true, reason: parsed.error, invalid: true };
+  const v = schema.validateSuggestion(parsed.value);
+  if (!v.ok) {
+    return { tool: null, unclear: true, invalid: true, reason: v.errors.join(' · '), errors: v.errors };
+  }
+  if (v.unclear) return { tool: null, unclear: true, reason: v.reason };
+  return { tool: v.tool, args: v.args };
+}
+
 // ── en klic skozi gateway ────────────────────────────────────────────────────
 /**
  * @param dbq  {all,get,run} (sqlite ali pg)
@@ -201,14 +238,18 @@ async function run(dbq, { task, input = {}, user }) {
   let status = 'ok';
   let error = '';
   try {
-    result = prov.run({ task, input });
+    result = await prov.run({ task, input, drawing: input.drawing });
   } catch (e) {
     status = 'error';
     error = String(e.message || e);
   }
   const ms = Date.now() - t0;
-  const inT = result ? tokensOf(result.prompt_text) : est_in;
-  const outT = result ? tokensOf(result.output_text) : 0;
+  // če ponudnik sam pove, koliko žetonov je porabil, mu verjamemo bolj kot
+  // oceni iz dolžine besedila — drugače ostane ocena ≈ 4 znaki = 1 žeton
+  const inT = result && result.usage && result.usage.in_tokens ? Number(result.usage.in_tokens)
+    : result ? tokensOf(result.prompt_text) : est_in;
+  const outT = result && result.usage && result.usage.out_tokens ? Number(result.usage.out_tokens)
+    : result ? tokensOf(result.output_text) : 0;
   const cost = Math.round((eurOf(inT, b.price_in) + eurOf(outT, b.price_out)) * 10000) / 10000;
   const ins = await dbq.run(
     `INSERT INTO ai_runs (period, task, provider, model, status, in_tokens, out_tokens, cost_eur, ms, error, created_by, note)
@@ -221,7 +262,7 @@ async function run(dbq, { task, input = {}, user }) {
     http: status === 'ok' ? 200 : 502,
     message: status === 'ok' ? undefined : error,
     run_id: ins.lastInsertRowid == null ? null : Number(ins.lastInsertRowid),
-    output: result ? result.output : null,
+    output: result ? shapeOutput(task, result.output_text) : null,
     usage: { in_tokens: inT, out_tokens: outT, cost_eur: cost, ms, provider: prov.name, external: !!prov.external },
     budget: {
       ...b, spent_eur: after.cost_eur, tasks: after.tasks,
@@ -231,4 +272,4 @@ async function run(dbq, { task, input = {}, user }) {
   };
 }
 
-module.exports = { period, DEFAULTS, TASKS, PROVIDERS, provider, getBudget, setBudget, validateBudget, usage, run };
+module.exports = { period, DEFAULTS, TASKS, PROVIDERS, provider, providerStatus, getBudget, setBudget, validateBudget, usage, run, shapeOutput };

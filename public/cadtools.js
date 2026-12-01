@@ -88,8 +88,12 @@
     if (!items || !items.length) {
       return '<div class="sub">Na tem načrtu še ni bilo sprememb prek orodij.</div>';
     }
+    const labelOf = (field) => {
+      const f = (state && state.fields ? state.fields : []).find((y) => y.key === field);
+      return f ? f.label : (field === 'segments' ? 'Odseki' : field);
+    };
     const what = (h) => {
-      const d = (h.diff || []).slice(0, 2).map((x) => `${x.field}: ${x.before} → ${x.after}`);
+      const d = (h.diff || []).slice(0, 2).map((x) => `${labelOf(x.field)}: ${x.before} → ${x.after}`);
       return d.length ? d.join(', ') : (h.tool === 'undo' ? 'vrnitev prejšnjih mer' : '');
     };
     return `<table class="tbl" style="width:100%">
@@ -124,6 +128,18 @@
       subtitle: `R${Number(drawing.rev) || 1} · sprememba se vidi pred potrditvijo`,
       size: 'wide',
       body: `
+        <div class="card" style="margin-bottom:12px">
+          <div class="card-body">
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
+              <label style="flex:1 1 300px"><span class="sub">Povej, kaj bi spremenil (predlog)</span>
+                <input class="input" id="ct-ask" placeholder="npr. naredi ograjo višjo na 130 cm" /></label>
+              <button class="btn btn-ghost" id="ct-ask-run">Predlagaj</button>
+              <span class="sub" id="ct-ask-msg"></span>
+            </div>
+            <div class="sub" style="margin-top:6px">Predlog pripravi <b id="ct-ask-prov">…</b>.
+              Predlog ni sprememba — najprej se pokaže razlika, potrditev ostane vaša.</div>
+          </div>
+        </div>
         <div class="card" style="margin-bottom:12px">
           <div class="card-body">
             <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
@@ -200,6 +216,71 @@
         msg.textContent = e.message || '';
       }
     };
+
+    // ── predlog (AI oz. lokalna pravila) ───────────────────────────────────
+    const askMsg = m.querySelector('#ct-ask-msg');
+    const askInput = m.querySelector('#ct-ask');
+    const askBtn = m.querySelector('#ct-ask-run');
+    // ponudnik: pove ga strežnik; zunanji model privzeto ni priključen in to
+    // mora pisati v oknu, ne le v dokumentaciji
+    api('/ai/budget').then((r) => {
+      const p = (r && r.provider) || {};
+      const label = m.querySelector('#ct-ask-prov');
+      if (!label) return;
+      label.textContent = p.external
+        ? (p.label || 'zunanji model')
+        : `${p.label || 'lokalna pravila'} — zunanji model ni priključen`;
+    }).catch(() => {});
+
+    const ask = async () => {
+      const request = String(askInput.value || '').trim();
+      if (!request) { askMsg.textContent = 'Vpišite, kaj bi spremenili.'; return; }
+      askBtn.disabled = true;
+      askMsg.textContent = 'Pripravljam predlog …';
+      try {
+        const r = await api('/ai/run', {
+          method: 'POST',
+          body: { task: 'cad.edit', input: { construction_id: state.con.id, request } },
+        });
+        const s = r.suggestion || {};
+        const use = r.usage || {};
+        const spent = `predlog: ${use.in_tokens || 0}+${use.out_tokens || 0} žetonov, ${eur(use.cost_eur)}`
+          + (r.budget ? ` · ostane ${r.budget.remaining_tasks} opravil` : '');
+        if (s.tool === 'set_parameter' && s.args) {
+          m.querySelector('#ct-field').value = s.args.field;
+          m.querySelector('#ct-value').value = s.args.value;
+          state.preview = { tool: s.tool, args: s.args, data: r.preview };
+          diffBox.innerHTML = '<div class="card-body">' + diffHtml(r.preview) + '</div>';
+          applyBtn.disabled = !(r.preview && r.preview.valid && !r.preview.same);
+          askMsg.textContent = spent + ' · preverite razliko in potrdite';
+          if (!r.preview || !r.preview.valid) toast('Predlog ni veljaven — ' + ((r.preview && r.preview.errors || []).join(' · ') || 'preverite mere'), 'err');
+        } else {
+          // brez predloga počistimo tudi staro razliko — sicer bi človek
+          // potrjeval razliko, ki ne spada k tej zahtevi
+          state.preview = null;
+          applyBtn.disabled = true;
+          diffBox.innerHTML = '<div class="card-body"><div class="sub">Ni predloga — ni česa potrditi.</div></div>';
+          askMsg.textContent = s.reason || 'Iz te zahteve ni varnega predloga.';
+          toast(s.reason || 'Predlog ni bil sestavljen.', 'err');
+        }
+      } catch (e) {
+        // 402 ni napaka okna, ampak meja proračuna: povej jo, počisti razliko in
+        // zakleni potrditev — nikoli ne pusti, da bi človek potrdil star predlog
+        state.preview = null;
+        applyBtn.disabled = true;
+        diffBox.innerHTML = '<div class="card-body"><div class="notice" style="border-color:#f3d9a8;background:#fdf8ec;color:#7a5410;margin:0">'
+          + esc2(e.message || 'Predloga ni bilo mogoče pripraviti.') + '</div></div>';
+        askMsg.textContent = e.message || 'Predloga ni bilo mogoče pripraviti.';
+        toast(e.message || 'Predloga ni bilo mogoče pripraviti.', 'err');
+      } finally {
+        askBtn.disabled = false;
+        await refreshHistory();
+      }
+    };
+    askBtn.addEventListener('click', ask);
+    askInput.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') { ev.preventDefault(); ask(); }
+    });
 
     m.querySelector('#ct-preview').addEventListener('click', () => {
       const field = m.querySelector('#ct-field').value;

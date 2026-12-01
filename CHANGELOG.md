@@ -5,6 +5,20 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.51.0 — 29. 11. 2026
+**F3b (prvi del): predlog iz zahteve v oknu modela — zunanji model še ni priključen.**
+
+Človek vpiše, kaj bi spremenil, in dobi predlog z razliko; potrditev ostane njegova. Plačanega klica v tej izdaji NI: ponudnik je privzeto ugasnjen in se ne vključi sam.
+
+- **Shema predloga (`cad/ai/schema.js`)** je edina vrata med besedilom in orodjem. Dovoljena so tri orodja in polja iz `cad/tools.js`; izmišljeno orodje, izmišljeno polje, besedilo namesto številke, neveljaven enum in odvečen argument se zavržejo v celoti — z razlogom, ki ga človek vidi.
+- **Navodilo modelu (`cad/ai/prompt.js`)** vsebuje le povzetek načrta (naslov, sistem, revizija, mere, odseki) in zahtevo. Brez strank, cen, naslovov — kar ni v navodilu, tega model ne more ponoviti.
+- **Zunanji ponudnik (`cad/ai/provider-external.js`)** je edini kraj za plačan klic in je privzeto ugasnjen: potrebuje `AI_PROVIDER=openai-compatible` **in** `AI_ENABLED=1` **in** `AI_API_KEY` **in** `AI_BASE_URL` **in** `AI_MODEL`. Status pove, kaj manjka; brez tega ostane lokalni preizkuševalnik. Tako noben razvojni zagon, noben preizkus in nobena napaka v konfiguraciji ne porabijo denarja.
+- **V oknu „Uredi model“**: polje *Povej, kaj bi spremenil* → **Predlagaj** (ali Enter). Predlog izpolni polje in vrednost, prikaže razliko, porabo v žetonih in € ter ostanek opravil. **Potrdi spremembo** ostane človekova; če je zahteva nejasna, se razlika počisti in gumb zaklene (nikoli ne ostane star predlog). Izčrpan proračun (402) je povedan z besedilom, ne s tiho napako.
+- **Kakovostna regresija (`tests/ai-kakovost.test.js`, R11)**: 20 stavkov z znanimi izidi (15 jasnih, 4 nejasni, 1 zunaj mej). Preveri tudi, da 20 predlogov **ne spremeni risbe** — ista revizija, isti kosi, isti ID-ji. Ko se ponudnik zamenja, ostane datoteka ista in razlika v kakovosti je vidna takoj.
+- **Pravice in meje ostajajo:** monter predlogov ne more klicati (403); vsak predlog gre skozi gateway in je zabeležen v `ai_runs`.
+- **Preverjeno:** nov `tests/v351.test.js` (ponudnik privzeto ugasnjen in se ne vklopi brez vseh štirih nastavitev; shema zavrže 6 vrst napačnih predlogov; navodilo ne vsebuje denarja ali strank; predlog ne spremeni risbe; potrditev z `base_rev` dvigne revizijo z razlogom; vmesnik), `tests/ai-kakovost.test.js` (20 stavkov), v345–v350 in `scripts/pg-smoke.js` **143 ✔ / 0 ✘**.
+- **Kaj še manjka do pravega modela:** vaša odločitev o ponudniku in modelu ter mesečni ceni. Takrat se vpišejo `AI_*` nastavitve in cene v Nastavitvah → AI proračun; koda se ne spreminja.
+
 ## v3.50.0 — 29. 11. 2026
 **F4: proračun in merjenje porabe za AI opravila.**
 

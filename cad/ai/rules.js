@@ -18,9 +18,9 @@ const FIELDS = [
   { key: 'board_gap', re: /re[zž]a|razmak med desk|med deskami/, unit: 'mm' },
   { key: 'board_w', re: /[sš]irina desk|desk[ae] .*[sš]ir|desko [sš]ir/, unit: 'mm' },
   { key: 'post_size', re: /debelin|debel steb|steb(e|r) .*debel/, unit: 'mm' },
-  { key: 'post_spacing', re: /razmik|stebr[aeo]? .*(razm|na)/, unit: 'cm' },
-  { key: 'length_cm', re: /dol[zž]in|podalj[sš]|dalj[sš]|ograj[o] .*dolg/, unit: 'cm' },
-  { key: 'height_cm', re: /vi[sš]in|vi[sš]j|visok|globino|globja|globinski/, unit: 'cm' },
+  { key: 'post_spacing', re: /razmik\w*|stebr\w*\s+.*(razm|vsakih|na\s)/, unit: 'cm' },
+  { key: 'length_cm', re: /dol[zž]in|podalj[sš]|dalj[sš]|kraj[sš]|ograj[o] .*dolg/, unit: 'cm' },
+  { key: 'height_cm', re: /vi[sš]in\w*|vi[sš]j|visok|globin\w*|spusti|dvigni|zvi[sš]aj|zni[zž]aj/, unit: 'cm' },
 ];
 
 // šumnike zamenjamo, da ista pravila ujamejo tudi »visino« brez strešice

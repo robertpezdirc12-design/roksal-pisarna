@@ -73,6 +73,8 @@ CREATE TABLE IF NOT EXISTS drawings (
   issued_at text DEFAULT '',
   ready text DEFAULT '',
   snapshot text DEFAULT '',
+  area_m2 double precision DEFAULT 0,
+  outline text DEFAULT '[]',
   notes text,
   created_at text DEFAULT to_char(now() AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI:SS'),
   updated_at text

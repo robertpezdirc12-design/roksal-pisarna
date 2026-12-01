@@ -1283,6 +1283,14 @@ try {
   )`);
 } catch (e) { console.error('migracija v3.41:', e.message); }
 
+// migracija v3.62: terasa/napušč — izmerjen oris in površina v načrtu, da
+// Delavnica reže nosilce po tlorisu (L/U), ne po očrtanem pravokotniku
+try {
+  const dcols62 = db.prepare('PRAGMA table_info(drawings)').all().map((c) => c.name);
+  if (!dcols62.includes('area_m2')) db.exec('ALTER TABLE drawings ADD COLUMN area_m2 REAL DEFAULT 0');
+  if (!dcols62.includes('outline')) db.exec("ALTER TABLE drawings ADD COLUMN outline TEXT DEFAULT '[]'");
+} catch (e) { console.error('migracija v3.62:', e.message); }
+
 // migracija v3.40: nespremenljiv posnetek izračuna ob izdaji (izvoz za delavnico
 // bere posnetek, ne živih podatkov — cene se medtem lahko spremenijo)
 try {

@@ -1355,6 +1355,12 @@ function openMeasureEditor(sheet) {
       post_spacing: Math.round(Number((geo && geo.chainSpacing) || st.spacing) || 0),
       segments: segs,
       accuracy_pct: (() => { const cs = checkStat(st); return cs && cs.ok ? cs.devPct : (Number(sheet?.accuracy_pct) || 0); })(),
+      // v3.62: terasa/napušč — Delavnica dobi izmerjen oris (L/U) in površino,
+      // da reže nosilce po tlorisu in ne po očrtanem pravokotniku
+      area_m2: (['terasa', 'napusc'].includes(st.kind) && geo.areaM2) ? Math.round(geo.areaM2 * 100) / 100 : null,
+      outline: (['terasa', 'napusc'].includes(st.kind) && geo.cm && geo.cm.length >= 3)
+        ? geo.cm.map((q) => ({ x: Math.round(q.x), y: Math.round(q.y) }))
+        : [],
     };
     closeModal();
     openWorkshopEditor(null, payload);
@@ -1875,6 +1881,9 @@ function measureModel(st, g) {
       board_w: 140,
       board_gap: st.kind === 'terasa' || st.kind === 'napusc' ? 5 : 6,
       board_dir: vertical ? 'pokoncno' : 'vzdolz',
+      // v3.62: model dobi izmerjen oris (L/U) — brez njega bi 3D risba in
+      // terenski paket kazala pravokotnik (12 m²) namesto izmere (8,25 m²)
+      outline: (g.cm && g.cm.length >= 3) ? g.cm.map((q) => ({ x: Math.round(q.x), y: Math.round(q.y) })) : [],
     });
   } catch (e) { return null; }
 }
@@ -1904,19 +1913,26 @@ const KIND_BOQ = {
     // nosilci ležijo PREČNO na deske: razmik teče po dolžini, nosilec po globini
     const joistCount = (m && m.joistCount) || (Math.floor((Number(g.widthCmBbox) || 0) / spacingCm) + 1);
     const depthM = (Number(g.depthCmBbox) || Number(st.height) || 0) / 100;
-    // v3.56: model pozna le pravokotnik — pri L-orisu se metrina nosilcev
-    // prerazporedi po dejanski površini (prej je 8,25 m² terasa dobila nosilce
-    // za 12 m²: 33 m namesto 23 m)
+    // v3.62: isti izračun kot Delavnica — nosilci po DEJANSKEM tlorisu (L/U).
+    // Prej je list množil število vrst s povprečno globino (8,25 m² → 22,69 m),
+    // Delavnica pa je rezala po pravokotniku (33 m). Zdaj oba bereta wsDeckJoistPlan:
+    // L 8,25 m² → 22,50 m, U 14,4 m² → 38 m, pravokotnik 12 m² → 33 m.
+    const plan = typeof wsDeckJoistPlan === 'function' ? wsDeckJoistPlan(g.cm, joistCount, st.boardDir) : null;
     const bboxM2 = ((Number(g.widthCmBbox) || 0) / 100) * depthM;
     const share = bboxM2 > 0 && A > 0 ? Math.min(1, A / bboxM2) : 1;
-    const joistM = Math.round(joistCount * depthM * share * 100) / 100;
+    const joistM = plan ? plan.totalM : Math.round(joistCount * depthM * share * 100) / 100;
+    let joistDesc;
+    if (plan && plan.clipped) {
+      joistDesc = `Nosilci 50×30 (m) · ${joistCount} vrst po tlorisu`;
+    } else if (!plan && share < 0.999) {
+      joistDesc = `Nosilci 50×30 (m) · ${joistCount} kos prečno, po površini`;
+    } else {
+      joistDesc = `Nosilci 50×30 (m) · ${joistCount} × ${String(depthM.toFixed(2)).replace('.', ',')} m prečno`;
+    }
     return {
       rows: [
         { desc: 'WoodCore deska za teraso 150×25 (m², +8 %)', qty: A * 1.08, unit: 'm²', price: 98 },
-        { desc: share < 0.999
-          ? `Nosilci 50×30 (m) · ${joistCount} kos prečno, po površini`
-          : `Nosilci 50×30 (m) · ${joistCount} × ${String(depthM.toFixed(2)).replace('.', ',')} m prečno`,
-          qty: joistM, unit: 'm', price: 6.2 },
+        { desc: joistDesc, qty: joistM, unit: 'm', price: 6.2 },
         { desc: 'Distančniki, vijaki, letve (komplet)', qty: Math.max(1, Math.ceil(A / 6)), unit: 'komplet', price: 39 },
         { desc: 'Robna deska in zaključni rob (m)', qty: (g.perimCm || 0) / 100, unit: 'm', price: 12.5 },
         { desc: 'Montaža terase (m²)', qty: A, unit: 'm²', price: 25 },

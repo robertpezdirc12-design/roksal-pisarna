@@ -8,7 +8,8 @@
 //    izmerjenih 113, zato je načrt v Delavnici dobil 16 stebrov.
 // 3. TERENSKI PAKET mora imeti isto: 18 m · 17 kos.
 // 4. TERASA/NAPUŠČ: nosilci pri lomljenem orisu (L/U) po dejanski površini —
-//    L 8,25 m² = 22,69 m (ne 33), U 14,4 m² = 37,44 m (ne 52), pravokotnik 12 m² = 33 m.
+//    L 8,25 m² = 22,50 m (ne 33), U 14,4 m² = 38 m (ne 52), pravokotnik 12 m² = 33 m
+//    (v3.62: nosilci se režejo po dejanskem tlorisu, ne po očrtanem pravokotniku)
 const { chromium } = require('playwright');
 const assert = require('assert');
 
@@ -131,8 +132,8 @@ const near = (a, b, eps = 0.02) => Math.abs(a - b) < eps;
         };
       });
       assert(near(deck.L.area, 8.25), 'terasa L: 8,25 m²: ' + deck.L.area);
-      assert(near(deck.L.qty, 22.69), 'terasa L: 22,69 m nosilcev (ne 33): ' + deck.L.qty);
-      assert(near(deck.U.area, 14.4) && near(deck.U.qty, 37.44), 'terasa U: 14,4 m² → 37,44 m: ' + JSON.stringify(deck.U));
+      assert(near(deck.L.qty, 22.5), 'terasa L: 22,50 m nosilcev (ne 33): ' + deck.L.qty);
+      assert(near(deck.U.area, 14.4) && near(deck.U.qty, 38), 'terasa U: 14,4 m² → 38 m: ' + JSON.stringify(deck.U));
       assert(near(deck.rect.qty, 33), 'terasa pravokotnik: 33 m: ' + deck.rect.qty);
       assert(near(deck.dims.qty, 33), 'terasa iz mer: 33 m: ' + deck.dims.qty);
       assert(near(deck.persp.qty, 24.75), 'terasa perspektiva 9 m²: 24,75 m: ' + deck.persp.qty);

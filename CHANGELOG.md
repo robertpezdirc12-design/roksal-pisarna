@@ -5,6 +5,18 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.62.0 — 29. 11. 2026
+**Delavnica reže nosilce po izmerjenem tlorisu — iste številke kot meritveni list in terenski paket.**
+
+- **Prenos »Delavniška risba«** pri terasi in napušču pošlje še **oris (L/U) in površino**; načrt ju shrani (`area_m2`, `outline`) in ju uporabi pri izračunu. Prej je Delavnica poznala le pravokotnik: **33 m nosilcev in 12 m²** za teraso, ki je v resnici **8,25 m²**.
+- **Ena funkcija za vse tri liste:** `wsDeckJoistPlan()` iz orisa izračuna dolžino vsakega nosilca (presečišča z orisom, even-odd), skupne metre in površino. Berejo jo meritveni list, 3D model, terenski paket in Delavnica.
+- **Številke pred → po** (terasa 11 vrst, razmik 40 cm): L-oris 8,25 m² **22,69 → 22,50 m**, U-oris 14,4 m² **37,44 → 38,00 m**, pravokotnik 12 m² **33 m (nespremenjeno)**.
+- **Izračun v živo:** `Površina 8,25 m² (očrtano 12 m²)`, `Nosilci po tlorisu 22,5 m (očrtano 33 m)`; razrez nosilcev dobi dejanske dolžine (L: 4 × 3,00 m + 7 × 1,50 m po razrezu na palice).
+- **Risba v Delavnici** je izrezana po orisu (`clipPath`): deske, nosilci, spone in vijaki ne segajo več v »prazni« del L/U; oznake vrst N1…N11 so izven orisa, površina je v težišču.
+- **Varnost:** če se v Delavnici spremeni dolžina ali globina, oris ne velja več in se zavrže (izračun po pravokotniku, brez tihih napak).
+- Shema: `drawings.area_m2`, `drawings.outline` (SQLite migracija + `pg-schema.sql` / `pg-migrate.js`), `withComputed` za načrte razčleni oris (prej bi odjemalec dobil besedilo in risal 101 »točko«).
+- **Preverjeno:** nov `tests/v362.test.js` (izmera 6 točk → 8,25 m² in 22,50 m; prenos 400 × 300; Delavnica 8,25 m²/22,5 m; shranjen načrt 6 točk + 8,25 m²; pravokotnik ostane 33 m; sprememba dolžine zavrže oris), vsi izdajni testi v338–v362 ✔, 46 testov v CI-vrstnem redu ✔, rollback ponudbe ✔, `pg-smoke` 152 ✔ / 0 ✘.
+
 ## v3.61.0 — 29. 11. 2026
 **Terenski paket za teraso in napušč: tloris z nosilci, površina in razpored na pakirni listi.**
 

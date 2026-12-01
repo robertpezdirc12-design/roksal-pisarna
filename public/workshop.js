@@ -1242,6 +1242,11 @@ function wsSpecHtml(d, m, opt) {
     ['Kosov skupaj', `${num(m.piecesCount)} kos`],
     ...(m.kind === 'fence' ? [['Dolžina (obseg)', `${num2(m.lineM)} m`]] : []),
     ['Površina', `${num2(m.areaM2)} m²`],
+    // v3.62: pri lomljenem orisu pokaži še očrtano površino, da je razlika jasna
+    ...((m.joistPlan && m.joistPlan.clipped) ? [
+      ['Očrtano (pravokotnik)', `${num2(m.areaRectM2)} m²`],
+      ['Nosilci po tlorisu', `${num2(m.joistM)} m (očrtano ${num2(m.joistPlan.rectM)} m)`],
+    ] : []),
     ['Palic (kupljenih)', `${num(m.barsCount)} kos`],
     ['Izkoristek', `${num1(m.yieldPct)} %`],
     ['Uporabni ostanki', m.remnantMm ? `${num2(m.remnantMm / 1000)} m (${num(m.remnantCount)} kosov)` : '—'],
@@ -1928,6 +1933,103 @@ function wsFenceModel(d) {
   };
 }
 
+const wsNum2 = (v) => Number(v || 0).toLocaleString('sl-SI', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+// ── v3.62: nosilci po dejanskem tlorisu (L/U oris) ──────────────────────────
+// Do zdaj je Delavnica poznala le pravokotnik: pri L-terasi 8,25 m² je dobila
+// 33 m nosilcev in površino 12 m², meritveni list pa 22,69 m in 8,25 m².
+// Ta funkcija je edini vir resnice: iz orisa (v cm) in števila vrst izračuna,
+// koliko je vsak nosilec dolg, koliko metrov je skupaj in koliko je površina.
+function wsDeckOutlinePts(raw) {
+  const arr = Array.isArray(raw) ? raw : (typeof raw === 'string' ? (() => { try { return JSON.parse(raw); } catch (e) { return []; } })() : []);
+  const pts = arr
+    .map((p) => ({ x: Number(p && p.x), y: Number(p && p.y) }))
+    .filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
+  if (pts.length < 3) return null;
+  // ploščina (Shoelace) — brez nje oris ni uporaben
+  let a2 = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const p1 = pts[i], p2 = pts[(i + 1) % pts.length];
+    a2 += p1.x * p2.y - p2.x * p1.y;
+  }
+  if (Math.abs(a2) / 2 < 100) return null;   // < 0,01 m² — verjetno napaka pri risanju
+  const minX = Math.min(...pts.map((p) => p.x));
+  const minY = Math.min(...pts.map((p) => p.y));
+  return {
+    pts: pts.map((p) => ({ x: p.x - minX, y: p.y - minY })),   // izhodišče v zgornji levi vogal
+    areaCm2: Math.abs(a2) / 2,
+    wCm: Math.max(...pts.map((p) => p.x)) - minX,
+    hCm: Math.max(...pts.map((p) => p.y)) - minY,
+  };
+}
+
+// presečišča navpične premice x z orisom (even-odd) → seznam odsekov [y1,y2]
+function wsDeckLineRuns(pts, x) {
+  const ys = [];
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i], b = pts[(i + 1) % pts.length];
+    if ((a.x <= x && b.x > x) || (b.x <= x && a.x > x)) {
+      ys.push(a.y + ((x - a.x) * (b.y - a.y)) / (b.x - a.x));
+    }
+  }
+  ys.sort((m, n) => m - n);
+  const runs = [];
+  for (let i = 0; i + 1 < ys.length; i += 2) {
+    if (ys[i + 1] - ys[i] > 0.5) runs.push([ys[i], ys[i + 1]]);
+  }
+  return runs;
+}
+
+// count = število vrst (enako kot doslej: floor(W/S)+1), porazdeljeno enakomerno
+function wsDeckJoistPlan(outline, count, boardDir) {
+  const o = wsDeckOutlinePts(outline && outline.pts ? outline.pts : outline);
+  if (!o) return null;
+  const vertical = boardDir === 'pokoncno';   // deske pokončno → nosilci vodoravno
+  const alongCm = vertical ? o.hCm : o.wCm;  // os, po kateri teče razmik
+  const n = Math.max(2, Math.round(count) || 2);
+  const positions = [];
+  let totalCm = 0;
+  for (let i = 0; i < n; i++) {
+    const at = Math.min(alongCm, (i * alongCm) / (n - 1));
+    // robna nosilca ležita točno na robu orisa — tam ray-cast ne najde presečišča,
+    // zato ju vzorčimo malenkost znotraj in vzamemo daljši odsek (v3.62: prej je
+    // pravokotna terasa 4 × 3 m dobila 10 vrst po 3 m namesto 11 = 33 m)
+    const runsAt = (x) => {
+      const xx = Math.max(1e-4, Math.min(alongCm - 1e-4, x));
+      return vertical ? wsDeckLineRuns(o.pts.map((p) => ({ x: p.y, y: p.x })), xx) : wsDeckLineRuns(o.pts, xx);
+    };
+    let runs = runsAt(at);
+    let lenCm = runs.reduce((s, r) => s + (r[1] - r[0]), 0);
+    if (!(lenCm > 0)) {
+      const alt = runsAt(at + 1e-3).concat(runsAt(at - 1e-3));
+      const altLen = alt.reduce((s, r) => s + (r[1] - r[0]), 0);
+      if (altLen > lenCm) { runs = alt; lenCm = altLen; }
+    }
+    positions.push({ at, runs, lenCm });
+    totalCm += lenCm;
+  }
+  // enake dolžine združi (za razrez); daljše od palice razdeli na enake dele,
+  // enako kot pri pravokotni terasi (joistSegs)
+  const stock = (typeof WS_P !== 'undefined' && WS_P.nosilec && WS_P.nosilec.stock) || 6000;
+  const groups = [];
+  positions.forEach((p) => {
+    if (!(p.lenCm > 0)) return;
+    const full = Math.round(p.lenCm * 10);                 // mm
+    const parts = Math.max(1, Math.ceil(full / stock));
+    const len = Math.round(full / parts);
+    const hit = groups.find((g) => g.lenMm === len);
+    if (hit) hit.qty += parts; else groups.push({ lenMm: len, qty: parts });
+  });
+  groups.sort((a, b) => b.lenMm - a.lenMm);
+  return {
+    pts: o.pts, areaCm2: o.areaCm2, wCm: o.wCm, hCm: o.hCm,
+    count: n, positions, groups,
+    totalCm, totalM: Math.round((totalCm / 100) * 100) / 100,
+    rectM: Math.round((n * (vertical ? o.wCm : o.hCm)) / 100 * 100) / 100,
+    clipped: positions.some((p) => (vertical ? Math.abs(p.lenCm - o.wCm) : Math.abs(p.lenCm - o.hCm)) > 0.5),
+  };
+}
+
 // ── model: terasa / napušč ──────────────────────────────────────────────────
 function wsDeckModel(d, system) {
   const L = Math.max(50, Number(d.length_cm) || 400);
@@ -1952,9 +2054,16 @@ function wsDeckModel(d, system) {
   const joists = [];
   for (let i = 0; i < joistCount; i++) joists.push({ x: Math.min(Wmm, (i * Wmm) / (joistCount - 1)) });
 
+  // v3.62: če ima načrt izmerjen oris (L/U), se nosilci režejo po tlorisu —
+  // enaki številki kot na meritvenem listu in terenskem paketu
+  const plan = wsDeckJoistPlan(d.outline, joistCount, d.board_dir);
+  const joistPieces = plan
+    ? plan.groups.map((g) => ({ key: 'nosilec', len: g.lenMm, qty: g.qty }))
+    : [{ key: 'nosilec', len: joistLen, qty: joistCount * joistSegs }];
+  const joistM = plan ? plan.totalM : Math.round((joistCount * joistLen) / 10) / 100;
   const pieces = [
     { key: 'deska140', len: segLen, qty: rows * segs },
-    { key: 'nosilec', len: joistLen, qty: joistCount * joistSegs },
+    ...joistPieces,
     { key: 'spona', len: 1, qty: wsFixQty(Math.max(0, rows - 1) * joistCount + rows * WS_FIX.sponaPerRowEnd) },
     { key: 'vijak39', len: 1, qty: wsFixQty((Math.max(0, rows - 1) * joistCount + rows * WS_FIX.sponaPerRowEnd) * WS_FIX.screwPerSpona) },
     { key: 'distancnik', len: 1, qty: (joistCount - 1) * (joistSegs + 1) },
@@ -1967,11 +2076,17 @@ function wsDeckModel(d, system) {
       { k: 'V2', qty: Math.ceil((2 * (Wmm + Dmm)) / 300) },
       { k: 'V3', qty: joistCount * joistSegs * 2 },
     ],
-    boards, joists, joistCount, areaM2: (Wmm * Dmm) / 1e6, lineM: 0,
+    boards, joists, joistCount,
+    areaM2: plan ? plan.areaCm2 / 1e4 : (Wmm * Dmm) / 1e6,
+    areaRectM2: (Wmm * Dmm) / 1e6,
+    outlineMm: plan ? plan.pts.map((p) => ({ x: p.x * 10, y: p.y * 10 })) : null,
+    joistM, joistPlan: plan, lineM: 0,
     bars: wsBars(pieces, { snap: Math.round((S || 0) * 10) }),   // spoj na nosilcu
     notes: [
       `Deske ${rows} vrst × ${segs} kos (${segLen} mm) — skupaj ${rows * segs} kos.`,
-      `Nosilci: ${joistCount} × ${joistLen} mm, razmik ${Math.round(Wmm / Math.max(1, joistCount - 1))} mm (prečno na deske).`,
+      plan
+        ? `Nosilci: ${joistCount} vrst po tlorisu — ${wsNum2(plan.totalM)} m (očrtano bi bilo ${wsNum2(plan.rectM)} m), razmik ${Math.round(Wmm / Math.max(1, joistCount - 1))} mm.`
+        : `Nosilci: ${joistCount} × ${joistLen} mm, razmik ${Math.round(Wmm / Math.max(1, joistCount - 1))} mm (prečno na deske).`,
     ],
     warning: Dmm - usedD > bw ? [] : [],
   };
@@ -2633,15 +2748,28 @@ function wsDrawDeck(x, y, w, h, m) {
   const F = 'font-family="Inter, system-ui, sans-serif"';
   let g = '';
 
-  g += `<rect x="${X(0)}" y="${Y(0)}" width="${m.Wmm * s}" height="${m.Dmm * s}" fill="#faf7f2" stroke="#1c1917" stroke-width="0.9"/>`;
+  // v3.62: če ima načrt izmerjen oris (L/U), se vse riše znotraj orisa —
+  // prej je bila risba vedno pravokotnik in nosilci so sekali tudi »prazni« del
+  const clipId = 'wsdeckclip' + (m.title ? String(m.title).replace(/[^a-z0-9]/gi, '').slice(0, 8) : '0');
+  const hasClip = Array.isArray(m.outlineMm) && m.outlineMm.length >= 3;
+  const polyPts = hasClip ? m.outlineMm.map((p) => `${X(p.x).toFixed(1)},${Y(p.y).toFixed(1)}`).join(' ') : '';
+  if (hasClip) {
+    g += `<defs><clipPath id="${clipId}"><polygon points="${polyPts}"/></clipPath></defs>`;
+    g += `<polygon points="${polyPts}" fill="#faf7f2" stroke="none"/>`;
+  } else {
+    g += `<rect x="${X(0)}" y="${Y(0)}" width="${m.Wmm * s}" height="${m.Dmm * s}" fill="#faf7f2" stroke="#1c1917" stroke-width="0.9"/>`;
+  }
+  g += hasClip ? `<g clip-path="url(#${clipId})">` : '';
   // deske — vodoravne
   m.boards.forEach((b) => {
     g += `<rect x="${X(0)}" y="${Y(b.y)}" width="${m.Wmm * s}" height="${Math.max(1, b.h * s)}" fill="#f0e0c4" stroke="#a98c62" stroke-width="0.35"/>`;
   });
   // nosilci (prečno na deske) — črtkano ČEZ deske, da so vidni (v3.21: prej so bili pod njimi)
+  // oznake vrst (N1, N2 …) gredo IZVEN orisa — znotraj clipPath bi jih odrezalo
+  let joistLabels = '';
   m.joists.forEach((j, i) => {
     g += `<line x1="${X(j.x)}" y1="${Y(0)}" x2="${X(j.x)}" y2="${Y(m.Dmm)}" stroke="#b45309" stroke-width="0.7" stroke-dasharray="6 3" opacity="0.75"/>`;
-    g += `<text x="${X(j.x)}" y="${Y(m.Dmm) + 11}" ${F} font-size="5.6" text-anchor="middle" fill="#b45309">N${i + 1}</text>`;
+    joistLabels += `<text x="${X(j.x)}" y="${Y(m.Dmm) + 11}" ${F} font-size="5.6" text-anchor="middle" fill="#b45309">N${i + 1}</text>`;
   });
 
   // v3.21: ostanek globine (zadnja deska se po potrebi obreže) — šrafirano in kotirano
@@ -2668,6 +2796,27 @@ function wsDrawDeck(x, y, w, h, m) {
     g += wsFxSym('anchor', X(j.x), Y(0) + 5, 2.0);
     g += wsFxSym('anchor', X(j.x), Y(m.Dmm) - 5, 2.0);
   });
+  if (hasClip) {
+    // zapri skupino, obrobek orisa in površina v težišču
+    g += `</g>`;
+    g += joistLabels;
+    joistLabels = '';
+    g += `<polygon points="${polyPts}" fill="none" stroke="#1c1917" stroke-width="1.1"/>`;
+    let a2 = 0, cx = 0, cy = 0;
+    const pts = m.outlineMm;
+    for (let i = 0; i < pts.length; i++) {
+      const p1 = pts[i], p2 = pts[(i + 1) % pts.length];
+      const cr = p1.x * p2.y - p2.x * p1.y;
+      a2 += cr; cx += (p1.x + p2.x) * cr; cy += (p1.y + p2.y) * cr;
+    }
+    if (Math.abs(a2) > 1) {
+      const [gx, gy] = [X(cx / (3 * a2)), Y(cy / (3 * a2))];
+      const txt = `${m.areaM2.toFixed(2).replace('.', ',')} m²`;
+      g += `<rect x="${(gx - 22).toFixed(1)}" y="${(gy - 8).toFixed(1)}" width="44" height="16" rx="3" fill="#fff" fill-opacity=".92" stroke="#f0d9b8"/>`;
+      g += `<text x="${gx.toFixed(1)}" y="${(gy + 3.5).toFixed(1)}" ${F} font-size="8.6" font-weight="700" text-anchor="middle" fill="#b45309">${txt}</text>`;
+    }
+  }
+  g += joistLabels;
   // oznake kod (ena pojavitev je dovolj, ostalo je v tabeli)
   const labFx = (kind, x, y, code) => `<text x="${x}" y="${y}" font-family="Inter, system-ui, sans-serif" font-size="6.6" font-weight="700" fill="#b45309">${code}</text>`;
   const midJ = m.joists[Math.floor(m.joists.length / 2)] || { x: 0 };
@@ -3402,6 +3551,11 @@ function openWorkshopEditor(row = null, preset = null) {
   const src = { ...(preset || {}), ...(row || {}) };
   const system0 = WS_SYSTEMS[src.system] ? src.system : 'ograja';
   const base = { ...wsDefaults(system0), ...src };
+  // v3.62: oris izmere (L/U) — obdrži se, dokler se dolžina/globina ne spremeni
+  const outline0 = (() => {
+    const o = wsDeckOutlinePts(src.outline);
+    return o ? o.pts.map((q) => ({ x: Math.round(q.x), y: Math.round(q.y) })) : [];
+  })();
   if (!base.title) base.title = `${wsSys(system0).label} – ${(S.data.clients || []).find((c) => c.id === Number(((S.data.projects || []).find((p) => p.id === Number(src.project_id)) || {}).client_id))?.name || 'nov načrt'}`;
   const projOptions = (S.data.projects || []).map((p) => ({ value: p.id, label: p.title }));
 
@@ -3585,6 +3739,9 @@ function openWorkshopEditor(row = null, preset = null) {
     const ev = evalFields();
     FORMULA_FIELDS.forEach((k) => { v[k] = Number(ev[k]) || 0; });
     v.measurement_id = src.measurement_id || null;
+    const sameSize = Math.round(Number(v.length_cm)) === Math.round(Number(base.length_cm))
+      && Math.round(Number(v.height_cm)) === Math.round(Number(base.height_cm));
+    v.outline = (outline0.length >= 3 && sameSize) ? outline0 : [];
     const good = segs.filter((x) => x.cm > 0);
     v.segments = good;
     if (good.length > 1) v.length_cm = good.reduce((a, x) => a + x.cm, 0);
@@ -3618,6 +3775,9 @@ function openWorkshopEditor(row = null, preset = null) {
       [sys.kind === 'fence' ? 'Polj / stebrov' : sys.kind === 'deck' ? 'Vrst desk / nosilcev' : 'Desk / profilov',
         sys.kind === 'fence' ? `${model.n} / ${model.posts}` : sys.kind === 'deck' ? `${model.rows} / ${model.joistCount}` : `${model.cols || model.rows} / ${model.postsN}`],
       ['Svetla mera', sys.kind === 'fence' ? `${model.clearPanel} × ${model.clearH} mm` : `${Math.round((model.Dmm || model.Hmm))} mm globina`],
+      // v3.62: pri lomljenem orisu (L/U) pokaži še izmerjeno površino in nosilce
+      ...(sys.kind === 'deck' ? [['Površina', `${num(model.areaM2)} m²${(model.joistPlan && model.joistPlan.clipped) ? ` (očrtano ${num(model.areaRectM2)} m²)` : ''}`]] : []),
+      ...((model.joistPlan && model.joistPlan.clipped) ? [['Nosilci po tlorisu', `${num(model.joistM)} m (očrtano ${num(model.joistPlan.rectM)} m)`]] : []),
       ['Kosi / palice', `${model.piecesCount} / ${model.barsCount}`],
       ['Odpad', `${model.wastePct.toFixed(1).replace('.', ',')} % · ${money(model.wasteEur)}`],
       ['Od tega nerabno', `${num(Math.round(model.scrapMm || 0))} mm · ${money((model.wasteEur || 0) - (model.remnantEur || 0))}`],
@@ -3705,7 +3865,9 @@ function openWorkshopEditor(row = null, preset = null) {
     } else {
       log = [{ rev: 1, at: stamp, by, note: v.rev_note || 'prva izdaja', changes: [], diff: {} }];
     }
-    const payload = { ...v, segments: JSON.stringify(v.segments || []), rev, rev_log: log };
+    const planArea = v.outline.length ? (wsDeckOutlinePts(v.outline) || {}).areaCm2 / 1e4 : 0;
+    const payload = { ...v, segments: JSON.stringify(v.segments || []), rev, rev_log: log,
+      outline: JSON.stringify(v.outline || []), area_m2: planArea ? Math.round(planArea * 100) / 100 : 0 };
     const btn = m.querySelector('#ws-save');
     btn.disabled = true;
     btn.textContent = 'Shranjujem …';

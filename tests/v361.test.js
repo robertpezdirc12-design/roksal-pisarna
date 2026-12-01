@@ -68,7 +68,7 @@ const PID = Number(process.env.FP_PROJECT || 5);
     assert.equal(p1.kind, 'terasa', 'izmera je terasa: ' + p1.kind);
     assert(/Terasa 12 m² · 11 vrst nosilcev · razmik 40 cm/.test(p1.flat), 'list: površina + razpored nosilcev: ' + (p1.flat.match(/Terasa [^A-Z]{0,80}/) || [''])[0]);
     assert(/11 vrst · razmik 40 cm/.test(p1.flat), 'pakirna lista: razpored nosilcev: ' + (p1.flat.match(/\d+ vrst[^A-Z]{0,30}/) || [''])[0]);
-    assert(!/po površini/.test(p1.flat), 'pravokotnik ni »po površini«');
+    assert(!/po tlorisu/.test(p1.flat), 'pravokotnik ni »po tlorisu«');
     assert(/Razmik nosilcev/.test(p1.flat) && /največ 40 cm \(Terasa\)/.test(p1.flat), 'checklist: meje za teraso (prej ROMB-67 145 cm)');
     assert(!/ROMB-67/.test(p1.flat), 'checklist ne omenja več stebrov pri terasi');
 
@@ -82,12 +82,12 @@ const PID = Number(process.env.FP_PROJECT || 5);
     assert(r1.rows.length >= 4, 'pakirna lista ima vrstice: ' + r1.rows.length);
     assert(r1.rows.every((r) => r.gap > 2), 'opis se ne zaleplja v količino: ' + JSON.stringify(r1.rows));
 
-    // ── 2. L-terasa 8,25 m² — nosilci po površini ───────────────────────────
+    // ── 2. L-terasa 8,25 m² — nosilci po tlorisu ────────────────────────────
     const l = await mk({ title: 'v361 terasa L', kind: 'terasa', scale: 1, height_cm: 300, post_spacing: 40, project_id: PID, outline: L });
     ids.push(l.id);
     const p2 = await packFor(l.id);
-    assert(/Terasa 8,25 m² · 11 vrst nosilcev · razmik 40 cm · 22,69 m po površini/.test(p2.flat), 'L: površina + 22,69 m po površini: ' + (p2.flat.match(/Terasa [^A-Z]{0,90}/) || [''])[0]);
-    assert(/11 vrst · razmik 40 cm · po površini/.test(p2.flat), 'L: pakirna lista označi po površini');
+    assert(/Terasa 8,25 m² · 11 vrst nosilcev · razmik 40 cm · 22,5 m po tlorisu/.test(p2.flat), 'L: površina + 22,5 m po tlorisu: ' + (p2.flat.match(/Terasa [^A-Z]{0,90}/) || [''])[0]);
+    assert(/11 vrst · razmik 40 cm · po tlorisu/.test(p2.flat), 'L: pakirna lista označi po tlorisu');
     const r2 = await render(p2.svg);
     assert.equal(r2.texts.filter((t) => t.txt === '400 cm').length, 1, 'L: ena mera 400 cm (prej dve)');
     assert.equal(r2.texts.filter((t) => t.txt === '300 cm').length, 1, 'L: ena mera 300 cm');
@@ -109,7 +109,7 @@ const PID = Number(process.env.FP_PROJECT || 5);
     assert(/Razmik stebrov/.test(p4.flat) && /ROMB-67/.test(p4.flat), 'ograja: checklist ostane pri stebrih (ROMB-67)');
     assert(!/vrst nosilcev/.test(p4.flat), 'ograja ne dobi razporeda nosilcev');
 
-    console.log('  terasa 12 m² → 11 vrst · 40 cm · 33 m; L 8,25 m² → 22,69 m po površini');
+    console.log('  terasa 12 m² → 11 vrst · 40 cm · 33 m; L 8,25 m² → 22,5 m po tlorisu');
     console.log(`  pakirna lista: ${r1.rows.map((r) => `${r.desc} | ${r.qty} (razmak ${r.gap}px)`).join(' · ')}`);
     console.log('✅ v3.61: terenski paket za teraso/napušč ima tloris z nosilci, površino in razpored na pakirni listi.');
   } finally {

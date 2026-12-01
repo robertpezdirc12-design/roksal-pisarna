@@ -16,6 +16,7 @@
 //    height/spacing — kartice so kazale druge številke kot urejevalnik.
 // 8. NOSILCI pri L-orisu terase: model pozna le pravokotnik, zato se metrina
 //    prerazporedi po dejanski površini (8,25 m² → 22,69 m, ne 33 m).
+//    v3.62: izračun je zdaj po tlorisu (nosilci po dejanskih dolžinah) — 22,50 m.
 const { chromium } = require('playwright');
 const assert = require('assert');
 
@@ -166,8 +167,8 @@ const BASE = process.env.BASE || 'http://127.0.0.1:3000';
     assert(r.cards.length >= 2, 'seznam izmer ima kartice');
     assert(r.cards.every((c) => !/38,2 m|10,18 m/.test(c)), 'kartice ne kažejo več podvojenih dolžin: ' + JSON.stringify(r.cards));
 
-    assert.equal(r.deckL.qty, 22.69, 'terasa L-oris: nosilci po dejanski površini (22,69 m): ' + r.deckL.qty);
-    assert(/po površini/.test(r.deckL.desc), 'opis pove, da gre za L-oris: ' + r.deckL.desc);
+    assert.equal(r.deckL.qty, 22.5, 'terasa L-oris: nosilci po tlorisu (v3.62: 22,50 m; prej 22,69): ' + r.deckL.qty);
+    assert(/po tlorisu|po površini/.test(r.deckL.desc), 'opis pove, da gre za L-oris: ' + r.deckL.desc);
     assert.equal(r.deckRect.qty, 33, 'pravokotna terasa ostane 33 m = model: ' + r.deckRect.qty);
     assert(/11 × 3,00 m prečno/.test(r.deckRect.desc), 'opis pravokotne terase ostane natančen: ' + r.deckRect.desc);
 

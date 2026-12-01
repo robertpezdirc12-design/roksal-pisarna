@@ -226,7 +226,8 @@ function fpDeckInfo(st, geo) {
     area,
     spacing,
     count,
-    perArea: !!(joistRow && /po površini/.test(joistRow.desc)),
+    // v3.62: nosilci po tlorisu (L/U) — besedilo v količinah je »… po tlorisu«
+    perArea: !!(joistRow && /po tlorisu|po površini/.test(joistRow.desc)),
     joistM: joistRow ? Number(joistRow.qty) || 0 : 0,
     joistUnit: joistRow ? joistRow.unit : '',
   };
@@ -237,7 +238,7 @@ function fpDeckText(d) {
   if (!d) return '';
   if (d.count) {
     return `${d.label} ${num(d.area)} m² · ${d.count} vrst nosilcev · razmik ${num(d.spacing)} cm`
-      + (d.perArea ? ` · ${num(d.joistM)} m po površini` : '');
+      + (d.perArea ? ` · ${num(d.joistM)} m po tlorisu` : '');
   }
   return `${d.label} ${num(d.area)} m² · nosilci in obešala ${num(d.joistM)} ${d.joistUnit || 'm²'}`;
 }
@@ -417,7 +418,7 @@ function buildFieldPackSvg(ctx) {
   if (deck) {
     // v3.61: monter vidi razpored nosilcev tudi na pakirni listi
     e += fpText(px + 12, py + 208, deck.count
-      ? `${deck.count} vrst · razmik ${num(deck.spacing)} cm${deck.perArea ? ' · po površini' : ''}`
+      ? `${deck.count} vrst · razmik ${num(deck.spacing)} cm${deck.perArea ? ' · po tlorisu' : ''}`
       : 'nosilci in obešala po m²', 7.2, '600', 'start', FP_MUT);
   }
   e += fpLine(px + 10, py + 222, px + 186, py + 222);

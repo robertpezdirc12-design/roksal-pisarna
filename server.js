@@ -123,7 +123,9 @@ function withComputed(table, rows, opts = {}) {
       };
     }
     if (table === 'drawings') {
-      return { ...r, rev_log: JSON.parse(r.rev_log || '[]') };
+      // v3.62: oris (L/U) in površina sta na načrtu — brez razčlenjevanja bi
+      // odjemalec dobil besedilo in risal 101 »točko« namesto 6
+      return { ...r, rev_log: JSON.parse(r.rev_log || '[]'), outline: JSON.parse(r.outline || '[]') };
     }
     if (table === 'measurements') {
       return { ...r, segments: JSON.parse(r.segments || '[]'), outline: JSON.parse(r.outline || '[]'), persp: JSON.parse(r.persp || 'null') };
@@ -753,7 +755,7 @@ const RESOURCES = {
     // da popravek načrta ne bi izbrisal QR kode s papirja. issued_at določi strežnik ob izdaji.
     fields: ['project_id', 'measurement_id', 'title', 'system', 'length_cm', 'height_cm', 'post_spacing',
       'post_size', 'board_w', 'board_gap', 'board_dir', 'status', 'rev', 'rev_note', 'rev_log', 'segments',
-      'issued_at', 'notes'],
+      'issued_at', 'notes', 'area_m2', 'outline'],
     required: ['title'],
     label: 'načrt',
     join: `SELECT d.*, p.title AS project_title FROM drawings d LEFT JOIN projects p ON p.id=d.project_id`,

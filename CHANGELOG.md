@@ -5,6 +5,22 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.56.0 — 29. 11. 2026
+**Meritve, drugi krog: vsak način merjenja mora dati isto številko kot model — tudi ko orisa ni.**
+
+- **Ograja po odsekih s terena (brez orisa).** Mere A 6 m + B 4 m + C 3 m so **dolžina ograje 13 m in 13 stebrov**. Prej je rezerva sestavila pravokotnik »najdaljša stranica × višina« in iz 13 m naredila **20 m** (višino je štela dvakrat), iz enega samega odseka 9 m pa 20,2 m.
+- **Fotografija z dvema odsekoma** (18 m + 1,1 m) ali s celim okvirjem je **pogled od strani**: 18 m, 16 stebrov — ne več obseg 19,1 m s 17 stebri. Navpični odseki (≈ višina) se prepoznajo in izločijo iz dolžine.
+- **Podvojena končna točka orisa** (uporabnik klikne nazaj na začetek) je delala stranico dolžine 0 — iz nje fantomski steber in kot 180°. Zdaj se točka izloči: koti so 90 · 90 · 90 · 90°, število stebrov in obseg pa enaka kot brez nje.
+- **Ozek panel 0,5 × 1,1 m:** dolžina je **0,5 m in 2 stebra** (prej 1,1 m in 4 stebri, ker je bila za dolžino vzeta višina).
+- **Stare izmere** imajo osnovo količin shranjeno kot »obseg«, čeprav je oris pogled od strani — zato je demo izmera »Ograja – Hočevar« kazala **10,18 m namesto 4,08 m**. Ob odprtju se osnova preklopi na dolžino, na listu in v urejevalniku pa piše, kaj je bilo storjeno, z gumbom **Vrni obseg** (izrecna izbira ostane mogoča).
+- **Izmera samo z dolžino in višino** (zajem s terena brez fotografije) ni imela ne orisa ne odsekov → list je bil **prazen**. Zdaj se iz shranjenih mer nariše pravokotnik: 4,25 m, 5 stebrov.
+- **Seznam izmer je računal drugače kot urejevalnik** (baza ima `height_cm` / `post_spacing`, izračun bere `height` / `spacing`), zato so kartice kazale 10,18 m in 38,2 m. Zdaj ima seznam isto stanje kot urejevalnik (`sheetState`) in iste številke.
+- **Osnova količin se ni izrisala brez orisa** — pri ograji po odsekih ali samo z merama ni bilo videti ne osnove ne števila stebrov. Zdaj se izriše vedno.
+- **Nosilci terase pri L-orisu:** model pozna le pravokotnik, zato se metrina prerazporedi po dejanski površini (8,25 m² izreza → **22,69 m** nosilcev, ne 33 m za 12 m²); opis pove »11 kos prečno, po površini«, pravokotna terasa ostane pri 33 m = model.
+- **Opis postavke na A4** je bil odrezan pri 46 znakih — »odseki A 6 m + B« brez konca. Zdaj gre v dve vrstici in je viden v celoti.
+- **Shranjevanje izmere zapiše tudi dolžino** (`length_cm` je bila doslej vedno 0, razen pri zajemu s terena).
+- **Preverjeno:** `tests/v356.test.js` (odseki 13 m/13 stebrov, en odsek 9 m, fotografija 18 m/16 stebrov, podvojena točka, ozek panel, stara izmera 4,08 m + obvestilo + 5 stebrov, izmera samo z merama 4,25 m/5 stebrov, kartice brez podvojenih dolžin, terasa L 22,69 m napram 33 m, celoten opis na listu), `tests/v355.test.js` in ostalih **19 izdajnih testov zelenih**, `pg-smoke` **152 ✔ / 0 ✘**. Risbe nespremenjene — vse 3 konstrukcije imajo **enak SHA-256** scene (`e0cebe02…`, `72fb0e33…`, `d82a7520…`), `stale: false`.
+
 ## v3.55.0 — 29. 11. 2026
 **Meritve: izračun se mora ujemati z risbo, razrezom in modelom — zdaj se tudi res.**
 

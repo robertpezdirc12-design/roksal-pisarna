@@ -112,13 +112,17 @@ async function renderMeasure() {
     }
     list.innerHTML = `<div class="grid-cards">${rows.map((m) => {
       const segs = m.segments || [];
-      const geo = measureGeo(m);
+      const sState = sheetState(m);
+      const geo = measureGeo(sState);
       const maxL = geo ? geo.maxSideCm || geo.widthCm : 0;
+      // v3.56: pri pogledu od strani kartica ne sme kazati višine kot dolžine
+      const elev = looksLikeElevation(sState, geo) || !!(geo && geo.frameElevation);
+      const shownL = elev ? elevLenCm(sState, geo) : maxL;
       const kLabel = (MEASURE_KINDS[m.kind] || MEASURE_KINDS.ograja).label;
       return `<div class="measure-card">
         <div class="thumb-m" style="background-image:url('${m.image ? 'x' : ''}')">
           ${m.image ? `<img src="${esc(m.image)}" alt="fotografija balkona" />` : `<span class="muted">brez fotografije</span>`}
-          ${maxL ? `<span class="pill">${fmtCm(maxL)}</span>` : ''}
+          ${shownL ? `<span class="pill">${fmtCm(shownL)}</span>` : ''}
           ${geo && geo.areaM2 && (MEASURE_KINDS[m.kind] || {}).area ? `<span class="pill" style="bottom:auto;top:10px">${num(geo.areaM2)} m²</span>` : ''}
         </div>
         <div class="mc-body">
@@ -126,7 +130,7 @@ async function renderMeasure() {
           <div class="muted" style="font-size:12.5px">${esc(m.project_title || 'Brez projekta')}</div>
           <div class="mc-meta">
             <span>${icon('box', 13)} ${kLabel}</span>
-            <span>${icon('ruler', 13)} ${geo ? (m.kind === 'ograja' ? `${num((measureBasis(m, geo) === 'obseg' ? geo.perimCm : maxL) / 100)} m` : fmtCm(maxL)) : 'brez orisa'}</span>
+            <span>${icon('ruler', 13)} ${geo ? (m.kind === 'ograja' ? `${num((sheetBasis(sState, geo) === 'obseg' ? geo.perimCm : shownL) / 100)} m` : fmtCm(maxL)) : 'brez orisa'}</span>
             ${accuracyBadge(m.accuracy_pct, m.checked_at)}
             ${geo && geo.areaM2 && (MEASURE_KINDS[m.kind] || {}).area ? `<span>${icon('layers', 13)} ${num(geo.areaM2)} m²</span>` : ''}
           </div>
@@ -212,6 +216,7 @@ function openMeasureEditor(sheet) {
     outline: (sheet?.outline || []).map((p) => ({ ...p })),
     kind: k0,
     height: Number(sheet?.height_cm) || kindCfg(k0).defaultHeight,
+    lengthCm: Number(sheet?.length_cm) || 0,   // v3.56: rezerva, ko ni ne orisa ne odsekov
     spacing: Number(sheet?.post_spacing) || kindCfg(k0).spacing,
     boardDir: sheet?.board_dir || 'vzdolz',
     // v3.55: prazno = samodejno (iz oblike orisa); izrecna izbira uporabnika ostane
@@ -240,6 +245,17 @@ function openMeasureEditor(sheet) {
     project_id: sheet?.project_id || '',
     notes: sheet?.notes || '',
   };
+
+  // v3.56: stare izmere imajo osnovo shranjeno kot »obseg«; če je oris pogled od
+  // strani, je to podvojilo dolžino (18 m → 38,2 m). Ob odprtju preklopimo na
+  // dolžino in to povemo — uporabnik lahko z enim klikom vrne obseg.
+  try {
+    const g0 = measureGeo(st);
+    if (st.lengthBasis === 'obseg' && g0 && looksLikeElevation(st, g0)) {
+      st.lengthBasis = '';
+      st.basisNotice = true;
+    }
+  } catch (e) { /* pusti kot je */ }
 
   const body = `
     <div class="measure-grid">
@@ -945,6 +961,9 @@ function openMeasureEditor(sheet) {
   function renderOutlineInfo() {
     const box = m.querySelector('#outline-info');
     const geo = measureGeo(st);
+    // v3.56: osnova količin se je risala samo ob orisu — pri ograji, izmerjeni
+    // po odsekih ali samo z dolžino in višino, je ni bilo nikoli (brez stebrov)
+    renderBasis();
     if (!st.outline.length) {
       box.innerHTML = `<div style="padding:10px 18px;color:var(--muted);font-size:13px">
         Ni orisa. Izberite <b>Oris</b> in klikajte po vogalih ali <b>Pravokotnik</b> za dva klika.</div>`;
@@ -1015,11 +1034,19 @@ function openMeasureEditor(sheet) {
           <input type="radio" name="basis" value="najdaljsa" ${run.basis === 'najdaljsa' ? 'checked' : ''} />
           po najdaljši stranici — <b>${num((geo.maxSideCm || 0) / 100)} m</b></label>
       </div>
-      ${run.elevation ? `<div class="basis-auto">Oris je pogled od strani: višina ${num(Number(st.height) / 100)} m se ujema s krajicama, zato štejemo <b>dolžino ${num((geo.maxSideCm || 0) / 100)} m</b> — obseg bi višino štel dvakrat (${num(geo.perimCm / 100)} m).</div>` : ''}
+      ${run.elevation ? `<div class="basis-auto">Oris je pogled od strani: višina ${num(Number(st.height) / 100)} m se ujema s krajicama, zato štejemo <b>dolžino ${num(elevLenCm(st, geo) / 100)} m</b> — obseg bi višino štel dvakrat (${num(geo.perimCm / 100)} m).</div>` : ''}
+      ${st.basisNotice ? `<div class="basis-auto basis-fix">Shranjena osnova je bila <b>obseg</b> (${num(geo.perimCm / 100)} m), oris pa je pogled od strani — količine smo preklopili na dolžino <b>${num(elevLenCm(st, geo) / 100)} m</b>. <button type="button" class="link-btn" data-basis-back>Vrni obseg</button></div>` : ''}
       <div class="basis-note">Stebri: <b>${run.posts} kos</b> · ${run.basis === 'obseg' && geo.sidesInfo.length > 1
         ? 'po odsekih, vogal med odsekoma šteje enkrat'
         : 'enakomerno po dolžini'} · razmik ${Math.round(run.spacing)} cm</div>
     </div>`;
+    const back = box.querySelector('[data-basis-back]');
+    if (back) back.addEventListener('click', () => {
+      st.basisNotice = false;
+      st.lengthBasis = 'obseg';
+      renderBasis(); renderDrawing();
+      toast('Osnova količin: obseg odsekov.', 'ok');
+    });
     box.querySelectorAll('input[name="basis"]').forEach((inp) => inp.addEventListener('change', () => {
       if (typeof snapshot === 'function') snapshot();
       st.lengthBasis = inp.value === 'najdaljsa' ? 'najdaljsa' : 'obseg';
@@ -1363,6 +1390,13 @@ function openMeasureEditor(sheet) {
       height_cm: st.height,
       post_spacing: st.spacing,
       persp: st.persp || null,
+      // v3.56: dolžina se je shranjevala kot 0 (razen pri zajemu s terena); brez
+      // nje je bil list pri izmerah brez orisa prazen
+      length_cm: (() => {
+        const g2 = measureGeo(st);
+        const r2 = st.kind === 'ograja' && g2 ? fenceRun(st, g2) : null;
+        return Math.round(r2 ? r2.L : (g2 ? (g2.widthCmBbox || g2.maxSideCm || 0) : (Number(st.lengthCm) || 0))) || 0;
+      })(),
       length_basis: st.lengthBasis,
       accuracy_pct: (() => { const cs = checkStat(st); return cs && cs.ok ? cs.devPct : 0; })(),
       checked_at: (() => { const cs = checkStat(st); return cs && cs.ok ? todayStamp() : ''; })(),
@@ -1414,9 +1448,24 @@ function openMeasureEditor(sheet) {
 // ── geometrija iz orisa ─────────────────────────────────────────────────────
 function measureGeo(st) {
   const scale = Number(st.scale) || 0;
-  const pts = (st.outline || []).filter((p) => p && isFinite(p.x) && isFinite(p.y));
+  const rawPts = (st.outline || []).filter((p) => p && isFinite(p.x) && isFinite(p.y));
 
   const pl = planeOf(st);
+  // v3.56: če se zadnja točka vrne na prvo (uporabnik klikne nazaj na začetek),
+  // je oris imel stranico dolžine 0 — iz nje je nastal fantomski steber in kot 180°
+  const dedupe = (arr) => {
+    const out = [];
+    arr.forEach((p) => {
+      const last = out[out.length - 1];
+      if (!last || Math.hypot(p.x - last.x, p.y - last.y) > 1) out.push(p);
+    });
+    if (out.length > 2) {
+      const a = out[0], z = out[out.length - 1];
+      if (Math.hypot(a.x - z.x, a.y - z.y) <= 1) out.pop();
+    }
+    return out;
+  };
+  const pts = dedupe(rawPts);
   if (pts.length >= 3 && (pl || scale)) {
     const cm = pl ? pts.map((p) => applyH(pl.H, p)).filter(Boolean) : pts.map((p) => ({ x: p.x / scale, y: p.y / scale }));
     let area = 0;
@@ -1475,10 +1524,61 @@ function measureGeo(st) {
     };
   }
 
+  // v3.56: ograja, izmerjena po odsekih (A + B + C na terenu, brez orisa).
+  // Prej je rezerva sestavila pravokotnik najdaljša × višina in iz 13 m naredila
+  // 20 m (višino je štela dvakrat) ter 10 stebrov namesto 13.
+  const realSeg = (st.segments || []).filter((s) => !s.ref);
+  if (st.kind === 'ograja' && realSeg.length) {
+    const H0 = Number(st.height) || 0;
+    const vals = realSeg.map((x) => Math.round(cmOf(x, scale, st) * 10) / 10).filter((v) => v > 0);
+    if (vals.length) {
+      // če so med odseki tudi navpične stranice pogleda (≈ višina), se izločijo:
+      // 18 m + 1,1 m + 18 m + 1,1 m je pogled od strani, ne obseg 38,2 m
+      const tol = Math.max(3, H0 * 0.05);
+      const isTall = (v) => H0 > 0 && Math.abs(v - H0) <= tol;
+      // 18 m + 1,1 m (dva odseka) ali 18 + 1,1 + 18 + 1,1 (štirje): polovica
+      // odsekov je višina, zato gre za pogled od strani
+      const tallCount = vals.filter(isTall).length;
+      const frame = H0 > 0 && vals.length % 2 === 0 && tallCount >= 1 && tallCount === vals.length / 2;
+      const run = frame ? vals.filter((v) => !isTall(v)) : vals;
+      const LBL2 = 'ABCDEFGHIJKL';
+      const perimCm = run.reduce((a, b) => a + b, 0);
+      const w = Math.max(...run);
+      return {
+        cm: [], sides: run,
+        sidesInfo: run.map((v, i) => ({ label: (realSeg[i] && realSeg[i].label) || LBL2[i] || `S${i + 1}`, cm: v, angle: null })),
+        areaCm2: 0, areaM2: 0,
+        widthCm: w, heightCm: H0, widthCmBbox: w, depthCmBbox: H0,
+        maxSideCm: w, perimCm,
+        minX: 0, minY: 0, maxX: w, maxY: H0,
+        frameElevation: frame, source: 'segments',
+      };
+    }
+  }
+
   // rezerva: meritve (najdaljša vodoravna in navpična)
   const real = (st.segments || []).filter((s) => !s.ref);
   const horiz = real.filter((s) => Math.abs(s.x2 - s.x1) >= Math.abs(s.y2 - s.y1));
   const vert = real.filter((s) => Math.abs(s.y2 - s.y1) > Math.abs(s.x2 - s.x1));
+  // v3.56: izmere, shranjene samo z dolžino in višino (zajem s terena brez
+  // fotografije) — prej je bil list prazen, ker ni bilo ne orisa ne odsekov
+  const Lm0 = Number(st.lengthCm) || 0;
+  const Hm0 = Number(st.height) || 0;
+  if (!horiz.length && Lm0 > 0 && Hm0 > 0) {
+    return {
+      cm: [{ x: 0, y: 0 }, { x: Lm0, y: 0 }, { x: Lm0, y: Hm0 }, { x: 0, y: Hm0 }],
+      sides: [Lm0, Hm0, Lm0, Hm0],
+      sidesInfo: [
+        { label: 'A', cm: Lm0, angle: 90 }, { label: 'B', cm: Hm0, angle: 90 },
+        { label: 'C', cm: Lm0, angle: 90 }, { label: 'D', cm: Hm0, angle: 90 },
+      ],
+      areaCm2: Lm0 * Hm0, areaM2: (Lm0 * Hm0) / 10000,
+      widthCm: Lm0, heightCm: Hm0, widthCmBbox: Lm0, depthCmBbox: Hm0,
+      maxSideCm: Math.max(Lm0, Hm0), perimCm: 2 * (Lm0 + Hm0),
+      minX: 0, minY: 0, maxX: Lm0, maxY: Hm0,
+      source: 'dims',
+    };
+  }
   if (!horiz.length || (!scale && !pl)) return null;
   const L = Math.max(...horiz.map((s) => cmOf(s, scale, st)));
   const D = vert.length ? Math.max(...vert.map((s) => cmOf(s, scale, st))) : Number(st.height) || 0;
@@ -1512,19 +1612,66 @@ function looksLikeElevation(st, geo) {
   if (!H || sides.length !== 4) return false;
   const tall = sides.filter((v) => Math.abs(v - H) <= Math.max(3, H * 0.05));
   const long = sides.filter((v) => v >= H * 2);
-  return tall.length === 2 && long.length === 2;
+  if (tall.length !== 2) return false;
+  if (long.length === 2) return true;
+  // v3.56: ozek panel (npr. 0,5 × 1,1 m) — dve stranici sta višina, drugi dve
+  // sta enaki in precej krajši; brez tega je 0,5 m ograja dobila 4 stebre
+  const rest = sides.filter((v) => Math.abs(v - H) > Math.max(3, H * 0.05));
+  return rest.length === 2 && Math.abs(rest[0] - rest[1]) < 0.5 && rest[0] * 2 <= H;
+}
+// v3.56: vrstica iz baze ima height_cm / post_spacing / length_cm, measureGeo pa
+// bere height / spacing — zato je seznam izmer računal drugače kot urejevalnik
+// (kazal je 10,18 m in 38,2 m tam, kjer je urejevalnik pravil 4,08 m in 18 m).
+function sheetState(sheet) {
+  const k = (sheet && sheet.kind) || 'ograja';
+  const cfg = MEASURE_KINDS[k] || MEASURE_KINDS.ograja;
+  return {
+    kind: k,
+    scale: Number(sheet && sheet.scale) || 0,
+    segments: ((sheet && sheet.segments) || []).map((x) => ({ ...x })),
+    outline: ((sheet && sheet.outline) || []).map((x) => ({ ...x })),
+    height: Number(sheet && sheet.height_cm) || cfg.defaultHeight,
+    spacing: Number(sheet && sheet.post_spacing) || cfg.spacing,
+    lengthCm: Number(sheet && sheet.length_cm) || 0,
+    persp: sheet && sheet.persp && Array.isArray(sheet.persp.quad) ? sheet.persp : null,
+    boardDir: (sheet && sheet.board_dir) || 'vzdolz',
+    lengthBasis: sheet && sheet.length_basis === 'najdaljsa' ? 'najdaljsa'
+      : (sheet && sheet.length_basis === 'obseg' ? 'obseg' : ''),
+  };
+}
+// v3.56: kartica v seznamu mora kazati isto osnovo kot urejevalnik — stare
+// izmere imajo shranjeno »obseg«, čeprav je oris pogled od strani
+function sheetBasis(st, geo) {
+  if (st && st.lengthBasis === 'obseg' && geo && looksLikeElevation(st, geo)) return 'najdaljsa';
+  return measureBasis(st, geo);
 }
 function measureBasis(st, geo) {
   if (st && st.lengthBasis === 'najdaljsa') return 'najdaljsa';
   if (st && st.lengthBasis === 'obseg') return 'obseg';
+  // odseki s fotografije: 18 m + 1,1 m + 18 m + 1,1 m (v3.56)
+  if (geo && geo.frameElevation) return 'najdaljsa';
   // ni izbire uporabnika: odloči oblika orisa
   return geo && looksLikeElevation(st, geo) ? 'najdaljsa' : 'obseg';
+}
+// v3.56: dolžina pri pogledu od strani = najdaljša VODORAVNA stranica (višina
+// se ne šteje). Uporabljata jo količine in merilni list, da se ne razideta.
+function elevLenCm(st, geo) {
+  const H = Number(st && st.height) || 0;
+  const tol = Math.max(3, H * 0.05);
+  const horiz = ((geo && geo.sidesInfo) || [])
+    .map((x) => Number(x.cm) || 0)
+    .filter((v) => v > 0 && (H <= 0 || Math.abs(v - H) > tol));
+  if (horiz.length) return Math.max(...horiz);
+  return (geo && (geo.maxSideCm || geo.widthCm)) || 0;
 }
 function fenceRun(st, geo) {
   if (!geo) return { basis: 'obseg', L: 0, sides: [], posts: 0 };
   const basis = measureBasis(st, geo);
   const sides = (geo.sidesInfo || []).filter((x) => Number(x.cm) > 0);
-  const L = basis === 'obseg' && geo.perimCm ? geo.perimCm : (geo.maxSideCm || geo.widthCm || 0);
+  // v3.56: pri pogledu od strani je dolžina vodoravna stranica — prej je ozek
+  // panel 0,5 × 1,1 m dobil »dolžino« 1,1 m (višino) namesto 0,5 m
+  const elev = looksLikeElevation(st, geo) || (geo && geo.frameElevation);
+  const L = basis === 'obseg' && geo.perimCm ? geo.perimCm : (elev ? elevLenCm(st, geo) : (geo.maxSideCm || geo.widthCm || 0));
   const spacing = Math.max(40, Number(st.spacing) || 120);
   const closed = geo.source === 'outline';   // obris je sklenjen (tloris okoli objekta)
   // stebri: po odsekih. Pri sklenjenem orisu je vogal skupen dvema stranicama in
@@ -1533,7 +1680,7 @@ function fenceRun(st, geo) {
   const posts = basis === 'obseg' && sides.length > 1
     ? sides.reduce((a, x) => a + Math.max(1, Math.ceil(x.cm / spacing)), 0) + (closed ? 0 : 1)
     : Math.max(2, Math.ceil(L / spacing) + 1);
-  return { basis, L, sides, posts, spacing, elevation: looksLikeElevation(st, geo) };
+  return { basis, L, sides, posts, spacing, elevation: elev };
 }
 // v3.55: koti so bili izračunani, a se niso nikjer videli. Na merilnem listu
 // so v vrstici »Obseg« (npr. 56,00 m · koti 90·90·90·90°), v urejevalniku pa
@@ -1625,11 +1772,19 @@ const KIND_BOQ = {
     // nosilci ležijo PREČNO na deske: razmik teče po dolžini, nosilec po globini
     const joistCount = (m && m.joistCount) || (Math.floor((Number(g.widthCmBbox) || 0) / spacingCm) + 1);
     const depthM = (Number(g.depthCmBbox) || Number(st.height) || 0) / 100;
-    const joistM = Math.round(joistCount * depthM * 100) / 100;
+    // v3.56: model pozna le pravokotnik — pri L-orisu se metrina nosilcev
+    // prerazporedi po dejanski površini (prej je 8,25 m² terasa dobila nosilce
+    // za 12 m²: 33 m namesto 23 m)
+    const bboxM2 = ((Number(g.widthCmBbox) || 0) / 100) * depthM;
+    const share = bboxM2 > 0 && A > 0 ? Math.min(1, A / bboxM2) : 1;
+    const joistM = Math.round(joistCount * depthM * share * 100) / 100;
     return {
       rows: [
         { desc: 'WoodCore deska za teraso 150×25 (m², +8 %)', qty: A * 1.08, unit: 'm²', price: 98 },
-        { desc: `Nosilci 50×30 (m) · ${joistCount} × ${String(depthM.toFixed(2)).replace('.', ',')} m prečno`, qty: joistM, unit: 'm', price: 6.2 },
+        { desc: share < 0.999
+          ? `Nosilci 50×30 (m) · ${joistCount} kos prečno, po površini`
+          : `Nosilci 50×30 (m) · ${joistCount} × ${String(depthM.toFixed(2)).replace('.', ',')} m prečno`,
+          qty: joistM, unit: 'm', price: 6.2 },
         { desc: 'Distančniki, vijaki, letve (komplet)', qty: Math.max(1, Math.ceil(A / 6)), unit: 'komplet', price: 39 },
         { desc: 'Robna deska in zaključni rob (m)', qty: (g.perimCm || 0) / 100, unit: 'm', price: 12.5 },
         { desc: 'Montaža terase (m²)', qty: A, unit: 'm²', price: 25 },
@@ -1803,9 +1958,13 @@ function buildSheetSvg(st) {
     el += `<text x="${right.x + 10}" y="${qY + 40}" ${F} font-size="10" fill="#a8a29a">Ni podatkov — obrišite obris ali označite mere.</text>`;
   } else {
     rows.forEach((r, i) => {
-      const y = qY + 34 + i * 26;
-      el += `<line x1="${right.x + 8}" y1="${y + 8}" x2="${right.x + right.w - 8}" y2="${y + 8}" stroke="#f5f2ee"/>`;
-      el += `<text x="${right.x + 10}" y="${y}" ${F} font-size="10" fill="${INK}">${esc(r.desc.slice(0, 46))}</text>`;
+      const y = qY + 32 + i * 26;
+      el += `<line x1="${right.x + 8}" y1="${y + 20}" x2="${right.x + right.w - 8}" y2="${y + 20}" stroke="#f5f2ee"/>`;
+      // v3.56: daljši opis (npr. »odseki A 6 m + B 4 m + C 3 m«) se prej ni videl,
+      // ker je bil odrezan pri 46 znakih — zdaj gre v dve vrstici
+      const dl = wrapText(r.desc, 52);
+      el += `<text x="${right.x + 10}" y="${y}" ${F} font-size="9.6" fill="${INK}">${esc(dl[0] || '')}</text>`;
+      if (dl[1]) el += `<text x="${right.x + 10}" y="${y + 10.5}" ${F} font-size="9.6" fill="${MUT}">${esc(dl[1])}</text>`;
       el += `<text x="${right.x + right.w - 10}" y="${y}" text-anchor="end" ${F} font-size="10" font-weight="700" fill="${INK}">${num(r.qty)} ${r.unit}</text>`;
     });
   }
@@ -1834,7 +1993,7 @@ function buildSheetSvg(st) {
     [(st.kind === 'ograja' && looksLikeElevation(st, geo)) ? 'Dolžina × višina' : 'Obseg',
       !geo ? '—'
         : (st.kind === 'ograja' && looksLikeElevation(st, geo))
-          ? `${num((geo.maxSideCm || 0) / 100)} m × ${num((Number(st.height) || geo.heightCm || 0) / 100)} m${anglesShort(geo)}`
+          ? `${num(elevLenCm(st, geo) / 100)} m × ${num((Number(st.height) || geo.heightCm || 0) / 100)} m${anglesShort(geo)}`
           : `${num(geo.perimCm / 100)} m${anglesShort(geo)}`],
     ['Najdaljša stranica', geo ? fmtCm(geo.maxSideCm) : '—'],
     // v3.55: osnova mora biti ENAKA tisti, po kateri so izračunane količine

@@ -1812,3 +1812,7 @@ body.touch-big .day-outbox { font-size: 15px; padding: 14px 16px; }
   .pwa-bar-t { flex: 1 1 calc(100% - 44px); }
   .pwa-bar .btn { height: 38px; flex: 1 1 0; }
 }
+
+/* v3.56: obvestilo, ko smo staro shranjeno osnovo (obseg) popravili v dolžino */
+.basis-fix { border-color: #fca5a5; background: #fef2f2; color: #7f1d1d; }
+.basis-fix button.link-btn { margin-left: 4px; padding: 0; border: 0; background: none; color: #b91c1c; font: inherit; text-decoration: underline; cursor: pointer; }

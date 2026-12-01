@@ -78,7 +78,24 @@ function crc32(b) {
   assert.ok(btn, 'v listu načrta ni gumba za Excel');
   const btnTx = (await btn.textContent()).trim();
   assert.ok(/Excel/i.test(btnTx), 'gumb ne omenja Excela: ' + btnTx);
-  const [dl] = await Promise.all([page.waitForEvent('download'), btn.click()]);
+  // v3.39: izvoz je zaklenjen, dokler kontrolni seznam »Pripravljeno za izdelavo«
+  // ni potrjen. Demo načrti so namenoma delni, zato tu potrdimo z obrazloženimi
+  // izjemami — enako kot pisarna v resnici.
+  let didConfirm = false;
+  let dl = await Promise.all([page.waitForEvent('download', { timeout: 2500 }).catch(() => null), btn.click()]).then((r) => r[0]);
+  if (!dl) {
+    didConfirm = true;
+    await page.waitForSelector('#ws-ready-save', { timeout: 8000 });
+    const inputs = await page.locator('[data-rk-input]').all();
+    assert.ok(inputs.length > 0, 'zaklep brez razloga za izjemo');
+    for (const i of inputs) await i.fill('preverjeno ob izdaji (test)');
+    await page.click('#ws-ready-save');
+    await page.waitForSelector('#ws-xlsx', { timeout: 15000 });
+    await page.waitForTimeout(800);
+    const dl2 = page.waitForEvent('download', { timeout: 20000 });
+    await page.click('#ws-xlsx');
+    dl = await dl2;
+  }
   const file = path.join(os.tmpdir(), 'roksal-test-' + Date.now() + '.xlsx');
   await dl.saveAs(file);
   const buf = fs.readFileSync(file);
@@ -144,6 +161,12 @@ function crc32(b) {
   console.log('  ✓ XML: vse zagrade usklajene, glava podjetja prisotna');
 
   assert.deepStrictEqual(errors, [], 'napake v konzoli: ' + errors.join(' | '));
+  // demo baza ostane čista: potrditev, ki jo je ta test vpisal, prekličemo
+  if (didConfirm) {
+    const lr = await fetch(BASE + '/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'rok@roksal.si', password: 'demo123' }) });
+    const lj = await lr.json().catch(() => ({}));
+    if (lj.token) await fetch(BASE + '/api/drawings/' + model.id + '/ready', { method: 'DELETE', headers: { Authorization: 'Bearer ' + lj.token } });
+  }
   fs.unlinkSync(file);
   await browser.close();
   console.log('\n✅ Excel z živimi formulami je veljavna datoteka in se ujema z izračunom');

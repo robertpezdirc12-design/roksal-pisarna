@@ -13,6 +13,18 @@ function pkT(x, y, text, size = 10, weight = '400', anchor = 'start', fill = PK_
 }
 
 // ── 1. naslovnica + indeks ──────────────────────────────────────────────────
+// v3.40: stanje načrta na vsaki strani paketa (osnutek / z izjemami / potrjeno)
+function pkStateLine(d, model) {
+  try { return 'Stanje: ' + (typeof wsPaperState === 'function' ? wsPaperState(d, model).title : 'neznano'); }
+  catch (e) { return 'Stanje: neznano'; }
+}
+function pkStateColor(d, model) {
+  try {
+    const k = typeof wsPaperState === 'function' ? wsPaperState(d, model).kind : 'draft';
+    return k === 'ok' ? '#166534' : k === 'skip' ? '#92400e' : '#b91c1c';
+  } catch (e) { return '#b91c1c'; }
+}
+
 function pkCoverSvg(ctx) {
   const W = 1120, H = 792;
   const e = [];
@@ -31,6 +43,8 @@ function pkCoverSvg(ctx) {
     ['Revizija paketa', ctx.rev ? `R${ctx.rev}` : '—'],
     ['Datum izdelave', ctx.date],
     ['Sestavil', ctx.by || 'Roksal'],
+    // v3.40: paket pove, ali so načrti potrjeni za izdelavo
+    ['Pripravljenost načrtov', ctx.readyLine || '—'],
   ];
   e.push(`<rect x="40" y="232" width="520" height="${22 + rows.length * 24}" fill="#fcfbf9" stroke="${PK_LINE}"/>`);
   rows.forEach(([k, v], i) => {
@@ -77,6 +91,7 @@ function pkBomSvg(d, model, opt = {}) {
   e.push(`<rect x="16" y="16" width="${W - 32}" height="${H - 32}" fill="none" stroke="${PK_LINE}" stroke-width="1.5"/>`);
   e.push(pkT(34, 52, 'KOSOVNICA IN RAZREZ', 17, '700'));
   e.push(pkT(34, 70, `${d.title || 'načrt'} · R${rev}`, 11, '400', 'start', PK_MUT));
+  e.push(pkT(34, 84, pkStateLine(d, model), 9, '700', 'start', pkStateColor(d, model)));
   e.push(pkT(W - 34, 44, 'ROKSAL d.o.o. · WPC WOODCORE', 12, '700', 'end', PK_ACC));
   e.push(`<line x1="16" y1="84" x2="${W - 16}" y2="84" stroke="${PK_LINE}"/>`);
 
@@ -156,6 +171,7 @@ function pkMountSvg(d, model, opt = {}) {
   e.push(`<rect x="16" y="16" width="${W - 32}" height="${H - 32}" fill="none" stroke="${PK_LINE}" stroke-width="1.5"/>`);
   e.push(pkT(34, 52, 'MONTAŽNA SHEMA', 17, '700'));
   e.push(pkT(34, 70, `${d.title || 'načrt'} · R${Number(d.rev) || 1}`, 11, '400', 'start', PK_MUT));
+  e.push(pkT(34, 84, pkStateLine(d, model), 9, '700', 'start', pkStateColor(d, model)));
   e.push(pkT(W - 34, 44, 'ROKSAL d.o.o. · WPC WOODCORE', 12, '700', 'end', PK_ACC));
   e.push(`<line x1="16" y1="84" x2="${W - 16}" y2="84" stroke="${PK_LINE}"/>`);
 
@@ -246,6 +262,14 @@ async function openTechPack(projectId, opts = {}) {
     try { const sh = await api(`/drawings/${d.id}/share`, { method: 'POST', body: {} }); links[d.id] = sh.url; } catch (e) { links[d.id] = ''; }
   }
 
+  // v3.40: povzetek pripravljenosti za naslovnico
+  let readyLine = '—';
+  try {
+    const states = drawings.map((d) => (typeof wsPaperState === 'function' ? wsPaperState(d, wsCompute(d)).kind : 'draft'));
+    const ok = states.filter((k) => k === 'ok' || k === 'skip').length;
+    readyLine = states.length ? `${ok} od ${states.length} načrtov potrjenih za izdelavo` : 'brez načrtov';
+  } catch (e) { readyLine = 'ni mogoče preveriti'; }
+
   const pages = [];
   const index = [];
   let n = 0;
@@ -308,6 +332,7 @@ async function openTechPack(projectId, opts = {}) {
     rev,
     date: (typeof todayStamp === 'function') ? todayStamp() : new Date().toISOString().slice(0, 10),
     by: (S.user && S.user.name) || 'Roksal',
+    readyLine,
     index,
     link: drawings.length ? links[drawings[0].id] : '',
   });

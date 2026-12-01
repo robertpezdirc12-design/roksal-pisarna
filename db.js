@@ -205,6 +205,7 @@ CREATE TABLE IF NOT EXISTS drawings (
   public_token TEXT NOT NULL DEFAULT '',
   issued_at TEXT NOT NULL DEFAULT '',
   ready TEXT NOT NULL DEFAULT '',
+  snapshot TEXT NOT NULL DEFAULT '',
   notes TEXT DEFAULT '',
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -1263,6 +1264,13 @@ function seedReturns() {
     console.log('✓ Demo vračilo materiala (čaka na knjiženje)');
   } catch (e) { console.warn('demo vračilo materiala:', e.message); }
 }
+
+// migracija v3.40: nespremenljiv posnetek izračuna ob izdaji (izvoz za delavnico
+// bere posnetek, ne živih podatkov — cene se medtem lahko spremenijo)
+try {
+  const dcols40 = db.prepare('PRAGMA table_info(drawings)').all().map((c) => c.name);
+  if (!dcols40.includes('snapshot')) db.exec("ALTER TABLE drawings ADD COLUMN snapshot TEXT NOT NULL DEFAULT ''");
+} catch (e) { console.error('migracija v3.40:', e.message); }
 
 // migracija v3.39: »pripravljeno za izdelavo« (kontrolni seznam pred razrezom)
 try {

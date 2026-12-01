@@ -119,6 +119,7 @@ const STATEMENTS = [
   `ALTER TABLE drawings ADD COLUMN IF NOT EXISTS public_token text DEFAULT ''`,
   `ALTER TABLE drawings ADD COLUMN IF NOT EXISTS issued_at text DEFAULT ''`,
   `ALTER TABLE drawings ADD COLUMN IF NOT EXISTS ready text DEFAULT ''`,
+  `ALTER TABLE drawings ADD COLUMN IF NOT EXISTS snapshot text DEFAULT ''`,
 ];
 
 (async () => {

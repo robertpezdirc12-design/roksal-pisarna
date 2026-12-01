@@ -5,6 +5,18 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.40.0 — 29. 11. 2026
+**Žig stanja na vsakem listu in nespremenljiv posnetek izračuna ob potrditvi.**
+
+- **Na papirju piše, ali se sme rezati.** Doslej je risba poznala le »izdano / ni izdano«; zdaj nosi stanje iz kontrolnega seznama: **`OSNUTEK — NI POTRJENO ZA IZDELAVO`** (rdeče), **`POTRJENO Z IZJEMAMI · Rn`** (rumeno, z razlogi izjem) ali **`POTRJENO ZA IZDELAVO · Rn`** (zeleno, s kdaj/kdo in opombo, da so podatki iz posnetka ob potrditvi). Enako piše na listi razreza (trak čez vrh), na **vsaki nalepki kosa** (`R2 · POTRJENO ZA IZDELAVO`, oz. `NE REZATI` pri osnutku) in v glavi **Excela in CSV** (stolpec »Stanje« + »Sprememba od izdaje«).
+- **Potrjeno je le tisto, kar je pisarna res potrdila.** Izpolnjene točke same po sebi še niso potrditev — načrt z lepimi podatki, ki ga nihče ni potrdil, ostane osnutek. (To je bilo med razvojem napačno in je zdaj pokrito s testom.)
+- **Posnetek izračuna ob potrditvi:** `POST /api/drawings/:id/ready` poleg izjem shrani `snapshot` (model rezov, kosi, palice, masa, material in skupaj, revizija). Izvozi za delavnico (**lista razreza + nalepke, Excel, CSV, SVG**) se odslej delajo **iz posnetka**, ne iz živih podatkov — list, ki ga je delavec dobil, se ne more tiho spremeniti za njegovim hrbtom.
+- **Razlika se pokaže, ne skrije:** če se izračun od potrditve spremeni (cene, količine), predogled in list razreza izpišeta `Podatki so se od izdaje spremenili: Material (€) 2.810 → 2.930 · izdano stanje Rn`, izvoz pa ostane pri izdanem stanju. Za novo stanje je treba izdati novo revizijo.
+- **Posnetek ne preživi spremembe načrta:** nova revizija, sprememba mere/sistema ali `DELETE /ready` izbrišeta potrditev **in** posnetek — ni možnosti, da bi list nosil žig za mere, ki ne veljajo več. Posnetek, ki ni za trenutno revizijo, se ne uporabi (`wsSnapshot` preveri `rev`).
+- **Strežnik ne zaupa odjemalcu:** posnetek brez `model.bars` je zavrnjen (400, »Posnetek izračuna je pomanjkljiv…«), večji od 400 kB prav tako (413). Nov stolpec `drawings.snapshot` (SQLite migracija v3.40, `pg-schema.sql`, `scripts/pg-migrate.js`).
+- **Tehnični paket in naslovnica:** vrstica **»Pripravljenost načrtov«** (npr. »0 od 1 načrtov potrjenih za izdelavo«) in stanje na vsakem načrtu v kosovnici in shemi — paket, ki gre stranki ali na mizo, pove, ali je kaj od tega že potrjeno.
+- **Preverjeno:** nov `tests/v340.test.js` (posnetek se shrani/zavrne/počisti, žig v treh stanjih, nalepke, CSV glava, zaznana razlika pri spremenjeni ceni) in posodobljen `tests/excel-formule.test.js` (izvoz odklene kontrolni seznam z obrazloženimi izjemami, kot v resnici).
+
 ## v3.39.0 — 1. 12. 2026
 **UPN QR na računu in opominu, kontrolni seznam »pripravljeno za izdelavo«, dopolnjen meritveni list.**
 

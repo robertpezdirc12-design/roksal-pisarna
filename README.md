@@ -177,6 +177,18 @@ meter ali laser da številko; takšna mera dobi prednost in na listu oznako ✓)
 merilo in trak meritev. Podrobnosti in kaj smo prevzeli od ImageMeter, Photo Measures in pravil
 dimenzioniranja: `RAZISKAVA-meritve-UI.md`.
 
+### v3.40 — žig stanja na papirju in posnetek ob potrditvi
+
+* **Kdor dobi list v roke, vidi, ali sme rezati.** Risba, lista razreza, nalepke, Excel in CSV nosijo
+  stanje iz kontrolnega seznama: `OSNUTEK — NI POTRJENO ZA IZDELAVO`, `POTRJENO Z IZJEMAMI · Rn`
+  ali `POTRJENO ZA IZDELAVO · Rn` (z datumom, imenom in virom podatkov).
+* **Potrjeno je le potrjeno.** Izpolnjene točke seznama niso potrditev — načrt, ki ga pisarna ni
+  potrdila, ostane osnutek in to piše tudi na papirju.
+* **Posnetek izračuna ob potrditvi** (`drawings.snapshot`): izvozi za delavnico se delajo iz modela v
+  trenutku potrditve, ne iz živih podatkov. Če se cene ali količine medtem spremenijo, list to izpiše
+  (`Material (€) 2.810 → 2.930`), izvoz pa ostane pri izdanem stanju; za novo stanje je treba izdati
+  novo revizijo. Revizija ali sprememba mere počisti potrditev **in** posnetek.
+
 ### v3.39 — UPN QR na računu in opominu, »pripravljeno za izdelavo«, meritveni list
 
 * **UPN QR po standardu ZBS (`public/upn.js`).** Račun ima pod podatki o plačilu kodo, ki jo stranka

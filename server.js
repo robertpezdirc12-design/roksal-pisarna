@@ -1171,7 +1171,10 @@ for (const [key, cfg] of Object.entries(RESOURCES)) {
       }
       // v3.39: potrditev »pripravljeno za izdelavo« velja le za izdano geometrijo —
       // vsaka sprememba mere, sistema ali nova revizija jo razveljavi (nov kontrolni seznam).
-      if (changed.length || revUp) await dbq.run("UPDATE drawings SET ready='' WHERE id=?", existing.id);
+      if (changed.length || revUp) {
+        // potrditev in posnetek veljata le za izdano geometrijo
+        await dbq.run("UPDATE drawings SET ready='', snapshot='' WHERE id=?", existing.id);
+      }
       // nova revizija pomeni, da prejšnja izdaja ne velja več
       if (revUp) body.issued_at = '';
       // datum izdaje zapiše strežnik ob prehodu v »izdan«
@@ -1536,21 +1539,41 @@ app.post('/api/drawings/:id/ready', auth, guard('drawings', 'write'), async (req
     }
     clean[key] = reason.slice(0, 200);
   }
+  // v3.40: posnetek izračuna (model razreza, material, cene) ob potrditvi. Izvoz za
+  // delavnico bere POSNETEK, ne živih podatkov — sicer bi delavnica po spremembi cene
+  // dobila drugačno listo kot pisarna. Izračun nastane v brskalniku (strežnik ne pozna
+  // modela rezov), zato strežnik preveri le obliko in velikost ter zabeleži kdo/kdaj.
+  const snapIn = body.snapshot && typeof body.snapshot === 'object' ? body.snapshot : null;
+  let snapshotJson = '';
+  if (snapIn) {
+    if (!snapIn.model || typeof snapIn.model !== 'object' || !snapIn.model.bars) {
+      return res.status(400).json({ error: 'Posnetek izračuna je pomanjkljiv — izvoz brez modela rezov ne bi bil verodostojen.' });
+    }
+    const raw = JSON.stringify(snapIn);
+    if (raw.length > 400000) {
+      return res.status(413).json({ error: 'Posnetek izračuna je prevelik (več kot 400 kB) — načrt je treba razdeliti.' });
+    }
+    snapshotJson = raw;
+  }
   const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
   const ready = { at: now, by: (req.user && req.user.name) || '', skips: clean };
-  await dbq.run('UPDATE drawings SET ready=?, updated_at=? WHERE id=?',
-    JSON.stringify(ready), now, d.id);
+  await dbq.run('UPDATE drawings SET ready=?, snapshot=?, updated_at=? WHERE id=?',
+    JSON.stringify(ready), snapshotJson, now, d.id);
   const izjeme = Object.keys(clean).length;
   await logActivity(req.user, `potrdi, da je načrt »${d.title}« pripravljen za izdelavo` +
     (izjeme ? ` (izjeme: ${Object.keys(clean).join(', ')})` : ' (brez izjem)'));
-  res.status(201).json({ ok: true, ready });
+  res.status(201).json({
+    ok: true,
+    ready,
+    snapshot: snapshotJson ? { at: now, by: ready.by, rev: Number(d.rev) || 1 } : null,
+  });
 });
 
 // preklic potrditve (npr. ko se delo vrne v pripravo)
 app.delete('/api/drawings/:id/ready', auth, guard('drawings', 'write'), async (req, res) => {
   const d = await dbq.get('SELECT * FROM drawings WHERE id=?', req.params.id);
   if (!d) return res.status(404).json({ error: 'Načrt ni najden.' });
-  await dbq.run("UPDATE drawings SET ready='', updated_at=? WHERE id=?",
+  await dbq.run("UPDATE drawings SET ready='', snapshot='', updated_at=? WHERE id=?",
     new Date().toISOString().slice(0, 19).replace('T', ' '), d.id);
   await logActivity(req.user, `prekliče pripravljenost za izdelavo načrta »${d.title}«`);
   res.json({ ok: true });

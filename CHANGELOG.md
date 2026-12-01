@@ -5,6 +5,14 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.58.1 — 29. 11. 2026
+**Test zasedenosti naročilnic ne more več tiho ustvariti naročilnice.**
+
+- V CI je test `purchase-busy-ui` padel tako, da je v modalu stala **ustvarjena naročilnica NAR-2026-019** namesto opozorila o zasedenosti: aplikacija je tisti tek izvajala v **lokalnem načinu** (`S.localMode`), zato zahteva ni šla skozi prestreznik in 503 se ni zgodil. Test je bil takrat »zelen po naključju« oziroma nerazumljivo rdeč.
+- Zdaj test pred začetkom preveri živo povezavo (`S.token`, `!S.localMode`), ob neuspehu enkrat osveži stran in šele nato sporoči jasno napako — brez skritega pisanja v lokalno bazo.
+- Klik na »Preverjam in ustvarjam …« se ponovi, če modal še ni pripet (isti vzorec kot pri `purchase-create-ui`): **4/4 zaporednih ponovitev**.
+- Aplikacijska koda nespremenjena glede na v3.58.0.
+
 ## v3.58.0 — 29. 11. 2026
 **Meritev po odsekih: kontrolna mera, manjkajoča višina in podvojena linija.**
 

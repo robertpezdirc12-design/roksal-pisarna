@@ -19,6 +19,16 @@ const BASE = process.env.BASE || 'http://127.0.0.1:3000';
       if (calls.length === 3) return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Druga napaka' }) });
       return route.continue();
     });
+    // v3.58.1: test mora teči na pravem strežniku — če se aplikacija odloči za
+    // lokalno bazo (S.liveServer false), zahteve ne gredo skozi route in 503 se
+    // nikoli ne zgodi; test je takrat tiho ustvaril naročilnico (CI: »NAR-2026-019«).
+    // živa povezava: aplikacija ni v lokalnem/demo načinu in ima žeton seje
+    const live = async () => p.waitForFunction(() => typeof S !== 'undefined' && !!S.token && !S.localMode, null, { timeout: 15000 }).then(() => true).catch(() => false);
+    if (!await live()) {
+      await p.reload();
+      await p.waitForSelector('#sidebar');
+      if (!await live()) throw Error('Aplikacija ni v živi povezavi s strežnikom (S.localMode) — test bi tekel po lokalni bazi.');
+    }
     // v3.58: klik lahko pade, še preden je risba modala pripeta na dogodke
     // (test klikne hitreje kot človek) — pogoj ponovimo s ponovnim klikom,
     // aplikacija pa z istim ključem ne podvoji naročilnic.

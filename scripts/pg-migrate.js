@@ -118,6 +118,7 @@ const STATEMENTS = [
   // v3.14 — javna povezava na risbo (QR) in datum izdaje (zaklep mere)
   `ALTER TABLE drawings ADD COLUMN IF NOT EXISTS public_token text DEFAULT ''`,
   `ALTER TABLE drawings ADD COLUMN IF NOT EXISTS issued_at text DEFAULT ''`,
+  `ALTER TABLE drawings ADD COLUMN IF NOT EXISTS ready text DEFAULT ''`,
 ];
 
 (async () => {

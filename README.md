@@ -177,6 +177,39 @@ meter ali laser da številko; takšna mera dobi prednost in na listu oznako ✓)
 merilo in trak meritev. Podrobnosti in kaj smo prevzeli od ImageMeter, Photo Measures in pravil
 dimenzioniranja: `RAZISKAVA-meritve-UI.md`.
 
+### v3.39 — UPN QR na računu in opominu, »pripravljeno za izdelavo«, meritveni list
+
+* **UPN QR po standardu ZBS (`public/upn.js`).** Račun ima pod podatki o plačilu kodo, ki jo stranka
+  poskenira v mobilni banki: znesek, sklic `SI00 + zadnjih 8 cifer` in IBAN se vpišejo sami. Koda ima
+  **20 polj, ločenih z LF**, znesek v centih (11 cifer), rok `DD.MM.LLLL` in **kontrolno vsoto dolžin**
+  (3 cifre); zapisana je v **ISO-8859-2**, zato č/š/ž ostanejo en bajt in ime »Hočevar« pride pravilno.
+  Podatke prejemnika (ime, ulica, kraj, IBAN, banka, koda namena) vrne `GET /api/finance/config` iz okolja
+  (`COMPANY_STREET`, `COMPANY_CITY`, `COMPANY_IBAN`, `COMPANY_PURPOSE_CODE`) — nič ni trdo zapisano.
+  Dokler `COMPANY_IBAN` ni nastavljen, je v demu **preizkusni IBAN** (prestane mod 97), zato dokument nosi
+  opozorilo *»Preizkusni IBAN — koda ni za pravo plačilo.«*
+* **Znesek v kodi se ujema z zneskom na papirju.** S postavkami se koda izdela iz seštevka postavk, pri
+  avansu iz »za plačilo«, pri uvoženem računu brez postavk iz shranjenega zneska — tak dokument zdaj tudi
+  izpiše ta znesek z opombo, da razčlenitev DDV ni znana (prej je kazal 0,00 €).
+* **Opomin s QR.** V opomniku je gumb **Natisni opomin s QR**: A4 z besedilom stopnje, tabelo plačila in
+  kodo. Opomin še vedno **ne obračuna obresti** — to na dokumentu piše.
+* **Kontrolni seznam »Pripravljeno za izdelavo«.** Pred razrezom načrt dobi sedem točk: mere linije in
+  višine, pravila programa (R1–R6), kosi s kodami, povezava z naročilom in stranko, izmera ali kontrolna
+  mera, **vsota odsekov = skupna dolžina (±1 cm)** in izdana revizija. **Lista razreza, Excel in CSV so
+  zaklenjeni**, dokler seznam ni potrjen; točko, ki je ni mogoče izpolniti, je treba označiti **z razlogom**
+  (vsaj 5 znakov) — strežnik to preveri, zapiše kdo/kdaj in doda v dejavnost. Potrditev velja za eno izdajo:
+  sprememba mere, sistema ali nova revizija jo razveljavi (`POST`/`DELETE /api/drawings/:id/ready`).
+* **Meritveni list za ograjo** ima nove vrstice: način pritrditve (od zgoraj / na čelo plošče / stenska
+  konzola), **debeline slojev pri bočni montaži**, okapnica/žleb in kam se steka voda, **padec poda**,
+  **vagres / referenčna linija** in tabelo **fotografij detajlov, kjer je pri sliki zapisano, katero mero
+  potrjuje**; v kontrolnem seznamu lista so dodane štiri postavke (vsota odsekov, debeline slojev, padec,
+  fotografija ↔ mera).
+* **Preizkus, ki kodo res prebere:** `tests/upn-qr.test.js` in `tests/v339.test.js` dekodirata kodo s
+  **posnetka natisnjenega dokumenta** (jsQR) in primerjata znesek v kodi z zneskom na papirju; test
+  preveri tudi zaklep izvozov, izjemo brez razloga in razveljavitev ob novi reviziji.
+* **Omejitev:** oznake **ECI 4** v kodi ni (knjižnica qrcode-generator je ne zna zapisati) — bajti so
+  pravilni. Pred trditvijo »deluje v vseh bankah« je treba kodo preizkusiti v NLB Klik, OTP in Delavski
+  hranilnici; v seznamu stanja je zato funkcija označena kot **delno**.
+
 ### v3.38.1 — Popravek za PostgreSQL
 
 * **Ustvarjanje ponudbe v oblaku.** Na Neonu je `POST /api/quotes` vrnil 500

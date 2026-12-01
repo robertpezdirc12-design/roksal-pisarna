@@ -63,7 +63,7 @@
     };
   }
 
-  function company() { return (window.FIN && FIN.company) || { name: 'Roksal d.o.o.', iban: 'SI56 0000 0000 0000 000', bank: 'A Banka d.d.', phone: '04 201 55 20', email: 'info@roksal.si' }; }
+  function company() { return (window.FIN && FIN.company) || { name: 'Roksal d.o.o.', iban: 'SI52 2633 0001 2345 678', bank: 'A Banka d.d.', phone: '04 201 55 20', email: 'info@roksal.si' }; }
   function sklic(inv) { return 'SI00 ' + String(inv.number || '').replace(/[^0-9]/g, '').slice(-8); }
 
   function draftBody(level, inv) {
@@ -102,6 +102,95 @@
       '', pay, '', 'S spoštovanjem,',
     ]).concat(tail).join('\n');
   }
+  // ── v3.39: UPN QR na opominu ────────────────────────────────────────────────
+  // Stranka, ki račun plača po opominu, ima podatke v kodi — brez prepisovanja.
+  function qrBlock(inv, c, label) {
+    if (typeof UPN === 'undefined') return { html: '', warn: '' };
+    var p = UPN.payload({
+      amount: Number(inv.amount) || 0,
+      iban: c.iban,
+      reference: 'SI00' + String(inv.number || '').replace(/[^0-9]/g, '').slice(-8),
+      purposeCode: c.purposeCode || 'GDSV',
+      purpose: (label || 'Opomin') + ' ' + String(inv.number || ''),
+      dueDate: inv.due_date,
+      payerName: '',
+      payeeName: c.name,
+      payeeStreet: c.street || '',
+      payeeCity: c.city || '',
+    });
+    if (p.problems.length) {
+      return { html: '', warn: '<div class="warn">UPN QR ni izdelan: ' + esc(p.problems.join(' ')) + '</div>' };
+    }
+    var svg = UPN.qrSvg(p.text, 128);
+    if (!svg) return { html: '', warn: '' };
+    var ref = String(p.fields[15] || '');
+    var head = (ref.match(/^(SI\d\d|RF\d\d)/) || [])[0] || '';
+    var refShow = head ? head + ' ' + ref.slice(head.length) : ref;
+    return {
+      html: '<div class="upn">' + svg + '<div class="upn-t"><b>UPN QR</b>' +
+        '<span>Skenirajte s telefonom v mobilni banki — znesek, sklic in IBAN se vpišejo sami.</span>' +
+        '<span class="ref">Sklic ' + esc(refShow) + ' · ' + eur(Number(inv.amount) || 0) + '</span>' +
+        (c.ibanIsTest === false ? '' : '<span class="test">Preizkusni IBAN — koda ni za pravo plačilo.</span>') +
+        '</div></div>',
+      warn: '',
+    };
+  }
+
+  // natisljiv opomin (A4) — besedilo je isto kot v e-pošti, plačilo pa ima QR
+  function reminderHtml(level, inv, client) {
+    var c = company();
+    var meta = LEVELS.filter(function (l) { return l.level === level; })[0] || { label: 'Opomin' };
+    var qr = qrBlock(inv, c, level === 1 ? 'Opomin' : 'Opomin');
+    var lines = draftBody(level, inv).split('\n')
+      .filter(function (l) { return !/^(Znesek|Sklic|IBAN|Rok plačila|Račun):/.test(l); })
+      .join('\n');
+    return '<!doctype html><html lang="sl"><head><meta charset="utf-8" /><title>' +
+      esc(meta.label + ' — račun ' + inv.number) + '</title><style>' +
+      '*{box-sizing:border-box}body{margin:0;padding:24px;font:11pt/1.5 Inter,"Segoe UI",system-ui,sans-serif;color:#1c1917;background:#fff}' +
+      '.sheet{max-width:760px;margin:0 auto}.head{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #1f3d2b;padding-bottom:10px}' +
+      '.brand b{font-size:15pt;color:#1f3d2b}.brand div{font-size:8.5pt;color:#57534e}' +
+      '.doc b{display:block;font-size:15pt;text-align:right}.doc span{font-size:9pt;color:#57534e}' +
+      '.body{margin:18px 0 0;white-space:pre-wrap;font-size:10.5pt}' +
+      '.pay{width:100%;border-collapse:collapse;margin-top:16px;font-size:10pt}.pay td{padding:4px 6px;border-bottom:1px solid #e3ded7}' +
+      '.pay td:first-child{color:#57534e;width:34%}.pay .tot td{border-top:2px solid #1c1917;font-weight:800;font-size:11.5pt}' +
+      '.upn{display:flex;align-items:center;gap:10px;margin-top:14px;border:1px solid #e3ded7;border-radius:6px;padding:8px}' +
+      '.upn svg{width:34mm;height:34mm;flex:none}.upn-t{font-size:8pt;line-height:1.4;color:#57534e}' +
+      '.upn-t b{display:block;font-size:8.5pt;color:#1c1917}.upn-t span{display:block}.upn-t .ref{margin-top:2px;color:#78716c}' +
+      '.upn-t .test{color:#b45309}.warn{margin-top:8px;font-size:8pt;color:#b45309}' +
+      '.foot{margin-top:18px;font-size:8pt;color:#78716c;border-top:1px solid #e3ded7;padding-top:8px}' +
+      '.noprint{max-width:760px;margin:0 auto 12px;display:flex;gap:8px}' +
+      '.noprint button{font:inherit;padding:8px 14px;border-radius:8px;border:1px solid #d6d2cc;background:#fff;cursor:pointer}' +
+      '.noprint button.main{background:#1f3d2b;color:#fff;border-color:#1f3d2b}@media print{.noprint{display:none}body{padding:0}}' +
+      '</style></head><body><div class="noprint"><button class="main" onclick="window.print()">Natisni / shrani kot PDF</button>' +
+      '<button onclick="window.close()">Zapri</button></div><div class="sheet">' +
+      '<div class="head"><div class="brand"><b>' + esc(c.name) + '</b><div>' + esc(c.street || c.address || '') +
+      ' · ' + esc(c.city || '') + '</div><div>' + esc(c.phone) + ' · ' + esc(c.email) + '</div></div>' +
+      '<div class="doc"><b>' + esc(String(meta.label).toUpperCase()) + '</b><span>Račun ' + esc(inv.number) + '</span>' +
+      '<br /><span>Datum: ' + slDate(new Date().toISOString().slice(0, 10)) + '</span></div></div>' +
+      '<p style="margin:14px 0 0"><b>' + esc(client.name || '') + '</b>' +
+      (client.address ? '<br />' + esc(client.address) : '') + (client.city ? '<br />' + esc(client.city) : '') + '</p>' +
+      '<div class="body">' + esc(lines) + '</div>' +
+      '<table class="pay">' +
+      '<tr><td>Račun</td><td>' + esc(inv.number) + '</td></tr>' +
+      '<tr><td>Rok plačila</td><td>' + slDate(inv.due_date) + '</td></tr>' +
+      '<tr><td>Sklic</td><td>' + esc(sklic(inv)) + '</td></tr>' +
+      '<tr><td>IBAN</td><td>' + esc(c.iban) + ' (' + esc(c.bank) + ')</td></tr>' +
+      '<tr class="tot"><td>Znesek</td><td>' + eur(inv.amount) + '</td></tr></table>' +
+      qr.html + qr.warn +
+      '<div class="foot">Zamudne obresti se obračunajo skladno z zakonom; ta opomin jih ne izračuna. ' +
+      'Vprašanja: ' + esc(c.email) + ' · ' + esc(c.phone) + '.</div>' +
+      '</div></body></html>';
+  }
+
+  function printReminder(level, inv, client) {
+    var w = window.open('', '_blank');
+    if (!w) { toast('Brskalnik je preprečil odpiranje okna.', 'err'); return; }
+    w.document.open();
+    w.document.write(reminderHtml(level, inv, client));
+    w.document.close();
+    try { w.focus(); } catch (e) { /* brez */ }
+  }
+
   function draftSubject(level, inv) {
     if (level === 1) return 'Plačilni rok računa ' + inv.number;
     if (level === 2) return 'Opomnik: račun ' + inv.number + ' je zapadel';
@@ -151,6 +240,7 @@
         '<textarea class="input" id="dun-body" rows="12">' + esc(level ? draftBody(level, inv) : '') + '</textarea></div></div>' +
         '<p class="hint">Besedilo lahko uredite. Aplikacija ne obračuna obresti sama — če jih želite, jih vpišite v besedilo.</p>',
       footer: '<button class="btn btn-ghost" data-close>Prekliči</button>' +
+        '<button class="btn btn-ghost" id="dun-print">' + icon('file', 15) + ' Natisni opomin s QR</button>' +
         '<button class="btn btn-primary" id="dun-send"' + (level ? '' : ' disabled') + '>' + icon('mail', 15) + ' Pošlji opomnik</button>',
     });
 
@@ -164,6 +254,12 @@
       m.querySelector('#dun-subj').value = draftSubject(level, inv);
       m.querySelector('#dun-body').value = draftBody(level, inv);
       m.querySelector('#dun-send').disabled = false;
+    });
+
+    // v3.39: natisnjen opomin ima UPN QR (isti znesek in sklic kot v sporočilu)
+    m.querySelector('#dun-print').addEventListener('click', function () {
+      if (!level) { toast('Izberite stopnjo opomina.', 'warn'); return; }
+      printReminder(level, inv, client);
     });
 
     m.querySelector('#dun-send').addEventListener('click', async function () {
@@ -379,6 +475,7 @@
   }
 
   window.dunInfo = dunInfo;
+  window.dunReminderHtml = reminderHtml;
   window.openInvoiceReminder = openReminder;
   window.openClientStatement = openStatement;
   window.openReviewRequest = openReview;

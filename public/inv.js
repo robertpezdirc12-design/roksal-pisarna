@@ -75,11 +75,63 @@
     return { client: client, project: project, quote: quote, adv: adv, t: t, items: parseItems(inv.items) };
   }
 
+  // ── v3.39: podatki podjetja in UPN QR na računu ───────────────────────────
+  // Podjetje pride iz /api/finance/config (isti vir kot opomini), da IBAN ni
+  // zapisan dvakrat in da se v nastavitvah okolja zamenja na enem mestu.
+  function finance() {
+    return window.FIN || null;
+  }
+  function ensureFinance() {
+    if (window.FIN) return Promise.resolve(window.FIN);
+    return api('/finance/config')
+      .then(function (f) { window.FIN = f; return f; })
+      .catch(function () { return null; });
+  }
+  function company() {
+    var c = (finance() && finance().company) || {};
+    return {
+      name: c.name || 'Roksal d.o.o.', street: c.street || 'Ljubljanska cesta 24',
+      city: c.city || '4000 Kranj', iban: c.iban || 'SI52 2633 0001 2345 678',
+      bank: c.bank || 'A Banka d.d.', phone: c.phone || '04 201 55 20', email: c.email || 'info@roksal.si',
+      purposeCode: c.purposeCode || 'GDSV', ibanIsTest: c.ibanIsTest !== false,
+    };
+  }
+  // UPN QR: vrne { html, warn } — koda se izriše le, ko so podatki smiselni
+  function upnBlock(inv, c) {
+    if (typeof UPN === 'undefined') return { html: '', warn: '' };
+    if (String(inv.status) === 'placan') return { html: '', warn: '' };
+    var p = UPN.forInvoice(inv, company(), c.client || {});
+    if (p.problems.length) {
+      return { html: '', warn: '<div class="upn-warn">UPN QR ni izdelan: ' + esc(p.problems.join(' ')) + '</div>' };
+    }
+    var svg = UPN.qrSvg(p.text, 104);
+    if (!svg) return { html: '', warn: '' };
+    var ref = String(p.fields[15] || '');
+    var refShow = (ref.match(/^(SI\d\d|RF\d\d)/) || [])[0];
+    refShow = refShow ? refShow + ' ' + ref.slice(refShow.length) : ref;
+    var testNote = company().ibanIsTest
+      ? '<span class="upn-test">Preizkusni IBAN — koda ni za pravo plačilo.</span>' : '';
+    return {
+      html: '<div class="upn">' + svg +
+        '<div class="upn-t"><b>UPN QR</b>' +
+        '<span>Skenirajte s telefonom in plačajte brez prepisovanja podatkov.</span>' +
+        '<span class="upn-ref">Sklic ' + esc(refShow) + '</span>' + testNote + '</div></div>',
+      warn: '',
+    };
+  }
+
   // ── natisljiv dokument ─────────────────────────────────────────────────────
   function sheetHtml(inv) {
     var c = ctx(inv);
     var t = c.t;
     var isAdvance = String(inv.kind) === 'avans';
+    // v3.39: QR mora kodirati ISTI znesek, kot ga stranka vidi na papirju.
+    // Zato: s postavkami → seštevek postavk; avans → »za plačilo«; uvoz brez postavk → shranjeni znesek.
+    var noItems = t.count === 0 && Number(inv.amount) > 0;
+    var payAmount = (Number(inv.advance_amount) > 0)
+      ? (Number(inv.amount) || 0)
+      : (t.count > 0 ? t.total : (Number(inv.amount) || 0));
+    var upn = upnBlock(Object.assign({}, inv, { amount: payAmount }), c);
     var rows = c.items.map(function (it, i) {
       var line = round2(it.qty * it.price);
       return '<tr><td class="n">' + (i + 1) + '.</td><td>' + esc(it.desc) + '</td>' +
@@ -115,6 +167,12 @@
       '.sum{margin-left:auto;width:56%;margin-top:8px}.sum td{border:none;padding:3px 6px}.sum .tot td{border-top:2px solid #1c1917;font-weight:800;font-size:11.5pt;padding-top:6px}' +
       '.adv td{color:#b45309}.mut{color:#78716c;font-size:8.5pt}.note{margin-top:14px;font-size:9pt;color:#57534e;border-top:1px solid #e3ded7;padding-top:8px;white-space:pre-wrap}' +
       '.foot{margin-top:18px;font-size:8pt;color:#78716c;border-top:1px solid #e3ded7;padding-top:8px}' +
+      '.upn{display:flex;align-items:center;gap:10px;margin:10px 0 0;border:1px solid #e3ded7;border-radius:6px;padding:8px}' +
+      '.upn svg{width:34mm;height:34mm;flex:none}.upn-t{font-size:8pt;line-height:1.4;color:#57534e}' +
+      '.upn-t b{display:block;font-size:8.5pt;color:#1c1917}.upn-t span{display:block}.upn-t .upn-ref{margin-top:2px;color:#78716c}' +
+      '.upn-warn{margin-top:8px;font-size:8pt;color:#b45309}' +
+      '.upn-test{color:#b45309}' +
+      '@media print{.upn{border-color:#cfc9c0}}' +
       '.noprint{max-width:760px;margin:0 auto 12px;display:flex;gap:8px}' +
       '.noprint button{font:inherit;padding:8px 14px;border-radius:8px;border:1px solid #d6d2cc;background:#fff;cursor:pointer}' +
       '.noprint button.main{background:#1f3d2b;color:#fff;border-color:#1f3d2b}' +
@@ -132,13 +190,20 @@
       (c.client.city ? '<br />' + esc(c.client.city) : '') +
       (c.client.tax_no ? '<br />ID za DDV: ' + esc(c.client.tax_no) : '') + '</div>' +
       '<div><i>Projekt / objekt</i>' + esc(c.project.title || '—') + '<br />' + esc(c.project.address || '') + '</div>' +
-      '<div><i>Plačilo</i>Banka: A Banka d.d.<br />IBAN: SI56 0000 0000 0000 000<br />Sklic: SI00 ' + esc(String(inv.number).replace(/[^0-9]/g, '').slice(-8)) + '</div></div>' +
+      '<div><i>Plačilo</i>Banka: ' + esc(company().bank) + '<br />IBAN: ' + esc(company().iban) +
+        '<br />Sklic: SI00 ' + esc(String(inv.number).replace(/[^0-9]/g, '').slice(-8)) + '</div></div>' +
+      // v3.39: UPN QR ima lastno vrstico — pri 26 mm v stolpcu je bil modul 0,3 mm,
+      // kar je na meji berljivosti; tu je 34 mm (modul ≈ 0,4 mm) in ostane dovolj prostora za tekst.
+      upn.html + upn.warn +
       '<h2>Postavke</h2><table><tr><th class="n">#</th><th>Opis</th><th class="r">Kol.</th><th class="c">Enota</th><th class="r">Cena</th><th class="c">DDV</th><th class="r">Znesek</th></tr>' +
       (rows || '<tr><td colspan="7" style="color:#57534e">Račun nima postavk.</td></tr>') + '</table>' +
       '<table class="sum">' + discRow +
-      '<tr><td>Osnova</td><td class="r">' + eur(t.base) + '</td></tr>' + rateRows +
-      '<tr><td>DDV skupaj</td><td class="r">' + eur(t.vat) + '</td></tr>' +
-      '<tr class="tot"><td>Skupaj z DDV</td><td class="r">' + eur(t.total) + '</td></tr>' +
+      (noItems
+        ? '<tr><td>Znesek iz uvoza <span class="mut">(razčlenitev DDV ni znana)</span></td><td class="r">' + eur(payAmount) + '</td></tr>' +
+          '<tr class="tot"><td>Skupaj z DDV</td><td class="r">' + eur(payAmount) + '</td></tr>'
+        : '<tr><td>Osnova</td><td class="r">' + eur(t.base) + '</td></tr>' + rateRows +
+          '<tr><td>DDV skupaj</td><td class="r">' + eur(t.vat) + '</td></tr>' +
+          '<tr class="tot"><td>Skupaj z DDV</td><td class="r">' + eur(t.total) + '</td></tr>') +
       advanceRow +
       (advanceRow ? '<tr class="adv"><td>Za plačilo</td><td class="r b">' + eur(inv.amount) + '</td></tr>' : '') +
       '</table>' +
@@ -163,7 +228,7 @@
     // okno odpremo takoj, da ga blokirnik oken ne zavrne; vsebino vpišemo po nalaganju
     var w = window.open('', '_blank');
     if (!w) { window.toast && toast('Brskalnik je preprečil odpiranje okna.', 'err'); return; }
-    ensureRefs(inv).then(function () {
+    Promise.all([ensureRefs(inv), ensureFinance()]).then(function () {
       w.document.open();
       w.document.write(sheetHtml(inv));
       w.document.close();
@@ -364,6 +429,11 @@
 
   window.invEdit = edit;
   window.invPrint = print;
+  window.invUpn = function (id) {
+    var inv = (S.data.invoices || []).find(function (x) { return Number(x.id) === Number(id); });
+    if (!inv) return null;
+    return UPN.forInvoice(inv, company(), ctx(inv).client || {});
+  };
   window.invFromQuote = openFromQuote;
   window.invTotals = totals;
   window.invSheetHtml = sheetHtml;

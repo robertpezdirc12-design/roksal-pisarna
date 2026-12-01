@@ -1,4 +1,4 @@
-/* Roksal · stanje funkcij (v3.38)
+/* Roksal · stanje funkcij (v3.39)
    En seznam za javno stran in za pomoč v aplikaciji — brez dveh resnic.
    Oznake: danes = na voljo zdaj · delno = deluje z omejitvijo · razvoj = v razvoju · ni = ni v načrtu.  */
 (function () {
@@ -43,6 +43,12 @@
       note: 'Fotografija se shrani kot dokazilo ob strošku (do ~500 kB) in se odpre iz marže; zneska aplikacija iz slike ne prebere sama — brez OCR.', group: 'Pisarna' },
     { name: 'Potrditev ponudbe s kodo, poslano po e-pošti', st: 'danes',
       note: 'Šestmestna koda velja 10 minut, uporabi se enkrat, po 5 napačnih poskusih je potrditev blokirana. Brez nastavljene pošte se koda v demu pokaže na strani.', group: 'Ponudbe' },
+    { name: 'UPN QR na računu in opominu (ZBS standard)', st: 'delno',
+      note: 'Koda ima 20 polj s kontrolno vsoto in je zapisana v ISO-8859-2 (č/š/ž se ne izgubijo); preizkusiti jo je treba s pravimi mobilnimi bankami — oznake ECI 4 v kodi še ni, zato za zdaj »delno«.', group: 'Pisarna' },
+    { name: 'Kontrolni seznam »Pripravljeno za izdelavo« pred razrezom', st: 'danes',
+      note: 'Sedem točk (mere, pravila programa, kosi s kodami, naročilo, izmera, vsota odsekov, izdana revizija). Izvoz razrezne liste je zaklenjen, dokler seznam ni potrjen; izjema velja le z razlogom in se zapiše v dejavnost. Nova revizija potrditev razveljavi.', group: 'Delavnica' },
+    { name: 'Meritveni list za ograjo — debeline slojev, okapnica, padec, vagres', st: 'danes',
+      note: 'List ima tudi način pritrditve (od zgoraj / na čelo plošče / stenska konzola), fotografije vezane na mero in kontrolo »vsota odsekov = skupna dolžina«.', group: 'Teren' },
     { name: 'Izkaz stranke in plačilna disciplina', st: 'danes',
       note: 'Odprto, zapadlo, povprečni dnevi do plačila in delež pravočasnih plačil; natisne se A4 ali izvozi v CSV. Stanje plačil preverite na bančnem izpisku.', group: 'Pisarna' },
     { name: 'Prošnja za oceno po plačilu', st: 'delno',

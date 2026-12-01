@@ -5,6 +5,19 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.39.0 — 1. 12. 2026
+**UPN QR na računu in opominu, kontrolni seznam »pripravljeno za izdelavo«, dopolnjen meritveni list.**
+
+- **UPN QR po standardu Združenja bank Slovenije** (`public/upn.js`): 20 polj, ločenih z LF, znesek v centih (11 cifer), rok plačila `DD.MM.LLLL`, sklic `SI00 + zadnjih 8 cifer številke dokumenta` in kontrolna vsota dolžin polj (3 cifre). Koda je različica 15, ECC M, **zapisana v ISO-8859-2** — č/š/ž so enobajtni, kot jih pričakujejo mobilne banke (sicer bi »Hočevar« prišel pokvarjen).
+- **Podatki prejemnika iz nastavitev, ne iz kode:** `GET /api/finance/config` vrne ime, ulico, kraj, IBAN, banko in kodo namena (`COMPANY_STREET`, `COMPANY_CITY`, `COMPANY_IBAN`, `COMPANY_PURPOSE_CODE`). Dokler `COMPANY_IBAN` ni nastavljen, je v demu preizkusni IBAN, ki prestane kontrolno številko (mod 97) — dokument zato nosi **vidno opozorilo »Preizkusni IBAN — koda ni za pravo plačilo.«**
+- **Znesek v kodi je enak znesku na papirju:** pri računu s postavkami se koda izdela iz seštevka postavk, pri avansu iz »za plačilo«, pri uvoženem računu brez postavk iz shranjenega zneska (tak dokument zdaj tudi izpiše znesek in opombo, da razčlenitev DDV ni znana, namesto dosedanjih 0,00 €).
+- **Opomin ima natisljivo različico s QR** (gumb »Natisni opomin s QR«): A4 z besedilom stopnje, tabelo plačila in kodo. Opomin še vedno **ne obračuna obresti sam** — to na dokumentu tudi piše.
+- **Kontrolni seznam »Pripravljeno za izdelavo«** v delavnici: sedem točk — mere linije in višine, pravila programa (R1–R6), kosi s kodami, povezava z naročilom in stranko, izmera ali kontrolna mera, **vsota odsekov = skupna dolžina (±1 cm)** in izdana revizija. Izvozi za delavnico (**lista razreza + nalepke, Excel s formulami, razrez CSV**) so do potrditve zaklenjeni; klik ponudi seznam.
+- **Izjema je mogoča, a le z razlogom:** točke, ki jih ni mogoče izpolniti (npr. merjeno na papirju), se označijo z razlogom (vsaj 5 znakov) — strežnik to preveri, zabeleži kdo/kdaj in zapiše v dejavnost. Potrditev velja za posamezno izdajo: **sprememba mere, sistema ali nova revizija jo razveljavi** (`POST/DELETE /api/drawings/:id/ready`, nov stolpec `drawings.ready`).
+- **Meritveni list za ograjo dopolnjen** s tem, kar je na terenu povzročalo klice v pisarno: način pritrditve (od zgoraj / na čelo plošče / stenska konzola), **debeline slojev pri bočni montaži**, okapnica/žleb in kam se steka voda, **padec poda**, **vagres / referenčna linija** in tabela **fotografij detajlov, kjer je ob sliki zapisano, katero mero potrjuje**.
+- **Preverjeno s pravim dekoderjem:** `tests/upn-qr.test.js` (jsQR) in `tests/v339.test.js` prebereta kodo s **posnetka natisnjenega dokumenta** (2× gostota) in primerjata znesek v kodi z zneskom na papirju; test preveri tudi, da izjema brez razloga ne gre skozi, da revizija razveljavi potrditev in da so izvozi pred potrditvijo zaklenjeni.
+- **Omejitev, ki jo je treba povedati:** koda je po bajtih pravilna, **oznake ECI 4 pa v kodi ni** (knjižnica qrcode-generator je ne zna zapisati). Pred trditvijo »deluje v vseh bankah« jo je treba preizkusiti v NLB Klik, OTP in Delavski hranilnici — zato je v seznamu stanja funkcija označena kot **delno**.
+
 ## v3.35.0 — 29. 11. 2026
 **P2-10: primeri iz delavnice kot študije primera (na javni strani).**
 

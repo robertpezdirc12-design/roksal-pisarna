@@ -338,7 +338,7 @@ table.tbl tbody tr:hover .row-actions { opacity: 1; }
 .modal-head .x { margin-left: auto; background: none; border: 0; width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; color: var(--muted); }
 .modal-head .x:hover { background: #f4f1ed; color: var(--ink); }
 .modal-body { padding: 20px 22px; max-height: 66vh; overflow-y: auto; }
-.modal-foot { padding: 15px 22px; border-top: 1px solid var(--line-soft); display: flex; gap: 9px; justify-content: flex-end; background: #fcfbf9; border-radius: 0 0 16px 16px; }
+.modal-foot { padding: 15px 22px; border-top: 1px solid var(--line-soft); display: flex; gap: 9px; justify-content: flex-end; flex-wrap: wrap; background: #fcfbf9; border-radius: 0 0 16px 16px; }
 .modal-foot .left { margin-right: auto; }
 
 /* vrstice ponudbe */
@@ -374,6 +374,7 @@ table.tbl tbody tr:hover .row-actions { opacity: 1; }
 }
 .toast.out { animation: slideout .2s ease forwards; }
 .toast.err { background: #7f1d1d; }
+.toast.warn { background: #92400e; }
 .toast.ok svg { color: #6ee7a8; }
 @keyframes slidein { from { opacity: 0; transform: translateY(12px) scale(.97); } }
 @keyframes slideout { to { opacity: 0; transform: translateX(20px); } }
@@ -637,7 +638,9 @@ table.tbl tbody tr:hover .row-actions { opacity: 1; }
 
 /* kartica delavniškega načrta: status in cena zgoraj, gumbi spodaj */
 .ws-foot { margin-top: auto; padding-top: 11px; border-top: 1px solid var(--line-soft); display: grid; gap: 8px; }
-.ws-foot .r1 { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+/* v3.39: ob znački stanja je v vrstici tudi pripravljenost za izdelavo — dovolimo prelom */
+.ws-foot .r1 { display: flex; align-items: center; justify-content: space-between; gap: 6px 8px; flex-wrap: wrap; }
+.ws-foot .r1 .badge { white-space: nowrap; }
 .ws-foot .r1 b { font-size: 14px; }
 .ws-foot .r2 { display: flex; gap: 6px; align-items: center; }
 .ws-foot .r2 .btn { flex: 1 1 auto; min-width: 0; padding: 7px 10px; font-size: 12.5px; }

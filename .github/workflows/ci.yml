@@ -98,6 +98,8 @@ jobs:
           node tests/racuni-opomini.test.js
           node tests/v338.test.js
           node tests/primeri.test.js
+          node tests/upn-qr.test.js
+          node tests/v339.test.js
           TEST_SQLITE_DB="$PWD/data/roksal.db" node tests/quote-accept-rollback.test.js
 
       - name: Gradnja samostojne različice

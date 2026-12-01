@@ -464,10 +464,18 @@ app.get('/api/search', auth, async (req, res) => {
 const COMPANY = {
   name: 'Roksal d.o.o.',
   address: 'Ljubljanska cesta 24, Kranj',
+  // v3.39: UPN QR potrebuje ulico in kraj ločeno (polji 18 in 19)
+  street: process.env.COMPANY_STREET || 'Ljubljanska cesta 24',
+  city: process.env.COMPANY_CITY || '4000 Kranj',
   phone: '04 201 55 20',
   email: 'info@roksal.si',
   bank: process.env.COMPANY_BANK || 'A Banka d.d.',
-  iban: process.env.COMPANY_IBAN || 'SI56 0000 0000 0000 000',
+  // Preizkusni IBAN, ki prestane kontrolno številko (mod 97), da je UPN QR v demu
+  // berljiv. Ni pravi račun — zato ga dokument tudi označi. V produkciji ga zamenja
+  // COMPANY_IBAN v okolju.
+  iban: process.env.COMPANY_IBAN || 'SI52 2633 0001 2345 678',
+  ibanIsTest: !process.env.COMPANY_IBAN,
+  purposeCode: process.env.COMPANY_PURPOSE_CODE || 'GDSV',
 };
 const REVIEW_URL = () => String(process.env.GOOGLE_REVIEW_URL || '').trim();
 // Tri stopnje opomnikov: 3 dni pred rokom, 3 dni po roku, 14 dni po roku.
@@ -1161,6 +1169,9 @@ for (const [key, cfg] of Object.entries(RESOURCES)) {
       if (revUp && !String(body.rev_note || '').trim()) {
         return res.status(400).json({ error: 'Nova revizija potrebuje razlog — vpišite ga v »Opomba k reviziji«.' });
       }
+      // v3.39: potrditev »pripravljeno za izdelavo« velja le za izdano geometrijo —
+      // vsaka sprememba mere, sistema ali nova revizija jo razveljavi (nov kontrolni seznam).
+      if (changed.length || revUp) await dbq.run("UPDATE drawings SET ready='' WHERE id=?", [existing.id]);
       // nova revizija pomeni, da prejšnja izdaja ne velja več
       if (revUp) body.issued_at = '';
       // datum izdaje zapiše strežnik ob prehodu v »izdan«
@@ -1507,6 +1518,46 @@ app.get('/api/public/drawing/:token', async (req, res) => {
 // ── v3.14: obvestilo o novi reviziji / izdaji (Sklop 3) ─────────────────────
 // Isti kanal kot v3.11 (Obvestila) — brez novih mehanizmov: zapis je viden,
 // pripisljiv in ponovno posljiv. Prejemnika sta delavnica in monter.
+// v3.39: »pripravljeno za izdelavo« — kontrolni seznam pred razrezom.
+// Odjemalec pošlje le izjeme (točke, ki jih ne more izpolniti) z razlogom; strežnik
+// preveri, da ima vsaka izjema razlog, zabeleži kdo/kdaj in to zapiše v dejavnost.
+const READY_KEYS = ['mere', 'pravila', 'kosi', 'narocilo', 'izmera', 'odseki', 'izdaja'];
+app.post('/api/drawings/:id/ready', auth, guard('drawings', 'write'), async (req, res) => {
+  const d = await dbq.get('SELECT * FROM drawings WHERE id=?', req.params.id);
+  if (!d) return res.status(404).json({ error: 'Načrt ni najden.' });
+  const body = req.body || {};
+  const input = body.skips && typeof body.skips === 'object' ? body.skips : {};
+  const clean = {};
+  for (const key of Object.keys(input)) {
+    if (!READY_KEYS.includes(key)) return res.status(400).json({ error: `Neznana točka kontrolnega seznama: ${key}.` });
+    const reason = String(input[key] == null ? '' : input[key]).trim();
+    if (reason.length < 5) {
+      return res.status(400).json({ error: 'Vsaka izjema potrebuje razlog (vsaj 5 znakov) — brez tega seznam ni verodostojen.' });
+    }
+    clean[key] = reason.slice(0, 200);
+  }
+  const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
+  const ready = { at: now, by: (req.user && req.user.name) || '', skips: clean };
+  await dbq.run('UPDATE drawings SET ready=?, updated_at=? WHERE id=?', [
+    JSON.stringify(ready), now, d.id,
+  ]);
+  const izjeme = Object.keys(clean).length;
+  await logActivity(req.user, `potrdi, da je načrt »${d.title}« pripravljen za izdelavo` +
+    (izjeme ? ` (izjeme: ${Object.keys(clean).join(', ')})` : ' (brez izjem)'));
+  res.status(201).json({ ok: true, ready });
+});
+
+// preklic potrditve (npr. ko se delo vrne v pripravo)
+app.delete('/api/drawings/:id/ready', auth, guard('drawings', 'write'), async (req, res) => {
+  const d = await dbq.get('SELECT * FROM drawings WHERE id=?', req.params.id);
+  if (!d) return res.status(404).json({ error: 'Načrt ni najden.' });
+  await dbq.run("UPDATE drawings SET ready='', updated_at=? WHERE id=?", [
+    new Date().toISOString().slice(0, 19).replace('T', ' '), d.id,
+  ]);
+  await logActivity(req.user, `prekliče pripravljenost za izdelavo načrta »${d.title}«`);
+  res.json({ ok: true });
+});
+
 app.post('/api/drawings/:id/announce', auth, guard('drawings', 'write'), async (req, res) => {
   const d = await dbq.get('SELECT * FROM drawings WHERE id=?', req.params.id);
   if (!d) return res.status(404).json({ error: 'Načrt ni najden.' });

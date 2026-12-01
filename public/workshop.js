@@ -3273,6 +3273,7 @@ async function renderWorkshop() {
           <div class="ws-foot">
             <div class="r1">
               <span class="badge ${st.cls}">${esc(st.label)}</span>
+              ${wsReadyChip(d, m)}
               <b>${money(m.total)}</b>
             </div>
             <div class="r2">
@@ -3730,6 +3731,164 @@ function openWorkshopEditor(row = null, preset = null) {
   setTimeout(() => form.querySelector('[name="title"]')?.focus(), 60);
 }
 
+// ── v3.39: pripravljeno za izdelavo (kontrolni seznam pred razrezom) ────────
+// Pravilo iz tuje prakse: če mora delavnica klicati in spraševati, dokumentacija
+// ni dovolj dobra. Seznam preveri, ali ima načrt vse, kar potrebuje izdelava:
+// mere, pravila programa, kose s kodami, povezavo na naročilo, izmero in izdajo.
+function wsReadyBadge(row, model) {
+  const checks = wsReadyChecks(row, model);
+  const saved = wsReadySaved(row);
+  if (wsReadyOk(checks)) {
+    return `<span class="badge b-green">✓ pripravljeno za izdelavo</span>` +
+      (saved && saved.at ? ` <span class="sub">${esc(String(saved.at).slice(0, 16).replace('T', ' '))}${saved.by ? ' · ' + esc(saved.by) : ''}${Object.keys(saved.skips || {}).length ? ' · izjeme: ' + Object.keys(saved.skips).length : ''}</span>` : '');
+  }
+  const missing = checks.filter((c) => !c.ok && !c.skipped).length;
+  return `<span class="badge b-amber">ni pripravljeno — ${missing} ${missing === 1 ? 'točka' : missing === 2 ? 'točki' : missing < 5 ? 'točke' : 'točk'}</span>`;
+}
+
+function wsReadyChip(row, model) {
+  const checks = wsReadyChecks(row, model);
+  if (wsReadyOk(checks)) return '<span class="badge b-green">✓ za izdelavo</span>';
+  const missing = checks.filter((c) => !c.ok && !c.skipped).length;
+  return `<span class="badge b-amber">ni pripravljeno · ${missing}</span>`;
+}
+
+function wsReadySaved(row) {
+  try {
+    const r = JSON.parse((row && row.ready) || '');
+    return r && typeof r === 'object' ? r : null;
+  } catch (e) { return null; }
+}
+
+function wsReadyChecks(row, model) {
+  const d = row || {};
+  const rules = (model && model.rules) || [];
+  const failed = rules.filter((r) => !r.ok);
+  const data = (typeof S !== 'undefined' && S.data) || {};
+  const proj = (data.projects || []).find((p) => Number(p.id) === Number(d.project_id));
+  const meas = (data.measurements || []).filter((m) => Number(m.project_id) === Number(d.project_id));
+  const saved = wsReadySaved(d);
+  const skips = (saved && saved.skips) || {};
+  const mk = (key, label, ok, detail, fix) => ({
+    key, label, ok,
+    detail, fix,
+    skipped: !!skips[key],
+    reason: skips[key] || '',
+  });
+  const lengthM = (Number(d.length_cm) || 0) / 100;
+  return [
+    mk('mere', 'Mere linije in višine',
+      Number(d.length_cm) > 0 && Number(d.height_cm) > 0,
+      `${Number(d.length_cm) || 0} cm × ${Number(d.height_cm) || 0} cm${lengthM ? ` · ${lengthM.toFixed(2).replace('.', ',')} m` : ''}`,
+      'Uredite načrt in vnesite dolžino ter višino.'),
+    mk('pravila', 'Pravila programa (R1–R6)',
+      rules.length > 0 && failed.length === 0,
+      failed.length
+        ? 'Ne velja: ' + failed.map((r) => r.code).join(', ') + ' — ' + failed[0].text
+        : `${rules.length} pravil preverjenih, vsa veljajo.`,
+      'Popravite vrednost, ki jo pravilo označi (reža, razmik stebrov, podlaga).'),
+    mk('kosi', 'Kosi in kode za delavnico',
+      Number(model && model.piecesCount) > 0,
+      `${Number(model && model.piecesCount) || 0} kosov · ${Number(model && model.barsCount) || 0} palic · ${Math.round(Number(model && model.kg) || 0)} kg`,
+      'Preverite sistem in mere — brez kosov ni razrezne liste.'),
+    mk('narocilo', 'Povezava z naročilom in stranko',
+      !!proj,
+      proj ? proj.title : 'Načrt ni povezan z naročilom.',
+      'Uredite načrt in v polju »Naročilo« izberite projekt.'),
+    mk('izmera', 'Izmera ali kontrolna mera',
+      meas.length > 0 || Number(d.accuracy_pct) > 0 || !!d.checked_at,
+      meas.length ? `${meas.length} izmer za to naročilo` :
+        (Number(d.accuracy_pct) > 0 ? `kontrolna mera ${Number(d.accuracy_pct).toFixed(1).replace('.', ',')} %` : 'Ni izmere v aplikaciji.'),
+      'Vnesite izmero ali si zapišite, da je bila merjena na papirju (izjema z razlogom).'),
+    mk('odseki', 'Vsota odsekov = skupna dolžina',
+      (() => {
+        let segs = [];
+        try { segs = JSON.parse(d.segments || '[]'); } catch (e) { segs = []; }
+        if (!Array.isArray(segs) || segs.length < 2) return true;
+        const sum = segs.reduce((a2, x) => a2 + (Number(x.cm) || 0), 0);
+        return Math.abs(sum - (Number(d.length_cm) || 0)) <= 1;
+      })(),
+      (() => {
+        let segs = [];
+        try { segs = JSON.parse(d.segments || '[]'); } catch (e) { segs = []; }
+        if (!Array.isArray(segs) || segs.length < 2) return 'načrt brez odsekov (ena ravna linija)';
+        const sum = segs.reduce((a2, x) => a2 + (Number(x.cm) || 0), 0);
+        return `${segs.length} odsekov · vsota ${Math.round(sum)} cm · dolžina ${Math.round(Number(d.length_cm) || 0)} cm`;
+      })(),
+      'Odseki se morajo seštevati v skupno dolžino (±1 cm) — sicer se izmera in risba razhajata.'),
+    mk('izdaja', 'Izdana revizija',
+      !!d.issued_at,
+      d.issued_at ? `izdano ${String(d.issued_at).slice(0, 16).replace('T', ' ')}` : 'Načrt še ni izdan.',
+      'Izdajte načrt v urejevalniku — delavnica ne sme dobiti osnutka.'),
+  ];
+}
+
+const wsReadyOk = (checks) => checks.every((c) => c.ok || c.skipped);
+
+function openWsReady(row, model, onDone) {
+  const checks = wsReadyChecks(row, model);
+  const saved = wsReadySaved(row);
+  const done = wsReadyOk(checks);
+  const rows = checks.map((c) => {
+    const state = c.ok ? 'ok' : (c.skipped ? 'skip' : 'no');
+    const badge = state === 'ok'
+      ? '<span class="badge b-green">✓</span>'
+      : state === 'skip' ? '<span class="badge b-amber">izjema</span>' : '<span class="badge b-red">manjka</span>';
+    return `<tr data-rk="${c.key}">
+      <td style="width:34px">${badge}</td>
+      <td><b>${esc(c.label)}</b><div class="sub">${esc(c.detail || '')}</div>
+        ${c.skipped ? `<div class="sub" style="color:#b45309">Razlog: ${esc(c.reason)}</div>` : ''}</td>
+      <td style="width:46%">${state === 'ok' ? '<span class="sub">izpolnjeno</span>'
+        : `<input class="input" data-rk-input="${c.key}" placeholder="razlog izjeme (npr. merjeno na papirju)" value="${esc(c.reason || '')}" />
+           <div class="sub">${esc(c.fix || '')}</div>`}</td>
+    </tr>`;
+  }).join('');
+  const m = openModal({
+    title: 'Pripravljeno za izdelavo · ' + row.title,
+    subtitle: `Kontrolni seznam pred razrezom · R${Number(row.rev) || 1}${saved && saved.at ? ' · nazadnje potrjeno ' + String(saved.at).slice(0, 16).replace('T', ' ') + (saved.by ? ' (' + saved.by + ')' : '') : ''}`,
+    size: 'wide',
+    body: `<div class="notice"><div><b>${done ? 'Vse točke so izpolnjene ali obrazložene.' : 'Manjkajoče točke so označene — brez njih izvoz razrezne liste ni mogoč.'}</b>
+        Točke, ki jih ne morete izpolniti, označite z <b>razlogom</b> (izjema ostane zapisana v dejavnosti).</div></div>
+      <div class="table-wrap"><table class="tbl"><thead><tr><th></th><th>Točka</th><th>Stanje / izjema</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <p class="hint">Potrditev velja za to izdajo (R${Number(row.rev) || 1}). Sprememba mere, sistema ali nove revizije jo razveljavi.</p>`,
+    footer: `<button class="btn btn-ghost" data-close>Zapri</button>
+      ${saved ? '<button class="btn btn-ghost" id="ws-ready-clear">Prekliči potrditev</button>' : ''}
+      <button class="btn btn-primary" id="ws-ready-save">${icon('check', 15)} Potrdi pripravljenost</button>`,
+  });
+  m.querySelector('#ws-ready-save').addEventListener('click', async () => {
+    const skips = {};
+    m.querySelectorAll('[data-rk-input]').forEach((i) => {
+      const v = i.value.trim();
+      if (v) skips[i.dataset.rkInput] = v;
+    });
+    const missing = checks.filter((c) => !c.ok && !skips[c.key]);
+    if (missing.length) {
+      toast('Dopolnite ali obrazložite: ' + missing.map((c) => c.label).join(', '), 'err');
+      return;
+    }
+    try {
+      const res = await api(`/drawings/${row.id}/ready`, { method: 'POST', body: { skips } });
+      const target = (S.data.drawings || []).find((x) => Number(x.id) === Number(row.id));
+      if (target) target.ready = JSON.stringify(res.ready);
+      closeModal();
+      toast('Načrt je označen kot pripravljen za izdelavo.', 'ok');
+      if (typeof renderWorkshop === 'function' && currentRoute() === 'workshop') await renderWorkshop();
+      if (onDone) onDone();
+    } catch (e) { toast(e.message, 'err'); }
+  });
+  const clearBtn = m.querySelector('#ws-ready-clear');
+  if (clearBtn) clearBtn.addEventListener('click', async () => {
+    try {
+      await api(`/drawings/${row.id}/ready`, { method: 'DELETE' });
+      const target = (S.data.drawings || []).find((x) => Number(x.id) === Number(row.id));
+      if (target) target.ready = '';
+      closeModal();
+      toast('Potrditev je preklicana.');
+      if (typeof renderWorkshop === 'function' && currentRoute() === 'workshop') await renderWorkshop();
+    } catch (e) { toast(e.message, 'err'); }
+  });
+}
+
 // ── predogled risbe + tiskanje + izvozi ─────────────────────────────────────
 async function openWorkshopSheet(row) {
   const model = wsCompute(row);
@@ -3755,9 +3914,11 @@ async function openWorkshopSheet(row) {
   const m = openModal({
     title: `Delavniška risba · ${row.title}`,
     subtitle: `${wsSys(row.system).label} · R${rev} · ${model.piecesCount} kosov · ${Math.round(model.kg)} kg${wsLocked(row) ? ' · zaklenjeno' : ''}`,
-    body: `<div class="notice"><div><b>Pred razrezom preverite mere in zadnjo izdano revizijo.</b> Status ali kontrolna mera ne pomeni ločene potrditve monterja in pisarne. ${wsAccuracyBadge(row)}</div></div><div class="ws-sheet">${svg}</div>${histHtml}`,
+    body: `<div class="notice"><div><b>Pred razrezom preverite mere in zadnjo izdano revizijo.</b> Status ali kontrolna mera ne pomeni ločene potrditve monterja in pisarne. ${wsAccuracyBadge(row)}
+        <div style="margin-top:6px">${wsReadyBadge(row, model)}</div></div></div><div class="ws-sheet">${svg}</div>${histHtml}`,
     size: 'wide',
     footer: `<button class="btn btn-ghost" data-close>Zapri</button>
+             <button class="btn btn-ghost" id="ws-ready">${icon('check', 15)} Pripravljeno za izdelavo</button>
              <button class="btn btn-ghost" id="ws-off">${icon('box', 15)} Odrezki</button>
              <button class="btn btn-ghost" id="ws-cut">${icon('file', 15)} Lista razreza + nalepke</button>
              <button class="btn btn-ghost" id="ws-xlsx">${icon('file', 15)} Excel s formulami</button>
@@ -3782,11 +3943,22 @@ async function openWorkshopSheet(row) {
       toast('Prenos ni mogoč v tem predogledu — uporabite Natisni.', 'err');
     }
   });
-  m.querySelector('#ws-cut').addEventListener('click', () => wsPrintHtml(wsCutSheetHtml(row, model), `Lista razreza ${row.title}`));
+  // v3.39: izvozi za delavnico so mogoči šele po kontrolnem seznamu
+  const gate = (label, fn) => {
+    const checks = wsReadyChecks(row, model);
+    if (!wsReadyOk(checks)) {
+      toast(`${label} je zaklenjena — najprej potrdite kontrolni seznam.`, 'warn');
+      openWsReady(row, model, () => { closeModal(); openWorkshopSheet(row); });
+      return;
+    }
+    fn();
+  };
+  m.querySelector('#ws-ready').addEventListener('click', () => openWsReady(row, model, () => { closeModal(); openWorkshopSheet(row); }));
+  m.querySelector('#ws-cut').addEventListener('click', () => gate('Lista razreza', () => wsPrintHtml(wsCutSheetHtml(row, model), `Lista razreza ${row.title}`)));
   m.querySelector('#ws-off').addEventListener('click', () => wsOpenOffcuts(wsCompute(row), row));
   const xlsxBtn = m.querySelector('#ws-xlsx');
-  if (xlsxBtn) xlsxBtn.addEventListener('click', () => wsDownloadXlsx(row, model));
-  m.querySelector('#ws-csv').addEventListener('click', () => wsDownloadCsv(row, model));
+  if (xlsxBtn) xlsxBtn.addEventListener('click', () => gate('Excel s formulami', () => wsDownloadXlsx(row, model)));
+  m.querySelector('#ws-csv').addEventListener('click', () => gate('Razrez (CSV)', () => wsDownloadCsv(row, model)));
   m.querySelector('#ws-quote').addEventListener('click', () => wsToQuote(row, model));
 }
 

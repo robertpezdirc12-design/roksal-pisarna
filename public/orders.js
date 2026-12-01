@@ -276,11 +276,29 @@
       return ({ ograja: 'ograja', terasa: 'terasa', napusc: 'napušč', fasada: 'fasada', pregradna: 'pregradna stena' })[s] || s;
     }
 
+    // v3.39: opozorilo, če načrt še ni potrjen kot »pripravljeno za izdelavo«.
+    // Naročila ne blokira (dobavni roki so lahko daljši od priprave), a količine iz
+    // nepotrjenega načrta so lahko napačne — zato to pove naravnost.
+    function readyNotice(d) {
+      if (!d) return '';
+      var saved = null;
+      try { saved = JSON.parse(d.ready || 'null'); } catch (e) { saved = null; }
+      if (saved && saved.at) {
+        var izj = Object.keys(saved.skips || {}).length;
+        return '<div class="notice" style="margin:0 0 12px"><div><b>Načrt je potrjen za izdelavo</b> (' +
+          String(saved.at).slice(0, 16).replace('T', ' ') + (saved.by ? ' · ' + esc(saved.by) : '') +
+          (izj ? ' · izjeme: ' + izj : '') + '). Količine iz razrezne liste veljajo za to izdajo.</div></div>';
+      }
+      return '<div class="notice" style="margin:0 0 12px"><div><b>Načrt še ni označen kot pripravljen za izdelavo.</b> ' +
+        'Naročilnico lahko ustvarite, a preverite mere — kontrolni seznam (mere, pravila, kosi, izmera, izdaja) ' +
+        'je v Delavnici pod <b>Pripravljeno za izdelavo</b>.</div></div>';
+    }
+
     function paint() {
       var d = drawings.find(function (x) { return Number(x.id) === Number(m.querySelector('#po-dr').value); });
       var lines = needFromDrawing(d);
       var wrap = m.querySelector('#po-lines');
-      if (!lines.length) { wrap.innerHTML = '<p class="sub">Iz te risbe ni mogoče izračunati potrebe.</p>'; return; }
+      if (!lines.length) { wrap.innerHTML = readyNotice(d) + '<p class="sub">Iz te risbe ni mogoče izračunati potrebe.</p>'; return; }
       // združi po dobavitelju
       var groups = {};
       lines.forEach(function (l, idx) {
@@ -288,7 +306,7 @@
         (groups[sup.id] = groups[sup.id] || { sup: sup, rows: [] }).rows.push(Object.assign({ idx: idx }, l));
       });
       var liveGroups = 0;
-      wrap.innerHTML = Object.keys(groups).map(function (gid) {
+      wrap.innerHTML = readyNotice(d) + Object.keys(groups).map(function (gid) {
         var g = groups[gid];
         var sum = g.rows.reduce(function (s, r) { return s + (r.toOrder || 0) * r.price; }, 0);
         if (sum > 0) liveGroups++;

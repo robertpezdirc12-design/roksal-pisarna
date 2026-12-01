@@ -60,10 +60,18 @@ async function renderForms() {
 // ── vsebina listov ──────────────────────────────────────────────────────────
 function formFields(system) {
   if (system === 'ograja') return [
-    { title: 'Osnovne mere', rows: ['Dolžina linije (cm)', 'Višina ograje (cm)', 'Smer desk (vodoravno / pokončno)', 'Širina deske (mm) · reža (mm)', 'Diagonali (cm) — preveri pravokotnost'] },
+    { title: 'Osnovne mere', rows: ['Dolžina linije (cm)', 'Višina ograje (cm)', 'Smer desk (vodoravno / pokončno)', 'Širina deske (mm) · reža (mm)', 'Diagonali (cm) — preveri pravokotnost',
+      // v3.39: manjkalo je troje, kar je na terenu povzročalo klicanje v pisarno
+      'Način pritrditve (od zgoraj / na čelo plošče / stenska konzola)', 'Vagres — referenčna linija (od kje merimo višino)', 'Padec poda (cm na m) · smer padca'] },
     { title: 'Polja in stebri', table: { head: ['#', 'Od (cm)', 'Do (cm)', 'Dolžina (cm)', 'Opomba'], rows: 10 } },
     { title: 'Stebri in sidranje', rows: ['Število stebrov', 'Razmik stebrov (cm)', 'Odmik od roba / vogala (cm)', 'Podlaga (beton / opeka / les / ploščice)', 'Sidra na steber (4 × M10)', 'Opombe (ovire, naklon)'] },
-    { title: 'Kontrolni seznam', checks: ['Podlaga ravna in nosilna', 'Ovire: žleb, luč, klima, rešetka', 'Dostop za montažo', 'Dogovorjena barva in odtenek', 'Mere preverjene dvakrat'] },
+    // v3.39: bočna montaža — brez debelin slojev se distančnik in vijak določita na pamet
+    { title: 'Bočna montaža — debeline slojev (mm)', rows: ['Podkonstrukcija / distančnik (mm)', 'Zračni sloj za prezračevanje (mm)', 'Zaključna letev / pokrov (mm)', 'Skupna debelina od zidu (mm)', 'Dolžina vijaka (mm) · vrsta (A2 / A4 / pocinkan)'] },
+    { title: 'Odvod vode', rows: ['Okapnica ali žleb (da / ne)', 'Širina okapnice (mm) · material', 'Kam se steka voda (nica, tlak, pesek)', 'Reža pod deskami za odtok (mm)'] },
+    // v3.39: fotografija mora biti vezana na mero — drugače je le slika brez dokaza
+    { title: 'Fotografije detajlov', table: { head: ['#', 'Kaj prikazuje (detajl)', 'Katero mero potrjuje', 'Opomba'], rows: 4 } },
+    { title: 'Kontrolni seznam', checks: ['Podlaga ravna in nosilna', 'Ovire: žleb, luč, klima, rešetka', 'Dostop za montažo', 'Dogovorjena barva in odtenek', 'Mere preverjene dvakrat',
+      'Vsota odsekov = skupna dolžina (±1 cm)', 'Debeline slojev izmerjene pri bočni montaži', 'Padec poda upoštevan pri višini', 'Vsaka fotografija ima zapisano mero'] },
   ];
   if (system === 'terasa') return [
     { title: 'Osnovne mere', rows: ['Dolžina (cm)', 'Širina / globina (cm)', 'Višina od tal (cm)', 'Smer desk (vzdolž / prečno)', 'Reža med deskami (mm) · obroba (mm)', 'Diagonali (cm) — preveri pravokotnost'] },

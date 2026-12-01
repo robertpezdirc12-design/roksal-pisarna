@@ -19,50 +19,65 @@
 
 const TIMEOUT_MS = 20000;
 
+// Privzete vrednosti: ko jih enkrat nastavimo, je do priklopa potreben SAMO še
+// ključ. Vse je mogoče prepisati z okoljem (npr. evropski ponudnik z drugim
+// AI_BASE_URL in AI_MODEL).
+const DEFAULT_BASE = 'https://api.openai.com/v1';
+const DEFAULT_MODEL = 'gpt-4o-mini';
+
+function settings() {
+  return {
+    // privzeto je nameravani ponudnik; AI_PROVIDER=mock ga izrecno izklopi
+    provider: String(process.env.AI_PROVIDER || 'openai-compatible'),
+    // stikalo za izklop: AI_ENABLED=0 ugasne tudi ob prisotnem ključu
+    enabled: String(process.env.AI_ENABLED == null ? '1' : process.env.AI_ENABLED) !== '0',
+    key: String(process.env.AI_API_KEY || ''),
+    base: String(process.env.AI_BASE_URL || DEFAULT_BASE).replace(/\/$/, ''),
+    model: String(process.env.AI_MODEL || DEFAULT_MODEL),
+  };
+}
+
 function status() {
-  const enabled = String(process.env.AI_ENABLED || '') === '1';
-  const provider = String(process.env.AI_PROVIDER || 'mock');
-  const key = String(process.env.AI_API_KEY || '');
-  const base = String(process.env.AI_BASE_URL || '').replace(/\/$/, '');
-  const model = String(process.env.AI_MODEL || '');
+  const c = settings();
   const missing = [];
-  if (!enabled) missing.push('AI_ENABLED=1');
-  if (!key) missing.push('AI_API_KEY');
-  if (!base) missing.push('AI_BASE_URL');
-  if (!model) missing.push('AI_MODEL');
-  const available = provider === 'openai-compatible' && missing.length === 0;
+  if (!c.enabled) missing.push('AI_ENABLED=0 (izklopljeno s stikalom)');
+  if (!c.key) missing.push('AI_API_KEY');
+  if (c.provider !== 'openai-compatible') missing.push(`AI_PROVIDER=${c.provider} (ni zunanji)`);
+  const available = c.enabled && !!c.key && c.provider === 'openai-compatible';
   return {
     available,
     name: available ? 'openai-compatible' : 'mock',
     label: available
-      ? `zunanji model (${model})`
+      ? `zunanji model (${c.model})`
       : 'deterministična pravila (brez klica na model)',
     external: available,
-    model: available ? model : '',
+    model: c.model,
+    base: available ? c.base : '',
     missing,
-    reason: available ? '' : (provider !== 'openai-compatible'
-      ? 'Zunanji ponudnik ni izbran (AI_PROVIDER).'
-      : `Za zunanji model manjka: ${missing.join(', ')}.`),
+    reason: available ? '' : (!c.enabled
+      ? 'Zunanji model je izklopljen s stikalom AI_ENABLED=0.'
+      : (missing.length ? `Za zunanji model manjka: ${missing.join(', ')}.` : 'Zunanji ponudnik ni pripravljen.')),
   };
 }
 
 async function run({ messages }) {
   const s = status();
+  const c = settings();
   if (!s.available) throw new Error('Zunanji ponudnik ni pripravljen: ' + s.reason);
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   try {
-    const res = await fetch(s.base ? `${process.env.AI_BASE_URL.replace(/\/$/, '')}/chat/completions` : '', {
+    const res = await fetch(`${c.base}/chat/completions`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${process.env.AI_API_KEY}`,
+        Authorization: `Bearer ${c.key}`,
       },
       body: JSON.stringify({
-        model: s.model,
+        model: c.model,
         messages,
         temperature: 0,
-        max_tokens: 300,
+        max_tokens: Number(process.env.AI_MAX_TOKENS) || 300,
         response_format: { type: 'json_object' },
       }),
       signal: ctrl.signal,
@@ -88,4 +103,4 @@ async function run({ messages }) {
   }
 }
 
-module.exports = { status, run };
+module.exports = { status, settings, run, DEFAULT_BASE, DEFAULT_MODEL };

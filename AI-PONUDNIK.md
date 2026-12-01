@@ -16,21 +16,38 @@ potrditev — in vse skupaj je merjeno.
 Cene v €/1k žetonov se vpišejo v **Nastavitve → AI proračun** (polji *Cena vhod*
 in *Cena izhod*). Dokler sta 0, je poraba v denarju 0,00 € in štejejo opravila.
 
-## 2. Kaj se vklopi in kako
+## 2. Kaj se vklopi in kako — manjka SAMO ključ
 
-Nastavitve okolja (Vercel → Project → Settings → Environment Variables):
+Osnovni naslov in ime modela imata privzete vrednosti (`https://api.openai.com/v1`,
+`gpt-4o-mini`), zato je do priklopa potrebna **ena sama nastavitev**:
 
 ```
-AI_PROVIDER=openai-compatible
-AI_ENABLED=1                 # drugo, ločeno stikalo — ne vklopi se po nesreči
-AI_API_KEY=…                 # ključ ponudnika (nikoli v git)
-AI_BASE_URL=https://…        # naslov, ki se konča z /v1 (klic gre na /chat/completions)
-AI_MODEL=…                   # ime modela pri ponudniku
+AI_API_KEY=…          # ključ ponudnika (nikoli v git)
 ```
 
-Vsi štirje (poleg `AI_PROVIDER`) morajo biti prisotni — `cad/ai/provider-external.js`
-se sicer ne vklopi in **status pove, kaj manjka**. Vmesnik v oknu modela in v
-Nastavitvah to pokaže z istim besedilom.
+Kako se vpiše: **Vercel → projekt `roksal-pisarna` → Settings → Environment Variables**
+(Production), nato Redeploy. Vrednost se nikoli ne izpiše v odgovorih API-ja in ne v
+dnevniku; status pokaže le ime modela in kaj manjka.
+
+Ko je ključ vpisan, se ponudnik vklopi sam (`AI_PROVIDER` je privzeto
+`openai-compatible`). **Stikalo za izklop** je `AI_ENABLED=0` — ugasne tudi ob
+prisotnem ključu, brez brisanja ključa.
+
+Preverjanje, da ključ res dela: **Nastavitve → AI proračun in poraba → Preveri ključ**.
+To naredi en majhen klic (porabi se iz proračuna in se zabeleži). Brez ključa gumb
+ni na voljo in v kartici piše, kaj manjka — nič se ne pošlje.
+
+Za **evropskega ponudnika** (npr. Mistral, EU-hosting) dodajte še:
+
+```
+AI_BASE_URL=https://api.mistral.ai/v1
+AI_MODEL=mistral-small-latest
+```
+
+Vse ostalo je enako — klic gre na `<AI_BASE_URL>/chat/completions`, temperatura 0,
+odgovor mora biti JSON. Adapter je preizkušen proti lokalnemu posnemovalniku
+(`tests/v353.test.js`): naslov, glava `Authorization`, ime modela in branje žetonov —
+zato pri zamenjavi ponudnika ni treba spreminjati kode.
 
 ## 3. Kaj model vidi (in kaj ne)
 

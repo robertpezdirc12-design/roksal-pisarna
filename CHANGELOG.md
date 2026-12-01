@@ -5,6 +5,16 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.53.0 — 29. 11. 2026
+**Vse pripravljeno do ključa — in preverjeno brez enega samega plačanega klica.**
+
+- **Manjka samo `AI_API_KEY`.** Osnovni naslov (`https://api.openai.com/v1`) in ime modela (`gpt-4o-mini`) imata privzete vrednosti; ob ključu se ponudnik vklopi sam. Za evropskega ponudnika se dodata `AI_BASE_URL` in `AI_MODEL` — koda se ne spreminja.
+- **Stikalo za izklop `AI_ENABLED=0`** ugasne ponudnika tudi ob prisotnem ključu (brez brisanja ključa). Kartica v Nastavitvah pove, kaj je pripravljeno in kaj manjka.
+- **`POST /api/ai/probe`** (samo admin) — en majhen klic, ki preveri, ali ključ dela. Gre skozi proračun in se zabeleži kot vsako opravilo. Ko ključa ni, se **nič ne pošlje**: odgovor vrne `ai_not_configured` in pove, kaj manjka.
+- **Nastavitve → AI proračun → »Ponudnik modela«**: model, naslov, kaj manjka, gumb *Preveri ključ* (brez ključa zaklenjen) in kako se ponudnik izklopi.
+- **Dokaz brez plačila:** `tests/v353.test.js` požene adapter proti **lokalnemu posnemovalniku ponudnika** (preveri naslov `/v1/chat/completions`, glavo `Authorization`, ime modela, `temperature: 0`, `response_format: json_object`, branje žetonov iz odgovora in napako 401) in nato **celo pot na drugem strežniku z lastno bazo**: predlog iz »modela« → shema → obvezni predogled, poraba 900+25 žetonov = **0,925 €** po ceniku 1 €/1k, plus preverjanje ključa. Zunanjega klica ni.
+- **Preverjeno:** `tests/v353.test.js`, `scripts/pg-smoke.js` **149 ✔ / 0 ✘** (+2), v345–v352 in `ai-kakovost` ✔; `tests/v351.test.js` posodobljen na novo pravilo (sam ključ vklopi, stikalo izklopi).
+
 ## v3.52.0 — 29. 11. 2026
 **Kaj model vidi: brez imena stranke, s pregledom pred pošiljanjem. Meja 50 €.**
 

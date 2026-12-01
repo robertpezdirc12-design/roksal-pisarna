@@ -1539,6 +1539,33 @@ app.get('/api/ai/usage', auth, async (req, res) => {
   }
 });
 
+// Preverjanje ključa: en majhen klic skozi gateway — edini način, da se preveri,
+// ali ključ dela. Zato gre skozi proračun in je zabeležen kot vsako drugo
+// opravilo. Ko zunanji ponudnik ni pripravljen, se NE kliče nič: odgovor pove,
+// kaj manjka (in to je tudi odgovor na »zakaj gumb ne dela«).
+app.post('/api/ai/probe', auth, async (req, res) => {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Preverjanje ključa je dostopno le administratorju.' });
+  try {
+    const st = aiGateway.providerStatus();
+    if (!st.external) {
+      return res.status(400).json({
+        ok: false, code: 'ai_not_configured',
+        error: 'Zunanji model ni pripravljen — nič ni bilo poslano. ' + (st.reason || ''),
+        provider: st,
+      });
+    }
+    const r = await aiGateway.run(dbq, { task: 'ping', input: { text: 'preverjanje ključa' }, user: req.user });
+    if (!r.ok) return res.status(r.http || 502).json({ ok: false, code: r.code, error: r.message, provider: st, budget: r.budget });
+    await logActivity(req.user, `preverjen ključ zunanjega modela (${st.model}): ${r.usage.in_tokens}+${r.usage.out_tokens} žetonov, ${r.usage.cost_eur} €`);
+    res.json({
+      ok: true, provider: st, run_id: r.run_id, usage: r.usage, budget: r.budget,
+      message: `Ključ deluje — ${st.model} je odgovoril (${r.usage.in_tokens}+${r.usage.out_tokens} žetonov, ${r.usage.cost_eur} €).`,
+    });
+  } catch (e) {
+    res.status(500).json({ error: 'Preverjanja ni bilo mogoče izvesti: ' + e.message });
+  }
+});
+
 // eno opravilo skozi gateway; za cad.edit se predlogu PRIPNE OBVEZNI predogled,
 // uporabo pa vseeno potrdi človek prek /api/cad/:id/apply
 app.post('/api/ai/run', auth, async (req, res) => {

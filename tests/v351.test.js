@@ -51,14 +51,18 @@ function statusWith(env) {
   // ── 1. privzeto ugasnjeno ──────────────────────────────────────────────
   const off = statusWith({});
   assert.equal(off.available, false, 'brez nastavitev zunanji ponudnik ni na voljo');
-  const partial = statusWith({ AI_PROVIDER: 'openai-compatible', AI_ENABLED: '1', AI_API_KEY: 'x', AI_BASE_URL: 'https://example.invalid' });
-  assert.equal(partial.available, false, 'brez imena modela se ponudnik ne vključi');
-  assert(partial.missing.includes('AI_MODEL'), 'status pove, kaj manjka: ' + JSON.stringify(partial.missing));
+  assert(off.missing.includes('AI_API_KEY'), 'status pove, da manjka ključ: ' + JSON.stringify(off.missing));
+  // v3.53: vse razen ključa ima privzete vrednosti, zato sam ključ ponudnika vklopi
+  const keyOnly = statusWith({ AI_API_KEY: 'x' });
+  assert.equal(keyOnly.available, true, 's ključem je ponudnik pripravljen (brez drugih nastavitev)');
+  const killed = statusWith({ AI_API_KEY: 'x', AI_ENABLED: '0' });
+  assert.equal(killed.available, false, 'stikalo AI_ENABLED=0 ugasne tudi ob ključu');
+  assert(/izklopljen/i.test(killed.missing.join(' ') + ''), 'status pove, da je izklopljeno s stikalom');
   const enabled = statusWith({ AI_PROVIDER: 'openai-compatible', AI_ENABLED: '1', AI_API_KEY: 'x', AI_BASE_URL: 'https://example.invalid', AI_MODEL: 'test' });
   assert.equal(enabled.available, true, 'ko so vse štiri nastavitve, je ponudnik pripravljen (klica tu ne delamo)');
   const wrongProvider = statusWith({ AI_PROVIDER: 'mock', AI_ENABLED: '1', AI_API_KEY: 'x', AI_BASE_URL: 'https://example.invalid', AI_MODEL: 'test' });
   assert.equal(wrongProvider.available, false, 'drugo ime ponudnika ostane lokalno');
-  console.log('  ponudnik: privzeto ugasnjen; vklopi se le ob vseh štirih nastavitvah');
+  console.log('  ponudnik: brez ključa ugasnjen; sam ključ ga vklopi, AI_ENABLED=0 ga ugasne');
 
   // ── 2. shema kot edina vrata ──────────────────────────────────────────
   const schema = require(path.join(ROOT, 'cad/ai/schema.js'));

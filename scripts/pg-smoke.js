@@ -456,6 +456,20 @@ const login = async (email) => (await call('/auth/login', { method: 'POST', body
     }
   }
 
+  // ── v3.53: preverjanje ključa zunanjega modela ───────────────────────────
+  {
+    const pr = await call('/ai/probe', { method: 'POST', token: rok, body: {} });
+    if (pr.status === 404) {
+      console.log('  · AI preverjanje ključa: te različice strežnik še nima (preskočeno)');
+    } else if (pr.status === 400 && pr.data.code === 'ai_not_configured') {
+      ok(/AI_API_KEY|AI_ENABLED/.test(String(pr.data.error || '')), 'brez ključa preverjanje nič ne pošlje in pove, kaj manjka');
+    } else {
+      ok(pr.status === 200, 'zunanji model je pripravljen — preverjanje ključa uspe');
+    }
+    const pm = await call('/ai/probe', { method: 'POST', token: petra, body: {} });
+    ok(pm.status === 403, 'ključ preverja le administrator (druga vloga 403)');
+  }
+
   console.log(`\n${fail ? '✘' : '✅'} ${pass} uspešnih, ${fail} neuspešnih`);
   process.exit(fail ? 1 : 0);
 })();

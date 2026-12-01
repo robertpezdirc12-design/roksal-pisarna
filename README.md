@@ -201,6 +201,23 @@ Risba ostane, kakršna je; ob njej nastane model, iz katerega bodo računani 3D,
   Zastareli model ne kaže novih mer.
 * Preizkus: `node tests/v344.test.js` (primerja model z generatorjem v brskalniku), `scripts/pg-smoke.js` (+8 preizkusov).
 
+### v3.53 — vse pripravljeno do ključa
+
+Do priklopa zunanjega modela manjka **samo `AI_API_KEY`**: osnovni naslov in ime modela
+imata privzete vrednosti, ponudnik pa se ob ključu vklopi sam. `AI_ENABLED=0` je stikalo
+za izklop (tudi ob prisotnem ključu).
+
+* **`POST /api/ai/probe`** (admin) — en majhen klic, ki preveri, ali ključ dela; gre skozi
+  proračun in se zabeleži. Brez ključa se **nič ne pošlje** in odgovor pove, kaj manjka
+  (`ai_not_configured`). V Nastavitvah je gumb **Preveri ključ**.
+* **Kartica »Ponudnik modela«** v Nastavitvah → AI proračun: kaj je pripravljeno, kaj manjka,
+  kateri model in naslov bi se uporabila, kako se ponudnik izklopi.
+* **Preizkus brez enega samega plačanega klica:** `tests/v353.test.js` požene adapter proti
+  **lokalnemu posnemovalniku** (preveri naslov, `Authorization`, model, `response_format`,
+  branje žetonov in 401) in **celo pot** na drugem strežniku z lastno bazo: model → shema →
+  predogled, s ceno po ceniku (925 žetonov = 0,925 € pri 1 €/1k).
+* `scripts/pg-smoke.js` **149 ✔ / 0 ✘** (+2).
+
 ### v3.52 — kaj model vidi: brez imena stranke, s pregledom pred pošiljanjem
 
 Odločitev uporabnika: model ne potrebuje priimka stranke, mesečna meja naj bo **50 €**.

@@ -8485,7 +8485,7 @@ const WS_XL_STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <\/styleSheet>`;
 
 // sestavi .xlsx: Razrez (postavke s formulami) + Povzetek (vsote kot formule)
-function wsXlsxBlob(row, model) {
+function wsXlsxBlob(row, model, opt = {}) {
   const rev = Number(row.rev) || 1;
   const dt = new Date();
   const date = `${dt.getDate()}. ${dt.getMonth() + 1}. ${dt.getFullYear()}`;
@@ -8499,6 +8499,11 @@ function wsXlsxBlob(row, model) {
   rows1.push([]);
   rows1.push([{ v: `Razrezna lista — ${row.title || 'načrt'}`, s: 1 }]);
   rows1.push([{ v: `${sys.label} · R${rev} · ${date} · rez ${String(WS_KERF).replace('.', ',')} mm`, s: 7 }]);
+  // v3.40: stanje načrta je tudi v datoteki — da se razrezna lista osnutka ne zamenja s potrjeno
+  rows1.push([{ v: 'Stanje: ' + wsPaperShort(row, model) + ((opt && opt.snap) ? ' · podatki iz posnetka ob potrditvi' : ' · živi izračun'), s: 7 }]);
+  ((opt && opt.drift) || []).forEach((d) => {
+    rows1.push([{ v: `Sprememba od izdaje: ${d.label} ${d.was} → ${d.now}`, s: 7 }]);
+  });
   rows1.push([]);
   const head = ['Koda', 'Profil', 'Dolžina (mm)', 'Kosov', 'Skupaj (m)', 'Masa (kg/m)', 'Masa (kg)', 'Cena (€/m)', 'Vrednost (€)'];
   rows1.push(head.map((h) => ({ v: h, s: 3 })));
@@ -8604,9 +8609,9 @@ function wsXlsxBlob(row, model) {
   return wsZip(files);
 }
 
-function wsDownloadXlsx(row, model) {
+function wsDownloadXlsx(row, model, opt = {}) {
   try {
-    const bytes = wsXlsxBlob(row, model);
+    const bytes = wsXlsxBlob(row, model, opt);
     const blob = new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -10474,8 +10479,15 @@ function buildWorkshopSvg(d, model, opt = {}) {
   const validNow = !!d.issued_at && ['izdan', 'izdelava', 'zakljucen'].includes(String(d.status));
   const stampY = tbBox.y + 103;
   el.push(`<line x1="${tbBox.x + 6}" y1="${stampY - 11}" x2="${tbBox.x + tbBox.w - 6}" y2="${stampY - 11}" stroke="#e7e2da"/>`);
-  if (validNow) {
-    el.push(t(tbBox.x + 8, stampY, `${(WS_STATUS[d.status] || {}).label || 'Izdano'} · R${rev}`, 8.6, '700', 'start', '#166534'));
+  // v3.40: na papirju piše tudi, ali je načrt potrjen za izdelavo (ne le, da je izdan)
+  let pst = null;
+  try { pst = typeof wsPaperState === 'function' ? wsPaperState(d, model) : null; } catch (e) { pst = null; }
+  if (validNow && pst && pst.kind === 'ok') {
+    el.push(t(tbBox.x + 8, stampY, `${(WS_STATUS[d.status] || {}).label || 'Izdano'} · R${rev} · POTRJENO ZA IZDELAVO`, 8.6, '700', 'start', '#166534'));
+  } else if (validNow && pst && pst.kind === 'skip') {
+    el.push(t(tbBox.x + 8, stampY, `${(WS_STATUS[d.status] || {}).label || 'Izdano'} · R${rev} · POTRJENO Z IZJEMAMI`, 8.6, '700', 'start', '#b45309'));
+  } else if (validNow) {
+    el.push(t(tbBox.x + 8, stampY, `${(WS_STATUS[d.status] || {}).label || 'Izdano'} · R${rev} · NI POTRJENO ZA IZDELAVO`, 8.6, '700', 'start', ACC));
   } else {
     el.push(t(tbBox.x + 8, stampY, `NI IZDANO · R${rev} — preveri v pisarni`, 8.6, '700', 'start', ACC));
   }
@@ -11880,9 +11892,18 @@ function openWsReady(row, model, onDone) {
       return;
     }
     try {
-      const res = await api(`/drawings/${row.id}/ready`, { method: 'POST', body: { skips } });
+      // v3.40: ob potrditvi se shrani posnetek izračuna — izvoz za delavnico bere tega
+      const res = await api(`/drawings/${row.id}/ready`, {
+        method: 'POST',
+        body: { skips, snapshot: { rev: Number(row.rev) || 1, model } },
+      });
       const target = (S.data.drawings || []).find((x) => Number(x.id) === Number(row.id));
-      if (target) target.ready = JSON.stringify(res.ready);
+      if (target) {
+        target.ready = JSON.stringify(res.ready);
+        target.snapshot = res.snapshot
+          ? JSON.stringify({ at: res.snapshot.at, by: res.snapshot.by, rev: res.snapshot.rev, model })
+          : '';
+      }
       closeModal();
       toast('Načrt je označen kot pripravljen za izdelavo.', 'ok');
       if (typeof renderWorkshop === 'function' && currentRoute() === 'workshop') await renderWorkshop();
@@ -11894,12 +11915,108 @@ function openWsReady(row, model, onDone) {
     try {
       await api(`/drawings/${row.id}/ready`, { method: 'DELETE' });
       const target = (S.data.drawings || []).find((x) => Number(x.id) === Number(row.id));
-      if (target) target.ready = '';
+      if (target) { target.ready = ''; target.snapshot = ''; }
       closeModal();
       toast('Potrditev je preklicana.');
       if (typeof renderWorkshop === 'function' && currentRoute() === 'workshop') await renderWorkshop();
     } catch (e) { toast(e.message, 'err'); }
   });
+}
+
+// ── v3.40: žig stanja na papirju + posnetek ob izdaji ───────────────────────
+// Pravilo: kdor dobi list v roke, mora na njem videti, ali sme rezati. Zato stanje
+// (osnutek / potrjeno z izjemami / potrjeno) ni le v aplikaciji, ampak na vsakem
+// natisnjenem listu, na nalepkah in na risbi. Izvoz za delavnico bere POSNETEK
+// izračuna iz trenutka potrditve, ne živih podatkov.
+
+// posnetek modela, shranjen ob potrditvi; velja le za isto revizijo
+function wsSnapshot(row) {
+  try {
+    const s = JSON.parse((row && row.snapshot) || 'null');
+    if (!s || !s.model || !s.model.bars) return null;
+    if (Number(s.rev) !== (Number(row.rev) || 1)) return null;
+    return s;
+  } catch (e) { return null; }
+}
+
+// kateri model gre v izvoz: posnetek, če obstaja, sicer živ izračun
+function wsExportModel(row, live) {
+  const snap = wsSnapshot(row);
+  return { model: snap ? snap.model : live, snap, source: snap ? 'snapshot' : 'live' };
+}
+
+// razlika med izdanim posnetkom in trenutnim izračunom (cene, količine)
+function wsModelDrift(snapModel, live) {
+  if (!snapModel || !live) return [];
+  const rows = [
+    ['Palic', Math.round(Number(snapModel.barsCount) || 0), Math.round(Number(live.barsCount) || 0)],
+    ['Kosov', Math.round(Number(snapModel.piecesCount) || 0), Math.round(Number(live.piecesCount) || 0)],
+    ['Masa (kg)', Math.round(Number(snapModel.kg) || 0), Math.round(Number(live.kg) || 0)],
+    ['Material (€)', Math.round(Number(snapModel.parts) || 0), Math.round(Number(live.parts) || 0)],
+    ['Skupaj (€)', Math.round(Number(snapModel.total) || 0), Math.round(Number(live.total) || 0)],
+  ];
+  return rows.filter((r) => r[1] !== r[2]).map((r) => ({ label: r[0], was: r[1], now: r[2] }));
+}
+
+// opis stanja za tisk: { kind, title, lines[], cls }
+function wsPaperState(row, model) {
+  const checks = wsReadyChecks(row, model || { bars: {} });
+  const saved = wsReadySaved(row);
+  const snap = wsSnapshot(row);
+  const missing = checks.filter((c) => !c.ok && !c.skipped);
+  const skips = (saved && saved.skips) || {};
+  const skipKeys = Object.keys(skips);
+  const rev = Number(row.rev) || 1;
+  const when = saved && saved.at ? String(saved.at).slice(0, 16).replace('T', ' ') : '';
+  const who = (saved && saved.by) || '';
+  // potrjeno je le tisto, kar je pisarna res potrdila — izpolnjene točke same po sebi
+  // še niso potrditev (drugače bi vsak načrt z lepimi podatki izgledal potrjen)
+  if (!saved || !wsReadyOk(checks)) {
+    return {
+      kind: 'draft', cls: 'draft',
+      title: 'OSNUTEK — NI POTRJENO ZA IZDELAVO',
+      lines: [
+        missing.length
+          ? `R${rev} · manjka ${missing.length} ${missing.length === 1 ? 'točka' : missing.length === 2 ? 'točki' : 'točk'}: ` +
+            missing.map((c) => c.label).join(', ')
+          : `R${rev} · vse točke so izpolnjene, a načrt še ni potrjen`,
+        'List je za pripravo. Za razrez ga mora pisarna potrditi (Delavnica → Pripravljeno za izdelavo).',
+      ],
+    };
+  }
+  if (skipKeys.length) {
+    return {
+      kind: 'skip', cls: 'skip',
+      title: `POTRJENO Z IZJEMAMI · R${rev}`,
+      lines: [
+        `${when}${who ? ' · ' + who : ''}${snap ? ' · podatki iz posnetka ob potrditvi' : ''}`,
+        'Izjeme: ' + skipKeys.map((k) => `${k} (${skips[k]})`).join(' · '),
+      ],
+    };
+  }
+  return {
+    kind: 'ok', cls: 'ok',
+    title: `POTRJENO ZA IZDELAVO · R${rev}`,
+    lines: [
+      `${when}${who ? ' · ' + who : ''}${snap ? ' · podatki iz posnetka ob potrditvi' : ''}`,
+      'Mere, pravila programa, kosi, naročilo, izmera in izdaja so preverjeni.',
+    ],
+  };
+}
+
+// majhen žig za nalepke in kompaktne izvoze (ena vrstica)
+function wsPaperShort(row, model) {
+  const st = wsPaperState(row, model);
+  return st.kind === 'draft' ? `R${Number(row.rev) || 1} · OSNUTEK — NE REZATI`
+    : st.kind === 'skip' ? `R${Number(row.rev) || 1} · POTRJENO Z IZJEMAMI`
+      : `R${Number(row.rev) || 1} · POTRJENO ZA IZDELAVO`;
+}
+
+// HTML trak za natisljive liste
+function wsStampHtml(row, model) {
+  const st = wsPaperState(row, model);
+  return `<div class="stamp stamp-${st.cls}"><b>${esc(st.title)}</b>` +
+    st.lines.map((l) => `<span>${esc(l)}</span>`).join('') + '</div>';
 }
 
 // ── predogled risbe + tiskanje + izvozi ─────────────────────────────────────
@@ -11956,6 +12073,20 @@ async function openWorkshopSheet(row) {
       toast('Prenos ni mogoč v tem predogledu — uporabite Natisni.', 'err');
     }
   });
+  // v3.40: izvoz bere posnetek ob potrditvi (če obstaja), sicer živ izračun
+  const exportSrc = wsExportModel(row, model);
+  const drift = exportSrc.snap ? wsModelDrift(exportSrc.snap.model, model) : [];
+  const exportMeta = { snap: exportSrc.snap, drift, row };
+  if (drift.length) {
+    const box = m.querySelector('.notice div');
+    if (box) {
+      box.insertAdjacentHTML('beforeend',
+        `<div class="sub" style="margin-top:6px;color:#b45309"><b>Podatki so se od izdaje spremenili:</b> ` +
+        drift.map((d) => `${esc(d.label)} ${d.was} → ${d.now}`).join(' · ') +
+        `. Izvoz uporabi izdano stanje (R${Number(row.rev) || 1}); za novo stanje izdajte novo revizijo.</div>`);
+    }
+  }
+
   // v3.39: izvozi za delavnico so mogoči šele po kontrolnem seznamu
   const gate = (label, fn) => {
     const checks = wsReadyChecks(row, model);
@@ -11967,16 +12098,16 @@ async function openWorkshopSheet(row) {
     fn();
   };
   m.querySelector('#ws-ready').addEventListener('click', () => openWsReady(row, model, () => { closeModal(); openWorkshopSheet(row); }));
-  m.querySelector('#ws-cut').addEventListener('click', () => gate('Lista razreza', () => wsPrintHtml(wsCutSheetHtml(row, model), `Lista razreza ${row.title}`)));
+  m.querySelector('#ws-cut').addEventListener('click', () => gate('Lista razreza', () => wsPrintHtml(wsCutSheetHtml(row, exportSrc.model, exportMeta), `Lista razreza ${row.title}`)));
   m.querySelector('#ws-off').addEventListener('click', () => wsOpenOffcuts(wsCompute(row), row));
   const xlsxBtn = m.querySelector('#ws-xlsx');
-  if (xlsxBtn) xlsxBtn.addEventListener('click', () => gate('Excel s formulami', () => wsDownloadXlsx(row, model)));
-  m.querySelector('#ws-csv').addEventListener('click', () => gate('Razrez (CSV)', () => wsDownloadCsv(row, model)));
+  if (xlsxBtn) xlsxBtn.addEventListener('click', () => gate('Excel s formulami', () => wsDownloadXlsx(row, exportSrc.model, exportMeta)));
+  m.querySelector('#ws-csv').addEventListener('click', () => gate('Razrez (CSV)', () => wsDownloadCsv(row, exportSrc.model, exportMeta)));
   m.querySelector('#ws-quote').addEventListener('click', () => wsToQuote(row, model));
 }
 
 // ── v3.16: lista razreza po palicah + nalepke kosov (A4) ────────────────────
-function wsCutSheetHtml(row, model) {
+function wsCutSheetHtml(row, model, opt = {}) {
   const esc2 = (v) => String(v == null ? '' : v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const f1 = (v) => (Math.round(v * 10) / 10).toFixed(1).replace('.', ',');
   const rev = Number(row.rev) || 1;
@@ -12015,7 +12146,7 @@ function wsCutSheetHtml(row, model) {
   const labelHtml = labels.map((l) => `<div class="lbl">
       <div class="lbl-code">${esc2(l.code)}</div>
       <div class="lbl-len">${l.len} mm</div>
-      <div class="lbl-meta">${esc2(l.prof)} · ${esc2(row.title)} · R${rev}</div>
+      <div class="lbl-meta">${esc2(l.prof)} · ${esc2(row.title)} · ${esc2(wsPaperShort(row, model))}</div>
     </div>`).join('');
 
   return `<!doctype html><html lang="sl"><head><meta charset="utf-8"><title>Lista razreza — ${esc2(row.title)}</title>
@@ -12057,7 +12188,22 @@ function wsCutSheetHtml(row, model) {
   .lbl-len { font-size: 15px; font-weight: 600 }
   .lbl-meta { font-size: 7.5px; color: #57534e; margin-top: 1mm }
   .hint { margin-top: 10px; font-size: 8px; color: #78716c }
+  .stamp { border: 1.5px solid; border-radius: 4px; padding: 5px 8px; margin: 0 0 8px }
+  .stamp b { display: block; font-size: 11.5px; letter-spacing: .02em }
+  .stamp span { display: block; font-size: 8.6px; margin-top: 1px }
+  .stamp-ok { border-color: #15803d; background: #f0fdf4; color: #14532d }
+  .stamp-skip { border-color: #b45309; background: #fffbeb; color: #78350f }
+  .stamp-draft { border-color: #b91c1c; background: #fef2f2; color: #7f1d1d }
+  .drift { border-left: 3px solid #b45309; background: #fffbeb; padding: 4px 8px; margin: 0 0 8px; font-size: 8.6px; color: #78350f }
 <\/style></head><body>
+${wsStampHtml(row, model)}
+${(() => {
+  const dr = (opt && opt.drift) || [];
+  if (!dr.length) return '';
+  return `<div class="drift"><b>Podatki so se od izdaje spremenili</b> — ` +
+    dr.map((d) => `${esc2(d.label)}: izdano ${d.was} → zdaj ${d.now}`).join(' · ') +
+    `. Ta lista je iz izdanega stanja (R${rev}); za novo stanje izdajte novo revizijo in natisnite znova.</div>`;
+})()}
 <h1>Lista razreza · ${esc2(row.title)}</h1>
 <div class="sub">${esc2(sys.label)} · R${rev} · ${esc2(row.project_title || 'brez naročila')} · ${date} · debelina lista ${f1(WS_KERF)} mm</div>
 <div class="sub"><b>Status: ${esc2((WS_STATUS[row.status] || {}).label || 'neznan')} · ${row.issued_at ? 'izdano ' + esc2(fmtDate(row.issued_at)) : 'datum izdaje ni zabeležen'}. Pred razrezom preveri mere in zadnjo izdano revizijo pri monterju in pisarni.</b></div>
@@ -12136,8 +12282,12 @@ function wsPrintSvg(svg, title) {
   setTimeout(() => { try { w.print(); } catch (e) {} }, 350);
 }
 
-function wsDownloadCsv(row, model) {
+function wsDownloadCsv(row, model, opt = {}) {
   const lines = [['Koda', 'Profil', 'Dolzina (mm)', 'Kos', 'Kode kosov', 'Palice', 'Odpad (%)', 'Masa (kg)']];
+  // v3.40: stanje + vir podatkov v glavi datoteke
+  const metaRows = [['Stanje', wsPaperShort(row, model), 'Revizija', 'R' + (Number(row.rev) || 1),
+    'Vir', (opt && opt.snap) ? 'posnetek ob potrditvi' : 'zivi izracun']];
+  ((opt && opt.drift) || []).forEach((d) => metaRows.push(['Sprememba od izdaje', d.label, 'izdano', d.was, 'zdaj', d.now]));
   Object.keys(model.bars).forEach((k) => {
     const b = model.bars[k];
     if (b.minor) {
@@ -12153,7 +12303,8 @@ function wsDownloadCsv(row, model) {
   lines.push(['Kerf (mm/rez)', (typeof WS_KERF !== 'undefined' ? WS_KERF : ''), 'kerf skupaj mm', Math.round(model.kerfMm || 0), 'odrezki kos', model.remnantCount || 0, 'odrezki mm', Math.round(model.remnantMm || 0), 'odpad EUR', Math.round(model.wasteEur || 0)]);
   (model.sanity || []).forEach((w) => lines.push(['Opozorilo', w.text, '', '', '', '', '', '']));
   lines.push(['Ocena materiala', model.material, 'montaza', model.montaza.sum, 'skupaj', model.total]);
-  const csv = lines.map((r) => r.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(';')).join('\r\n');
+  const all = metaRows.concat([[]], lines);
+  const csv = all.map((r) => r.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(';')).join('\r\n');
   try {
     const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a');
@@ -12207,6 +12358,18 @@ function pkT(x, y, text, size = 10, weight = '400', anchor = 'start', fill = PK_
 }
 
 // ── 1. naslovnica + indeks ──────────────────────────────────────────────────
+// v3.40: stanje načrta na vsaki strani paketa (osnutek / z izjemami / potrjeno)
+function pkStateLine(d, model) {
+  try { return 'Stanje: ' + (typeof wsPaperState === 'function' ? wsPaperState(d, model).title : 'neznano'); }
+  catch (e) { return 'Stanje: neznano'; }
+}
+function pkStateColor(d, model) {
+  try {
+    const k = typeof wsPaperState === 'function' ? wsPaperState(d, model).kind : 'draft';
+    return k === 'ok' ? '#166534' : k === 'skip' ? '#92400e' : '#b91c1c';
+  } catch (e) { return '#b91c1c'; }
+}
+
 function pkCoverSvg(ctx) {
   const W = 1120, H = 792;
   const e = [];
@@ -12225,6 +12388,8 @@ function pkCoverSvg(ctx) {
     ['Revizija paketa', ctx.rev ? `R${ctx.rev}` : '—'],
     ['Datum izdelave', ctx.date],
     ['Sestavil', ctx.by || 'Roksal'],
+    // v3.40: paket pove, ali so načrti potrjeni za izdelavo
+    ['Pripravljenost načrtov', ctx.readyLine || '—'],
   ];
   e.push(`<rect x="40" y="232" width="520" height="${22 + rows.length * 24}" fill="#fcfbf9" stroke="${PK_LINE}"/>`);
   rows.forEach(([k, v], i) => {
@@ -12271,6 +12436,7 @@ function pkBomSvg(d, model, opt = {}) {
   e.push(`<rect x="16" y="16" width="${W - 32}" height="${H - 32}" fill="none" stroke="${PK_LINE}" stroke-width="1.5"/>`);
   e.push(pkT(34, 52, 'KOSOVNICA IN RAZREZ', 17, '700'));
   e.push(pkT(34, 70, `${d.title || 'načrt'} · R${rev}`, 11, '400', 'start', PK_MUT));
+  e.push(pkT(34, 84, pkStateLine(d, model), 9, '700', 'start', pkStateColor(d, model)));
   e.push(pkT(W - 34, 44, 'ROKSAL d.o.o. · WPC WOODCORE', 12, '700', 'end', PK_ACC));
   e.push(`<line x1="16" y1="84" x2="${W - 16}" y2="84" stroke="${PK_LINE}"/>`);
 
@@ -12350,6 +12516,7 @@ function pkMountSvg(d, model, opt = {}) {
   e.push(`<rect x="16" y="16" width="${W - 32}" height="${H - 32}" fill="none" stroke="${PK_LINE}" stroke-width="1.5"/>`);
   e.push(pkT(34, 52, 'MONTAŽNA SHEMA', 17, '700'));
   e.push(pkT(34, 70, `${d.title || 'načrt'} · R${Number(d.rev) || 1}`, 11, '400', 'start', PK_MUT));
+  e.push(pkT(34, 84, pkStateLine(d, model), 9, '700', 'start', pkStateColor(d, model)));
   e.push(pkT(W - 34, 44, 'ROKSAL d.o.o. · WPC WOODCORE', 12, '700', 'end', PK_ACC));
   e.push(`<line x1="16" y1="84" x2="${W - 16}" y2="84" stroke="${PK_LINE}"/>`);
 
@@ -12440,6 +12607,14 @@ async function openTechPack(projectId, opts = {}) {
     try { const sh = await api(`/drawings/${d.id}/share`, { method: 'POST', body: {} }); links[d.id] = sh.url; } catch (e) { links[d.id] = ''; }
   }
 
+  // v3.40: povzetek pripravljenosti za naslovnico
+  let readyLine = '—';
+  try {
+    const states = drawings.map((d) => (typeof wsPaperState === 'function' ? wsPaperState(d, wsCompute(d)).kind : 'draft'));
+    const ok = states.filter((k) => k === 'ok' || k === 'skip').length;
+    readyLine = states.length ? `${ok} od ${states.length} načrtov potrjenih za izdelavo` : 'brez načrtov';
+  } catch (e) { readyLine = 'ni mogoče preveriti'; }
+
   const pages = [];
   const index = [];
   let n = 0;
@@ -12502,6 +12677,7 @@ async function openTechPack(projectId, opts = {}) {
     rev,
     date: (typeof todayStamp === 'function') ? todayStamp() : new Date().toISOString().slice(0, 10),
     by: (S.user && S.user.name) || 'Roksal',
+    readyLine,
     index,
     link: drawings.length ? links[drawings[0].id] : '',
   });
@@ -12975,7 +13151,7 @@ const store = {
 };
 
 // ── stanje ───────────────────────────────────────────────────────────────────
-const APP_VERSION = 'v3.39.0';
+const APP_VERSION = 'v3.40.0';
 
 const S = {
   token: store.get('roksal_token') || null,

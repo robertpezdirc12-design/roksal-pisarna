@@ -106,6 +106,7 @@ jobs:
       - name: Izdajni testi po verzijah (tests/v3*) na sveži demo bazi
         run: |
           sh scripts/demo-reset.sh
+          node scripts/cad-migrate.js
           for f in tests/v3*.test.js; do
             echo "▸ $f"
             node "$f"

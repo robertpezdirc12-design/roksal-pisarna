@@ -187,6 +187,20 @@ dimenzioniranja: `RAZISKAVA-meritve-UI.md`.
 * Ob izdaji je treba dvigniti `CACHE` v `public/sw.js` — to preveri `tests/v343.test.js` (primerja z
   `APP_VERSION`), da se predpomnilnik ne »zatakne«.
 
+### v3.44 — kanonični model konstrukcije (F0)
+
+Risba ostane, kakršna je; ob njej nastane model, iz katerega bodo računani 3D, BOM in razrez:
+
+* **`constructions` → `runs` → `parts`.** Vsak element ima berljiv stabilen ID (`P-A-3` steber, `deska140:K-01`
+  kos razreza, `FX-V2` pritrdilo). Nizi nosijo dolžino, višino in — kjer je zabeležen — kot.
+* **Model se gradi iz istega generatorja kot risba.** `cad/workshop-node.js` naloži `public/workshop.js`
+  v peskovnik in kliče `wsFenceModel`/`wsDeckModel`; če bi model računal po svoje, bi migracija lahko
+  tiho spremenila risbo.
+* **Migracija** `node scripts/cad-migrate.js` je idempotentna; obstoječi elementi obdržijo ID in `created_at`.
+* **Zastarelost:** sprememba načrta označi model (`stale: true`), `POST /api/cad/:id/rebuild` ga obnovi.
+  Zastareli model ne kaže novih mer.
+* Preizkus: `node tests/v344.test.js` (primerja model z generatorjem v brskalniku), `scripts/pg-smoke.js` (+8 preizkusov).
+
 ### v3.42 — Soll–Ist ure (proračun ur proti zabeleženemu času)
 
 * **Iz ponudbe, ne iz kataloga.** Vrednost montažnih postavk (cena − nabavno, če je vpisano) ÷ urna postavka =

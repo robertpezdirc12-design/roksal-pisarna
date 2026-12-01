@@ -1388,4 +1388,76 @@ try {
   [['drawing_id', 'INTEGER'], ['quote_id', 'INTEGER']].forEach(([n, t]) => { if (!mc.includes(n)) db.exec(`ALTER TABLE measurements ADD COLUMN ${n} ${t}`); });
 } catch (e) { console.warn('migracija quotes + measurements:', e.message); }
 
+// ── migracija v3.44 (F0): kanonični model konstrukcije ─────────────────────
+// Risba ostane, kakršna je (izris se ne spremeni). Ob njej nastane model:
+// nizi + elementi s stabilnimi ID-ji, iz katerih se bodo v naslednjih fazah
+// računali 2D, 3D, BOM in razrez. Brez teh tabel bi vsaka naslednja faza
+// spet izumila svojo resnico — točno tisto, čemur se hočemo izogniti.
+db.exec(`
+CREATE TABLE IF NOT EXISTS constructions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  drawing_id INTEGER,
+  project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
+  title TEXT NOT NULL DEFAULT '',
+  system TEXT NOT NULL DEFAULT 'ograja',
+  status TEXT NOT NULL DEFAULT 'osnutek',
+  rev INTEGER NOT NULL DEFAULT 1,
+  params_json TEXT NOT NULL DEFAULT '{}',
+  source_json TEXT NOT NULL DEFAULT '{}',
+  hash TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS constructions_drawing ON constructions(drawing_id);
+
+CREATE TABLE IF NOT EXISTS runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  construction_id INTEGER NOT NULL REFERENCES constructions(id) ON DELETE CASCADE,
+  seq INTEGER NOT NULL DEFAULT 1,
+  label TEXT NOT NULL DEFAULT 'A',
+  length_mm REAL NOT NULL DEFAULT 0,
+  height_mm REAL NOT NULL DEFAULT 0,
+  angle_from_prev_deg REAL,
+  posts_count INTEGER NOT NULL DEFAULT 0,
+  step_mm REAL,
+  clear_panel_mm REAL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS runs_u ON runs(construction_id, seq);
+
+CREATE TABLE IF NOT EXISTS parts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  construction_id INTEGER NOT NULL REFERENCES constructions(id) ON DELETE CASCADE,
+  part_id TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'cut',
+  profile_key TEXT NOT NULL DEFAULT '',
+  len_mm REAL NOT NULL DEFAULT 0,
+  qty INTEGER NOT NULL DEFAULT 1,
+  pos_json TEXT NOT NULL DEFAULT '{}',
+  origin TEXT NOT NULL DEFAULT 'rule',
+  locked INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS parts_u ON parts(construction_id, part_id);
+
+CREATE TABLE IF NOT EXISTS deps (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  construction_id INTEGER NOT NULL REFERENCES constructions(id) ON DELETE CASCADE,
+  from_part TEXT NOT NULL,
+  to_part TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'aligns'
+);
+
+CREATE TABLE IF NOT EXISTS derived (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  construction_id INTEGER NOT NULL REFERENCES constructions(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL DEFAULT 'drawing',
+  rev INTEGER NOT NULL DEFAULT 1,
+  hash TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'fresh',
+  generated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS derived_u ON derived(construction_id, kind);
+`);
+try { db.prepare('SELECT 1 FROM constructions LIMIT 1').get(); } catch (e) { console.warn('migracija constructions:', e.message); }
+
 module.exports = db;

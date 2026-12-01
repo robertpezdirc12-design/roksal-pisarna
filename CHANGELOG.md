@@ -5,6 +5,21 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.44.0 — 1. 12. 2026
+**F0: kanonični model konstrukcije — nizi in elementi s stabilnimi ID-ji (prva faza CAD načrta iz issue #1).**
+
+Risba se **ne spremeni**: `drawings` ostane vir za izris, vse dosedanje delo velja naprej. Ob njej pa zdaj teče model, iz katerega se bodo v naslednjih fazah računali 3D, BOM in razrez — namesto da bi si vsaka faza izmislila svojo resnico.
+
+- **Nove tabele:** `constructions` (ena konstrukcija = ena risba), `runs` (nizi; L-balkon = dva niza, s svojo dolžino, višino in — kjer je zabeležen — kotom), `parts` (`part_id` je berljiv in stabilen: `P-A-3` za steber, `deska140:K-01` za kos razreza, `FX-V2` za pritrdilo), `deps` (za naslednje faze) in `derived` (izpeljanke z hashom).
+- **Model se gradi iz istega generatorja, po katerem se riše.** `cad/workshop-node.js` naloži `public/workshop.js` v peskovnik in kliče `wsFenceModel`/`wsDeckModel` — torej iste formule, ne prepisanih. Če bi se model računal po svoje, bi migracija lahko tiho spremenila risbo; tako se to ne more zgoditi.
+- **Migracija je idempotentna** (`node scripts/cad-migrate.js`): drugi tek ne doda in ne pobriše ničesar; obstoječi elementi obdržijo `created_at` in `locked`, spremeni se le mera.
+- **Zaznava zastarelosti:** če se načrt spremeni, `GET /api/cad` vrne `stale: true` in izpeljanka dobi status `stale`, dokler je ne obnovimo z `POST /api/cad/:id/rebuild`. Zastareli model **ne kaže novih mer** — stare ostanejo vidne, kar je edino pošteno.
+- **API:** `GET /api/cad`, `GET /api/cad/:id`, `POST /api/cad/:id/rebuild` (admin/prodaja; monter dobi 403).
+- **Preverjeno:** nov `tests/v344.test.js` (stebri v modelu se ujemajo z generatorjem v brskalniku za vsako demo risbo, ID-ji preživijo spremembo višine, zastarelost in rebuild, idempotentnost migracije, pravice) in osmimi novimi preizkusi v `scripts/pg-smoke.js` (111 ✔). Test po sebi **povrne mere načrta** — revizijska sled se ne prepisuje, zato revizija ostane višja, geometrija pa enaka.
+- **Vstavljanje elementov gre v paketih po 100.** Prva različica je ob 476 elementih delala 476 ločenih poizvedb čez Neon (pooled): migracija ene same baze je trajala **79 s**. Po paketiranju je isti posel **8,7 s** (lokalno 0,07 s za 348 elementov).
+- **V oblak gre kot migracija + dokaz:** `scripts/pg-migrate.js` je v Neonu ustvaril `constructions`, `runs`, `parts`, `deps`, `derived` (skupaj 37 tabel), `node scripts/cad-migrate.js` pa je iz 5 risb zgradil 5 konstrukcij in 476 elementov — podatki so izpeljani iz risb, zato jih je mogoče kadarkoli obnoviti.
+- Med delom je test ujel pravo napako: `wsSys` je v `workshop.js` deklariran s `const`, zato v peskovniku ni bil viden in je fasada dobila 25 stebrov, kot da je ograja. Zdaj se bere iz konteksta, fasada pa ima 0 stebrov — kot na risbi.
+
 ## v3.43.0 — 1. 12. 2026
 **PWA: ikona na zaslonu, delo brez povezave in pas »Na voljo je nova različica« (P6).**
 

@@ -292,6 +292,38 @@ const login = async (email) => (await call('/auth/login', { method: 'POST', body
   const forbidden = await call('/quotes', { method: 'POST', token: igor, body: { number: 'X', items: [] } });
   ok(forbidden.status === 403, 'monter ne more ustvariti ponudbe (403)');
 
+
+  // ── v3.44 (F0): kanonični model konstrukcije ────────────────────────────────
+  // Preverjamo samo, če strežnik to različico sploh ima. Dokler nova različica ni
+  // objavljena, je 404 pričakovan in preizkus to pove, namesto da bi padel —
+  // lažno rdeč smoke test bi skril prave napake.
+  const cad = await call('/cad', { token: rok });
+  if (cad.status === 404) {
+    console.log('  · model konstrukcije: te različice strežnik še nima (preskočeno)');
+  } else {
+    ok(cad.status === 200 && Array.isArray(cad.data.items), 'model konstrukcije (seznam)');
+    const one = (cad.data.items || [])[0];
+    ok(!!one && one.parts > 0 && one.runs >= 1, 'model ima nize in elemente (' + (one ? one.parts : 0) + ')');
+    ok(!!one && one.stale === false, 'model ni zastarel (hash se ujema z načrtom)');
+    const detail = await call('/cad/' + (one ? one.id : 0), { token: rok });
+    ok(detail.status === 200 && Array.isArray(detail.data.parts) && detail.data.parts.length > 0,
+      'podrobnosti modela (' + (detail.data && detail.data.parts ? detail.data.parts.length : 0) + ' elementov)');
+    // ID-ji morajo biti berljivi (P-A-3 za steber, deska140:K-01 za kos razreza) —
+    // pri sistemih brez stebrov (fasada) stebrov ni, zato preverimo obliko ID-ja.
+    const parts = detail.data.parts || [];
+    const readable = parts.length > 0 && parts.every((p) => /^[A-Za-z0-9]+[-:][A-Za-z0-9-]+$/.test(p.part_id));
+    ok(readable, 'elementi imajo berljive stabilne ID-je (' + (parts[0] ? parts[0].part_id : '—') + ')');
+    const postItem = (cad.data.items || []).find((x) => x.system === 'ograja');
+    if (postItem) {
+      const pd = await call('/cad/' + postItem.id, { token: rok });
+      const post = (pd.data.parts || []).find((p) => p.kind === 'post');
+      ok(!!post && /^P-/.test(post.part_id), 'steber ima ID po nizu (' + (post ? post.part_id : '—') + ')');
+    }
+    ok((detail.data.derived || []).some((d) => d.kind === 'drawing' && d.status === 'fresh'), 'izpeljanka (risba) je sveža');
+    const cadMonter = await call('/cad', { token: igor });
+    ok(cadMonter.status === 403, 'monter modela ne vidi (403)');
+  }
+
   console.log(`\n${fail ? '✘' : '✅'} ${pass} uspešnih, ${fail} neuspešnih`);
   process.exit(fail ? 1 : 0);
 })();

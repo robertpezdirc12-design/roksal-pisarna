@@ -5,6 +5,16 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.60.0 — 29. 11. 2026
+**Isto število stebrov v modelu, Delavnici in na terenskem paketu.**
+
+- **3D model / terenski paket:** `measureModel()` je število stebrov računal iz **vpisanega** razmika, ne iz izmerjenih polj — 18 m pri 120 cm je dalo **16 stebrov**, meritveni list in ponudba pa **17** (16 izmerjenih polj po 112,5 cm). Zdaj model uporabi izmerjeni razmik: **17 = 17**.
+- **Prenos »V delavnico«** je poslal `post_spacing 120` namesto izmerjenih 113, zato je načrt v Delavnici računal 16 stebrov. Zdaj gre **113 cm** → izračun v živo pokaže **16 polj / 17 stebrov**, dolžina 1800 cm, višina 110 cm.
+- **Terenski paket:** pakirna lista **18 m · 17 kos** (prej 16 kos).
+- **Terasa in napušč** (preverjeno in pokrito s testom): nosilci po dejanski površini tudi pri lomljenih orisih — L 8,25 m² → **22,69 m** (pravokotnik iste očrtane velikosti bi dal 33 m), U 14,4 m² → **37,44 m**, pravokotnik 12 m² → 33 m, samo mere → 33 m, perspektiva 9 m² → 24,75 m.
+- **Manjša pospravka:** shranjevanje meritev zapiše v `persp` le dimenziji slike (brez 40 kB sličice, da se seznam izmer ne podvoji); fotografija na listu pride iz vrstice same.
+- **Preverjeno:** nov `tests/v360.test.js` (model = količine 17/17, prenos v Delavnico 113 cm in 16/17, paket 18 m/17 kos, terasa L/U/pravokotnik/mere/perspektiva), vsi izdajni testi v338–v360 ✔, 46 testov v CI-vrstnem redu ✔, rollback ponudbe ✔, `pg-smoke` 152 ✔ / 0 ✘.
+
 ## v3.59.0 — 29. 11. 2026
 **Izmerjena polja določijo število stebrov; perspektiva in fotografija na listu.**
 

@@ -1350,7 +1350,9 @@ function openMeasureEditor(sheet) {
       system: st.kind,
       length_cm: L,
       height_cm: H,
-      post_spacing: Math.round(Number(st.spacing) || 0),
+      // v3.60: pri izmerjenih poljih (veriga) gre v delavnico izmerjen razmik,
+      // sicer bi risba imela 16 stebrov, meritev in ponudba pa 17
+      post_spacing: Math.round(Number((geo && geo.chainSpacing) || st.spacing) || 0),
       segments: segs,
       accuracy_pct: (() => { const cs = checkStat(st); return cs && cs.ok ? cs.devPct : (Number(sheet?.accuracy_pct) || 0); })(),
     };
@@ -1402,9 +1404,11 @@ function openMeasureEditor(sheet) {
       post_spacing: st.spacing,
       // v3.59: ob merjenju shranimo še dimenzije fotografije in sličico, da se
       // čez fotografijo narišejo tudi na listih iz paketa (stolpec persp je JSON)
+      // (sličice ne shranjujemo — v vrstici je že cela fotografija; 40 kB na
+      // vsako izmero bi podvojilo seznam izmer)
       persp: (() => {
-        const meta = { imgW: st.imgW || 0, imgH: st.imgH || 0, thumb: st.thumb || '' };
-        if (!st.persp && !meta.thumb) return null;
+        const meta = { imgW: st.imgW || 0, imgH: st.imgH || 0 };
+        if (!st.persp && !meta.imgW) return null;
         return Object.assign({}, st.persp || {}, meta);
       })(),
       // v3.56: dolžina se je shranjevala kot 0 (razen pri zajemu s terena); brez
@@ -1863,7 +1867,10 @@ function measureModel(st, g) {
       system: st.kind,
       length_cm: L,
       height_cm: D,
-      post_spacing: Math.max(20, Number(st.spacing) || 40),
+      // v3.60: pri izmerjenih poljih (veriga) je razmik izmerjen — model (3D v
+      // Delavnici, terenski paket) mora imeti isto število stebrov kot količine:
+      // 18 m / 120 cm je dalo 16 stebrov, izmerjenih 112,5 cm pa 17
+      post_spacing: Math.max(20, Number((g && g.chainSpacing) || st.spacing) || 40),
       post_size: st.kind === 'ograja' ? 68 : 40,
       board_w: 140,
       board_gap: st.kind === 'terasa' || st.kind === 'napusc' ? 5 : 6,

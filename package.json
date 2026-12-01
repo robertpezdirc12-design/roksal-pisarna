@@ -1,6 +1,6 @@
 {
   "name": "roksal-balkonske-ograj",
-  "version": "3.57.2",
+  "version": "3.58.0",
   "description": "Roksal – montaža balkonskih ograj WPC | Kranj",
   "main": "server.js",
   "scripts": {

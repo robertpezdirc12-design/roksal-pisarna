@@ -283,7 +283,9 @@ async function openTechPack(projectId, opts = {}) {
 
   measurements.forEach((mm) => {
     try {
-      const svg = buildSheetSvg(mm);
+      // v3.58: vrstica iz baze -> stanje urejevalnika (prej je paket risal s
+      // privzeto višino 100 cm in brez popravka stare osnove)
+      const svg = buildSheetSvg(measureContext(mm).st);
       push(`Izmera: ${mm.title}`, svg, 'land');
       n += 1;
       index.push({ label: `${n}. Izmera — ${mm.title}`, pages: String(n) });

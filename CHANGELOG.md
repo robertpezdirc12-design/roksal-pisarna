@@ -5,6 +5,20 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.58.0 — 29. 11. 2026
+**Meritev po odsekih: kontrolna mera, manjkajoča višina in podvojena linija.**
+
+- **Kontrolna mera je bila del ograje.** Odsek z oznako »kontrolna mera« (meritev za preverjanje fotografije) je šel v izračun: 18 m ograja s 5 m kontrolno mero je dobila **43,2 m in 38 stebrov**. Zdaj je izločena iz dolžine, ostane pa merilo natančnosti (±0 %, kontrolna mera 500 cm na listu). **18 m · 16 stebrov.**
+- **Brez vpisane višine se pogled od strani ni prepoznal.** 18 m + 1,1 m + 18 m + 1,1 m je postalo **38,2 m in 33 stebrov**, višina na listu pa privzetih 100 cm. Višina se zdaj vzame iz navpičnih odsekov: **18 m · 16 stebrov · 110 cm**.
+- **Isto, kadar se vpisana višina (90 cm) od odsekov (110 cm) razlikuje** — prej 38,2 m · 33, zdaj 18 m · 16 stebrov.
+- **Navpični odsek, ki ni višina** (A 6 m + B 4 m + C 3 m) se ne izloči več kot višina; vrstni red odsekov na listu ostane A + B + C. **13 m · 12 stebrov.**
+- **Stopnice (18 m + 0,8 m podaljšek):** 26 m · 23 stebrov. Risba je prej kazala 18 m · 16 stebrov (najdaljšo stranico), količine pa 26 m — zdaj se ujemata, tudi oznaka kota piše 2600 cm (26,00 m) z vejico.
+- **Ista linija, izmerjena dvakrat** (zgoraj in spodaj), se šteje enkrat: 18 m, ne 36 m.
+- **Osnova količin na listu** pri odsekih piše »dolžina odsekov (26 m)«, ne »najdaljša stranica (18 m)«.
+- **Naslov izmere** se je na listu izgubil, kadar je list nastal iz vrstice baze (paket za teren); paket zdaj uporabi `measureContext`, zato ima tudi pravo višino (110 cm, prej vedno 100 cm) in popravek stare osnove.
+- **Test zasedenosti naročilnic** (`purchase-busy-ui`) je počakal na isti race kot `purchase-create-ui`: klik na »Preverjam in ustvarjam …« lahko pade, še preden je modal pripet na dogodke. Zdaj test pogoj ponovi s ponovnim klikom (isti ključ, brez podvajanja): **4/4 zaporednih ponovitev** (prej občasno 0/1).
+- **Preverjeno:** nov `tests/v358.test.js`, vsi izdajni testi v338–v358 ✔, 46 testov v CI-vrstnem redu ✔, rollback ponudbe ✔, `pg-smoke` 152 ✔ / 0 ✘; 3D risbe iste (16 stebrov / 90 desk, `stale: false`).
+
 ## v3.57.2 — 29. 11. 2026
 **Skladišče: test mobilnih kartic ni več nihajen (CI je zaradi njega padel).**
 

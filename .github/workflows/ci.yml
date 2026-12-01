@@ -28,6 +28,9 @@ jobs:
           node --check admission.js
           node --check build-local-api.js
           node --check build-standalone.js
+          node --check cad/canon.js
+          node --check cad/scene.js
+          node --check cad/workshop-node.js
 
       - name: Sintaksa (odjemalec)
         run: |

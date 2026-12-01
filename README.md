@@ -201,6 +201,22 @@ Risba ostane, kakršna je; ob njej nastane model, iz katerega bodo računani 3D,
   Zastareli model ne kaže novih mer.
 * Preizkus: `node tests/v344.test.js` (primerja model z generatorjem v brskalniku), `scripts/pg-smoke.js` (+8 preizkusov).
 
+### v3.46 — 3D iz modela (F2)
+
+3D predogled ni več svoja geometrija: scena pride iz modela, torej iz iste revizije kot 2D risba.
+
+* **`GET /api/cad/:id/scene`** (admin/prodaja) vrne škatle v metrih, števila (`stebri`, `deske`,
+  `letve`, `nosilci`), razpon, revizijo in oznako zastarelosti. Sceno sestavi isti generator, po katerem
+  se riše (`wsFenceModel`/`wsDeckModel`), zato se števila **ne morejo** razlikovati od risbe in razreza.
+* **Zastarel model ostane pri starih merah** in to pove; po `POST /api/cad/:id/rebuild` se scena premakne
+  na novo revizijo skupaj z risbo.
+* **Brskalnik samo riše:** `Quote3D.mountBoxes(canvas, boxes)`; brez strežnika (samostojna različica,
+  izpad) ostane dosedanji `Quote3D.mount` iz parametrov risbe.
+* Opomba v sceni pove, česa 3D ne prikaže (pritrdila) in da so nizi L-balkona postavljeni v ravno vrsto,
+  ker risba kota med nizi še ne hrani.
+* Preizkus: `node tests/v346.test.js` (3D = model = razrez za vsako konstrukcijo, zastarelost, pravice,
+  izris v brskalniku), `scripts/pg-smoke.js` (+5 preizkusov).
+
 ### v3.45 — profili in palice iz baze (F1)
 
 Doslej so bile širine desk, dolžine palic, cene in pakiranja v `public/workshop.js`; vsaka sprememba

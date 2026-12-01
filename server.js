@@ -1112,6 +1112,7 @@ app.put('/api/profiles/:key', auth, async (req, res) => {
 // ID-ji). Beremo ga ločeno, ker je to edini vir za 3D, BOM in razrez v
 // naslednjih fazah — in ker ga AI ne bo smel obiti.
 const canon = require('./cad/canon');
+const { sceneOf } = require('./cad/scene');
 const canCad = (req, res) => (can(req.user.role, 'drawings', 'read')
   ? true
   : (res.status(403).json({ error: 'Za to vlogo ni dovoljenja.' }), false));
@@ -1192,6 +1193,36 @@ app.get('/api/cad/:id', auth, async (req, res) => {
     });
   } catch (e) {
     res.status(500).json({ error: 'Konstrukcije ni bilo mogoče prebrati: ' + e.message });
+  }
+});
+
+// ── v3.46 (F2): 3D scena iz modela ─────────────────────────────────────────
+// Scena se sestavi iz `params_json` in `runs`, ki sta shranjena v modelu — torej
+// iz ISTE revizije, iz katere je narisana 2D risba. Ko je model zastarel, scena
+// NE pokaže novih mer: raje pove, da je zastarela. Tako 3D ne more tiho
+// pokazati drugačne konstrukcije kot risba.
+app.get('/api/cad/:id/scene', auth, async (req, res) => {
+  if (!canCad(req, res)) return;
+  try {
+    const c = await dbq.get('SELECT * FROM constructions WHERE id=?', Number(req.params.id));
+    if (!c) return res.status(404).json({ error: 'Te konstrukcije ni.' });
+    const runs = await dbq.all('SELECT * FROM runs WHERE construction_id=? ORDER BY seq', c.id);
+    const drawing = c.drawing_id ? await dbq.get('SELECT * FROM drawings WHERE id=?', c.drawing_id) : null;
+    const fresh = drawing ? cadFreshHash(drawing) : '';
+    const stale = !!fresh && fresh !== c.hash;
+    const params = JSON.parse(c.params_json || '{}');
+    // scena iz parametrov, shranjenih v modelu — ista revizija kot 2D risba
+    const scene = sceneOf(params);
+    res.json({
+      construction_id: c.id, drawing_id: c.drawing_id, title: c.title || '',
+      system: c.system, rev: Number(c.rev), stale, kind: scene.kind,
+      source: 'model',
+      params, runs: runs.length,
+      boxes: scene.boxes, counts: scene.counts, extent: scene.extent,
+      note: scene.note, generated_at: new Date().toISOString(),
+    });
+  } catch (e) {
+    res.status(500).json({ error: 'Scene ni bilo mogoče sestaviti: ' + e.message });
   }
 });
 

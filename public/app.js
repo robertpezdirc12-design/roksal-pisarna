@@ -12,7 +12,7 @@ const store = {
 };
 
 // ── stanje ───────────────────────────────────────────────────────────────────
-const APP_VERSION = 'v3.45.1';
+const APP_VERSION = 'v3.46.0';
 
 const S = {
   token: store.get('roksal_token') || null,
@@ -1066,7 +1066,7 @@ function quoteModel(quote) {
   return {
     system: d.system, length_cm: d.length_cm, height_cm: d.height_cm, post_spacing: d.post_spacing,
     post_size: d.post_size, board_w: d.board_w, board_gap: d.board_gap, board_dir: d.board_dir,
-    title: d.title, rev: d.rev || 1,
+    title: d.title, rev: d.rev || 1, drawing_id: d.id,
   };
 }
 
@@ -1083,9 +1083,22 @@ async function openQuote3D(quote) {
     return `<button class="sw ${i === 0 ? 'on' : ''}" data-finish="${k}" title="${esc(fin[k].label)}" style="background:${c}"></button>`;
   }).join('');
 
+  // v3.46 (F2): 3D iz modela. Če ima risba konstrukcijo, scena pride s strežnika
+  // in je sestavljena iz ISTE revizije kot 2D risba — zato se število stebrov in
+  // kosov v 3D ne more razlikovati od risbe. Brez modela (samostojna različica,
+  // izpad) ostane dosedanji izračun iz parametrov risbe.
+  let scena = null;
+  try {
+    if (!S.cadItems) S.cadItems = (await api('/cad')).items || [];
+    const con = (S.cadItems || []).find((c) => c.drawing_id === model.drawing_id);
+    if (con) scena = await api('/cad/' + con.id + '/scene');
+  } catch (e) { scena = null; }
+
   const m = openModal({
     title: `3D predogled · ${quote.group_no || quote.number}`,
-    subtitle: `${model.title} · R${model.rev} — stranka to vidi na povezavi za potrditev`,
+    subtitle: scena
+      ? `${scena.title || model.title} · model R${scena.rev}${scena.stale ? ' (zastarel)' : ''} — ista revizija kot risba`
+      : `${model.title} · R${model.rev} — stranka to vidi na povezavi za potrditev`,
     size: 'wide',
     body: `
       <div class="v3-stage"><canvas id="v3-office"></canvas></div>
@@ -1099,9 +1112,13 @@ async function openQuote3D(quote) {
              <button class="btn btn-primary" id="v3-office-share">${icon('qr', 15)} Povezava za stranko</button>`,
   });
 
-  let viewer;
+  let viewer = null;
   try {
-    viewer = Quote3D.mount(m.querySelector('#v3-office'), model, { auto: true, finish: 'teak' });
+    if (scena && Array.isArray(scena.boxes) && scena.boxes.length) {
+      viewer = Quote3D.mountBoxes(m.querySelector('#v3-office'), scena.boxes, { auto: true, finish: 'teak', counts: scena.counts });
+    } else {
+      viewer = Quote3D.mount(m.querySelector('#v3-office'), model, { auto: true, finish: 'teak' });
+    }
   } catch (e) {
     toast('3D predogleda ni mogoče prikazati.', 'err');
     return;
@@ -1113,7 +1130,12 @@ async function openQuote3D(quote) {
     : (model.system === 'terasa' || model.system === 'napusc')
       ? [`${(Number(model.length_cm) / 100).toFixed(1).replace('.', ',')} × ${(Number(model.height_cm) / 100).toFixed(1).replace('.', ',')} m`, `${i.boards} desk`, `${i.joists} nosilcev`]
       : [`dolžina ${fmtM(model.length_cm)}`, `višina ${fmtM(model.height_cm)}`, `${i.boards} desk`, `${i.profiles || i.posts} profilov`];
-  m.querySelector('#v3-office-meta').textContent = parts.join(' · ') + ` · risba R${model.rev}`;
+  const fmt2 = (m) => Number(m || 0).toFixed(2).replace('.', ',') + ' m';
+  m.querySelector('#v3-office-meta').textContent = scena
+    ? `${parts.join(' · ')} · model R${scena.rev} · ${fmt2(scena.extent.w)} × ${fmt2(scena.extent.h)}`
+      + (scena.note ? ' · ' + scena.note : '')
+      + (scena.stale ? ' · POZOR: model je zastarel, risba je novejša — obnovite ga v Delavnici.' : '')
+    : parts.join(' · ') + ` · risba R${model.rev}`;
 
   const autoBtn = m.querySelector('#v3-auto');
   autoBtn.addEventListener('click', () => {

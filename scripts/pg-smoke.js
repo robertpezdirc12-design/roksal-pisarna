@@ -324,6 +324,28 @@ const login = async (email) => (await call('/auth/login', { method: 'POST', body
     ok(cadMonter.status === 403, 'monter modela ne vidi (403)');
   }
 
+  // ── v3.46 (F2): 3D scena iz modela ─────────────────────────────────────────
+  const cadList = await call('/cad', { token: rok });
+  const first = (cadList.data && Array.isArray(cadList.data.items)) ? cadList.data.items[0] : null;
+  if (first) {
+    const sc = await call('/cad/' + first.id + '/scene', { token: rok });
+    if (sc.status === 404) {
+      console.log('  · 3D scena: te različice strežnik še nima (preskočeno)');
+    } else {
+      const detail = await call('/cad/' + first.id, { token: rok });
+      const posts = ((detail.data && detail.data.parts) || []).filter((p) => p.kind === 'post').length;
+      ok(sc.status === 200 && Array.isArray(sc.data.boxes) && sc.data.boxes.length > 0,
+        '3D scena iz modela (' + (sc.data && sc.data.boxes ? sc.data.boxes.length : 0) + ' škatel)');
+      ok(sc.data.counts && sc.data.counts.posts === posts,
+        'stebri v 3D se ujemajo z modelom (' + (sc.data.counts ? sc.data.counts.posts : '?') + ')');
+      ok(sc.data.extent && sc.data.extent.w > 0 && sc.data.extent.h > 0,
+        'scena ima razpon (' + (sc.data.extent ? sc.data.extent.w + ' × ' + sc.data.extent.h + ' m' : '—') + ')');
+      ok(sc.data.rev >= 1 && typeof sc.data.stale === 'boolean', 'scena pove revizijo in svežino (R' + sc.data.rev + ')');
+      const scMonter = await call('/cad/' + first.id + '/scene', { token: igor });
+      ok(scMonter.status === 403, 'monter scene ne vidi (403)');
+    }
+  }
+
   // ── v3.45 (F1): profili in palice iz baze ───────────────────────────────────
   // Preizkus ne spreminja podatkov: zavrnjena vrednost (400) in branje sta varna
   // tudi na produkciji, kjer smoke teče po objavi.

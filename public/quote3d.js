@@ -165,10 +165,12 @@
   }
 
   // ── risanje ──────────────────────────────────────────────────────────────
-  function mount(canvas, model, opts) {
+  // `mountGeo` izriše ŽE SESTAVLJENE škatle. Tako se 3D lahko napolni iz modela
+  // (F2: `GET /api/cad/:id/scene`), kjer geometrijo sestavi isti generator kot
+  // 2D risbo — brskalnik je samo risalnik, ne druga formula.
+  function mountGeo(canvas, geo, opts) {
     opts = opts || {};
     var ctx = canvas.getContext('2d');
-    var geo = build(model);
     var woodColor = (opts.finish && FINISH[opts.finish] ? FINISH[opts.finish] : FINISH.teak).wood;
     var size = { w: 0, h: 0 };
     var radius = 1;
@@ -371,5 +373,21 @@
     return api;
   }
 
-  window.Quote3D = { mount: mount, finishes: FINISH, build: build };
+  // 3D iz parametrov risbe (kot doslej, za samostojno različico in rezervo)
+  function mount(canvas, model, opts) {
+    return mountGeo(canvas, build(model), opts);
+  }
+
+  // 3D iz škatel modela: scena pride s strežnika, kjer je sestavljena iz iste
+  // revizije kot 2D risba. Škatle prekopiramo, ker `mountGeo` jih premakne v
+  // središče (in bi drugi prikaz iste scene kazal premaknjeno).
+  function mountBoxes(canvas, boxes, opts) {
+    opts = opts || {};
+    var list = (boxes || []).map(function (b) {
+      return { x: b.x, y: b.y, z: b.z, w: b.w, d: b.d, h: b.h, mat: b.mat, l: b.l || 0 };
+    });
+    return mountGeo(canvas, { boxes: list, counts: opts.counts || {} }, opts);
+  }
+
+  window.Quote3D = { mount: mount, mountBoxes: mountBoxes, finishes: FINISH, build: build };
 })();

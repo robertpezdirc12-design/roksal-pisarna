@@ -5,6 +5,17 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.52.0 — 29. 11. 2026
+**Kaj model vidi: brez imena stranke, s pregledom pred pošiljanjem. Meja 50 €.**
+
+Dve odločitvi uporabnika, izpeljani do konca — z preizkusoma, ne le z obljubo.
+
+- **Ime stranke se ne pošilja.** Naslov načrta (»Ograja 18 m – Hočevar«) se pred sestavo navodila odreže na ločilu → »Ograja 18 m«. Model dobi sistem, revizijo, mere, odseke in zahtevo; v navodilu ni priimka, cen, IBAN-ov, davčnih številk ali e-pošte. Če bi kdaj kdo dodal polje v povzetek načrta, preizkus `tests/v352.test.js` in `pg-smoke` to ujameta.
+- **Pogled pred pošiljanjem.** Novo `GET /api/ai/prompt?construction_id=…&request=…` (admin in prodaja; monter 403) vrne **celotno besedilo**, ki bi šlo k ponudniku. V oknu modela je razdelek *Kaj bi šlo k ponudniku (pregled)* — človek vidi, kaj se pošlje, preden se pošlje; v njem piše tudi, ali bi šlo k zunanjemu modelu ali ostane v pisarni.
+- **Privzeta mesečna meja 50 €** (prej 10 €) — v kodi (`cad/ai/gateway.js`) in v Nastavitvah; cene na žeton ostanejo 0 €/1k, dokler zunanji ponudnik ni priključen.
+- **Preverjeno:** nov `tests/v352.test.js` (odrez imena v štirih primerih, povzetek brez priimka, pregled brez denarja in davčnih podatkov, privzete meje 50 € brez baze — tudi za obdobje brez vrstice, pravice, pregled v oknu), `scripts/pg-smoke.js` **147 ✔ / 0 ✘** (+4), v345–v351 in `ai-kakovost` ✔.
+- **Kaj še ni:** ime ponudnika in model. Koda je pripravljena in privzeto ugasnjena (`AI-PONUDNIK.md`); do jasne odločitve nobenega plačanega klica.
+
 ## v3.51.0 — 29. 11. 2026
 **F3b (prvi del): predlog iz zahteve v oknu modela — zunanji model še ni priključen.**
 

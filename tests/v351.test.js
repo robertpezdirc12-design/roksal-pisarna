@@ -99,6 +99,9 @@ function statusWith(env) {
   // ciljna višina, ki se od obstoječe RES razlikuje — test mora delovati tudi po
   // prejšnjem zagonu (demo baza se med zagoni ne ponastavi vedno)
   const target = Number(d0.height_cm) >= 125 ? 105 : 130;
+  // izvirno višino si zapomnimo: test na koncu demo načrt vrne, sicer bi
+  // naslednji preizkusi (npr. primerí) računali na spremenjenem načrtu
+  const height0 = Number(d0.height_cm);
   assert.equal((await api('/ai/run', igor, 'POST', { task: 'cad.edit', input: { construction_id: con.id, request: 'višina 130' } })).status, 403, 'monter ne more predlagati (403)');
 
   const sug = await api('/ai/run', rok, 'POST', { task: 'cad.edit', input: { construction_id: con.id, request: `naredi ograjo višjo na ${target} cm` } });
@@ -181,13 +184,23 @@ function statusWith(env) {
     const msg402 = await page.locator('#ct-ask-msg').innerText();
     assert(/Nastavitvah/i.test(msg402), 'sporočilo pove, kje se meja dvigne: ' + msg402.slice(0, 120));
     restored = true;
-    await api('/ai/budget', rok, 'PUT', { values: { limit_tasks: 200, limit_eur: 10, price_in: 0, price_out: 0 } });
+    await api('/ai/budget', rok, 'PUT', { values: { limit_tasks: 200, limit_eur: 50, price_in: 0, price_out: 0 } });
     console.log('  v oknu: predlog izpolni polja in pokaže razliko · nejasno zaklene gumb · 402 pove »' + msg402.slice(0, 50) + '…«');
 
     assert.deepEqual(errs, [], 'brez napak v konzoli: ' + errs.join(' | '));
     console.log('✅ v3.51 (F3b): predlog iz zahteve (brez zunanjega klica), shema zavrže napačne predloge, risba se ne spremeni brez potrditve, 402 je povedan.');
   } finally {
-    if (!restored) await api('/ai/budget', rok, 'PUT', { values: { limit_tasks: 200, limit_eur: 10, price_in: 0, price_out: 0 } }).catch(() => {});
+    if (!restored) await api('/ai/budget', rok, 'PUT', { values: { limit_tasks: 200, limit_eur: 50, price_in: 0, price_out: 0 } }).catch(() => {});
     await browser.close();
+    // vrnitev demo načrta na izvirno višino (nova revizija z razlogom, ne prepis)
+    try {
+      const cur = (await api('/drawings/' + con.drawing_id, rok)).data;
+      if (Number(cur.height_cm) !== height0) {
+        await api('/drawings/' + con.drawing_id, rok, 'PUT', {
+          height_cm: height0, rev: Number(cur.rev) + 1, rev_note: 'povrnitev višine po testu v351',
+        });
+        await api('/cad/' + con.id + '/rebuild', rok, 'POST', {});
+      }
+    } catch (e) { /* brez */ }
   }
 })().catch((e) => { console.error('v351 FAIL:', e.message); process.exit(1); });

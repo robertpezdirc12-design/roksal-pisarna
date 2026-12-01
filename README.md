@@ -201,6 +201,20 @@ Risba ostane, kakršna je; ob njej nastane model, iz katerega bodo računani 3D,
   Zastareli model ne kaže novih mer.
 * Preizkus: `node tests/v344.test.js` (primerja model z generatorjem v brskalniku), `scripts/pg-smoke.js` (+8 preizkusov).
 
+### v3.52 — kaj model vidi: brez imena stranke, s pregledom pred pošiljanjem
+
+Odločitev uporabnika: model ne potrebuje priimka stranke, mesečna meja naj bo **50 €**.
+
+* **Naslov načrta se odreže** na ločilu (»Ograja 18 m – Hočevar« → »Ograja 18 m«).
+  Model dobi sistem, revizijo, mere in odseke — brez strank, cen, IBAN-ov, e-pošte.
+* **`GET /api/ai/prompt`** vrne točno besedilo, ki bi šlo k ponudniku (admin/prodaja; monter 403).
+  V oknu modela je razdelek *Kaj bi šlo k ponudniku (pregled)* — človek vidi, preden pošlje.
+* **Privzeta mesečna meja je 50 €** (bilo 10 €), v kodi in v Nastavitvah; cene na žeton
+  ostanejo 0, dokler ponudnik ni priključen.
+* Preizkus: `node tests/v352.test.js` (odrez imena v 4 primerih, pregled brez priimka in
+  brez denarja, privzete meje brez baze, pravice, pregled v vmesniku), `scripts/pg-smoke.js`
+  **147 ✔ / 0 ✘** (+4).
+
 ### v3.51 — predlog iz zahteve, potrditev ostane človekova (F3b, prvi del)
 
 Človek v oknu modela vpiše, kaj bi spremenil (»naredi ograjo višjo na 130 cm«), dobi

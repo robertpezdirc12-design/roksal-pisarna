@@ -1502,6 +1502,31 @@ app.put('/api/ai/budget', auth, async (req, res) => {
   }
 });
 
+// Kaj točno bi šlo k ponudniku — za pregled v vmesniku. Vrne le sestavljeno
+// navodilo (brez imena stranke), da lahko človek vidi, preden karkoli pošlje.
+app.get('/api/ai/prompt', auth, async (req, res) => {
+  if (!canAi(req, res)) return;
+  try {
+    const id = Number(req.query.construction_id || 0);
+    const con = await dbq.get('SELECT c.*, d.title AS drawing_title FROM constructions c LEFT JOIN drawings d ON d.id=c.drawing_id WHERE c.id=?', id);
+    if (!con || !con.drawing_id) return res.status(404).json({ error: 'Te konstrukcije ni.' });
+    const drawing = await dbq.get('SELECT * FROM drawings WHERE id=?', con.drawing_id);
+    const aiPrompt = require('./cad/ai/prompt');
+    const request = String(req.query.request || 'naredi ograjo višjo na 130 cm');
+    const built = aiPrompt.buildMessages(drawing, request);
+    res.json({
+      ok: true,
+      brief: aiPrompt.drawingBrief(drawing),
+      request,
+      messages: built.messages,
+      provider: aiGateway.providerStatus(),
+      note: 'To je celotno besedilo, ki bi šlo k ponudniku. Imena stranke v njem ni.',
+    });
+  } catch (e) {
+    res.status(500).json({ error: 'Navodila ni bilo mogoče sestaviti: ' + e.message });
+  }
+});
+
 app.get('/api/ai/usage', auth, async (req, res) => {
   if (!canAi(req, res)) return;
   try {

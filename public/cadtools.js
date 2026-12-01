@@ -138,6 +138,10 @@
             </div>
             <div class="sub" style="margin-top:6px">Predlog pripravi <b id="ct-ask-prov">…</b>.
               Predlog ni sprememba — najprej se pokaže razlika, potrditev ostane vaša.</div>
+            <details id="ct-ask-see-wrap" style="margin-top:8px">
+              <summary class="sub" style="cursor:pointer">Kaj bi šlo k ponudniku (pregled)</summary>
+              <pre id="ct-ask-see" class="sub" style="white-space:pre-wrap;margin:8px 0 0;font-size:12px;max-height:220px;overflow:auto"></pre>
+            </details>
           </div>
         </div>
         <div class="card" style="margin-bottom:12px">
@@ -281,6 +285,26 @@
     askInput.addEventListener('keydown', (ev) => {
       if (ev.key === 'Enter') { ev.preventDefault(); ask(); }
     });
+
+    // pregled: kaj točno bi šlo k ponudniku (imena stranke v besedilu ni)
+    const seeWrap = m.querySelector('#ct-ask-see-wrap');
+    if (seeWrap) {
+      seeWrap.addEventListener('toggle', async () => {
+        if (!seeWrap.open) return;
+        const box = m.querySelector('#ct-ask-see');
+        box.textContent = 'Berem …';
+        try {
+          const r = await api('/ai/prompt?construction_id=' + state.con.id
+            + '&request=' + encodeURIComponent(String(askInput.value || 'naredi ograjo višjo na 130 cm')));
+          const prov = (r.provider && r.provider.external)
+            ? `Ponudnik: ${r.provider.label}.`
+            : `Ponudnik: ${(r.provider && r.provider.label) || 'lokalna pravila'} — zunanji model ni priključen, zato to besedilo ostane v pisarni.`;
+          box.textContent = `${prov}\n\n` + r.messages.map((x) => `[${x.role}]\n${x.content}`).join('\n\n');
+        } catch (e) {
+          box.textContent = 'Pregleda ni bilo mogoče prebrati: ' + (e.message || '');
+        }
+      });
+    }
 
     m.querySelector('#ct-preview').addEventListener('click', () => {
       const field = m.querySelector('#ct-field').value;

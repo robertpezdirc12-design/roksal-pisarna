@@ -26,7 +26,7 @@ const external = require('./provider-external');
 const period = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 
 // privzete meje: mesečno, za celotno pisarno. 0 pomeni »izklopljeno« (vse blokirano).
-const DEFAULTS = { limit_eur: 10, limit_tasks: 200, price_in: 0, price_out: 0 };
+const DEFAULTS = { limit_eur: 50, limit_tasks: 200, price_in: 0, price_out: 0 };
 
 const TASKS = {
   ping: { label: 'preizkus merjenja', out_hint: 40 },

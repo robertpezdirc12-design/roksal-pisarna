@@ -18,12 +18,20 @@ const FIELD_HINTS = {
   board_dir: 'smer desk: vzdolz ali pokoncno',
 };
 
+// Naslov načrta vsebuje ime stranke (»Ograja 18 m – Hočevar«). Model za predlog
+// mere ne potrebuje priimka, zato ga NE pošiljamo: odrežemo del za ločilom.
+function stripClient(title) {
+  const t = String(title || '').trim();
+  const cut = t.split(/\s+[–—-]\s+/)[0];
+  return String(cut || '').trim().slice(0, 80);
+}
+
 function drawingBrief(drawing) {
   const segs = Array.isArray(drawing.segments) ? drawing.segments : (() => {
     try { return JSON.parse(drawing.segments || '[]'); } catch (e) { return []; }
   })();
   return {
-    title: String(drawing.title || ''),
+    title: stripClient(drawing.title),
     system: String(drawing.system || ''),
     rev: Number(drawing.rev) || 1,
     height_cm: Number(drawing.height_cm) || 0,
@@ -76,4 +84,4 @@ function parseAnswer(text) {
   }
 }
 
-module.exports = { buildMessages, parseAnswer, drawingBrief, FIELD_HINTS };
+module.exports = { buildMessages, parseAnswer, drawingBrief, stripClient, FIELD_HINTS };

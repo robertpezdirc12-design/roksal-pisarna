@@ -9,8 +9,8 @@ potrditev — in vse skupaj je merjeno.
 
 | Odločitev | Zakaj je potrebna | Priporočilo |
 |---|---|---|
-| **Ponudnik in model** | določi ceno na žeton in kakovost predlogov | majhen/hiter model za ta opravila (`cad.edit` je kratek stavek → eno orodje); velik model tu ne prinese nič |
-| **Mesečna meja** | meja se preveri pred vsakim klicem; brez nje ni zaščite | za začetek nizka meja v € (npr. 5 €) in nekaj sto opravil; dvigne se v Nastavitvah |
+| **Ponudnik in model** | določi ceno na žeton in kakovost predlogov | **še odprto** — majhen/hiter model za ta opravila (`cad.edit` je kratek stavek → eno orodje); velik model tu ne prinese nič |
+| **Mesečna meja** | meja se preveri pred vsakim klicem; brez nje ni zaščite | **50 € / mesec** (vaša odločitev, privzeto v kodi in v Nastavitvah); dvigne se kadarkoli |
 | **Kdo sme porabljati** | zdaj to lahko admin in prodaja, monter ne | pustite tako; po potrebi se zoži |
 
 Cene v €/1k žetonov se vpišejo v **Nastavitve → AI proračun** (polji *Cena vhod*
@@ -32,7 +32,17 @@ Vsi štirje (poleg `AI_PROVIDER`) morajo biti prisotni — `cad/ai/provider-exte
 se sicer ne vklopi in **status pove, kaj manjka**. Vmesnik v oknu modela in v
 Nastavitvah to pokaže z istim besedilom.
 
-## 3. Kaj ostane nespremenjeno (in to je smisel)
+## 3. Kaj model vidi (in kaj ne)
+
+- **Brez imena stranke.** Naslov načrta se odreže na ločilu: »Ograja 18 m – Hočevar« →
+  »Ograja 18 m« (`cad/ai/prompt.js`, `stripClient`). Priimek za predlog mere ni potreben.
+- **Brez denarja in davčnih podatkov:** v navodilu ni cen, IBAN-ov, davčnih številk,
+  e-pošte ali česar koli iz drugih tabel.
+- **Pogled pred pošiljanjem:** v oknu modela je razdelek *Kaj bi šlo k ponudniku
+  (pregled)*, ki pokaže **celotno besedilo**; dostopen je tudi kot
+  `GET /api/ai/prompt?construction_id=…&request=…` (admin/prodaja; monter 403).
+
+## 4. Kaj ostane nespremenjeno (in to je smisel)
 
 - **Meja pred klicem.** Vsak predlog gre skozi gateway; prekoračitev = 402, poskus
   se zabeleži in **ne porabi opravila**.
@@ -47,7 +57,7 @@ Nastavitvah to pokaže z istim besedilom.
 - **Merjenje.** Vsak klic pusti vrstico v `ai_runs` (ponudnik, model, žetoni,
   cena po ceniku tistega trenutka, kdo, kdaj).
 
-## 4. Kaj se mora preveriti, preden gre na produkcijo
+## 5. Kaj se mora preveriti, preden gre na produkcijo
 
 1. `node tests/ai-kakovost.test.js` na **novem** ponudniku: 20 stavkov, isti
    pričakovani izidi. Vsak odklon je viden takoj — datoteka se ne spreminja.
@@ -57,7 +67,7 @@ Nastavitvah to pokaže z istim besedilom.
    (v odgovorih se nikoli ne izpiše; `providerStatus()` vrača le ime modela).
 4. Šele nato dvigniti mejo in vklopiti za celo pisarno.
 
-## 5. Če se izkaže, da je predrago ali slabše od pravil
+## 6. Če se izkaže, da je predrago ali slabše od pravil
 
 Dovolj je vrniti `AI_ENABLED=0` (ali zbrisati `AI_PROVIDER`). Gateway se vrne na
 lokalni preizkuševalnik, meje, merjenje in vmesnik ostanejo — izkušnja za človeka

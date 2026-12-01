@@ -439,6 +439,23 @@ const login = async (email) => (await call('/auth/login', { method: 'POST', body
     }
   }
 
+  // ── v3.52: pregled navodila, ki bi šlo k ponudniku (samo branje) ─────────
+  if (first) {
+    const pr = await call('/ai/prompt?construction_id=' + first.id + '&request=' + encodeURIComponent('višina 130'), { token: rok });
+    if (pr.status === 404) {
+      console.log('  · AI pregled navodila: te različice strežnik še nima (preskočeno)');
+    } else {
+      ok(pr.status === 200 && Array.isArray(pr.data.messages) && pr.data.messages.length === 2,
+        'pregled navodila za model je na voljo (2 sporočili)');
+      const txt = JSON.stringify(pr.data.messages);
+      ok(!/€|IBAN|davčna/.test(txt), 'v navodilu ni denarja ali davčnih podatkov');
+      ok(pr.data.brief && !/[–—-]\s*\S+$/.test(String(pr.data.brief.title || '')) ,
+        'naslov v navodilu je brez imena stranke (' + (pr.data.brief ? pr.data.brief.title : '?') + ')');
+      const pm = await call('/ai/prompt?construction_id=' + first.id, { token: igor });
+      ok(pm.status === 403, 'monter pregleda navodila ne vidi (403)');
+    }
+  }
+
   console.log(`\n${fail ? '✘' : '✅'} ${pass} uspešnih, ${fail} neuspešnih`);
   process.exit(fail ? 1 : 0);
 })();

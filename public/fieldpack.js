@@ -214,16 +214,16 @@ function buildFieldPackSvg(ctx) {
   const my = 200, mx = 30, mw = 520, mh = 250;
   e += fpRect(mx, my, mw, mh);
   e += fpText(mx + 12, my + 18, 'MERITVENI LIST', 8.5, '700', 'start', FP_MUT);
-  const geo = measurement ? measureGeo(measurement) : null;
+  // v3.57: ista pot kot v seznamu in Delavnici (height_cm in stara osnova)
+  const mctx = measurement ? (typeof measureContext === 'function' ? measureContext(measurement) : { st: measurement, geo: measureGeo(measurement) }) : { st: null, geo: null };
+  const mst = mctx.st;
+  const geo = mctx.geo;
   if (measurement && geo && geo.cm.length >= 3) {
-    e += planGroup(
-      { ...measurement, spacing: measurement.post_spacing },
-      geo, mx + 14, my + 30, mw - 28, mh - 64, true
-    );
+    e += planGroup(mst, geo, mx + 14, my + 30, mw - 28, mh - 64, true);
     e += fpText(mx + 12, my + mh - 8, 'Mere iz fotografije — pred montažo preveri nosilce in višino zaključka.', 7.5, '400', 'start', FP_MUT);
   } else if (measurement && geo) {
     // v3.13: pri ograji šteje obseg (lomljena izvedba), ne najdaljša stranica
-    const run = (measurement.kind === 'ograja' && typeof fenceRun === 'function') ? fenceRun(measurement, geo) : null;
+    const run = (measurement.kind === 'ograja' && typeof fenceRun === 'function') ? fenceRun(mst, geo) : null;
     const lenTxt = run
       ? `${fmtCm(run.L)}${run.sides && run.sides.length > 1 ? ` obsega (${sidesText(run.sides)})` : ''}`
       : `${fmtCm(geo.maxSideCm)} · ${num(geo.areaM2)} m²`;
@@ -238,7 +238,9 @@ function buildFieldPackSvg(ctx) {
   const px = 568, py = 200;
   e += fpRect(px, py, 196, mh);
   e += fpText(px + 12, py + 18, 'PAKIRNA LISTA', 8.5, '700', 'start', FP_MUT);
-  const rows = measurement && geo ? sheetQuantities(measurement, geo).slice(0, 6) : [];
+  // v3.57: količine iz pretvorjenega stanja (height_cm -> height), sicer je
+  // pakirna lista za monterja kazala 10,7 m in 11 stebrov namesto 4,25 m in 5
+  const rows = measurement && geo ? sheetQuantities(mst, geo).slice(0, 6) : [];
   if (rows.length) {
     rows.forEach((r, i) => {
       const iy = py + 40 + i * 30;

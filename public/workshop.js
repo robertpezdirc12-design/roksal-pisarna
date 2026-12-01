@@ -3344,8 +3344,13 @@ async function renderWorkshop() {
 // ── izbira izmere za prenos mer ─────────────────────────────────────────────
 function openWorkshopPicker() {
   const rows = (S.data.measurements || []).map((mm) => {
-    const geo = typeof measureGeo === 'function' ? measureGeo(mm) : null;
-    const L = geo ? Math.round(geo.maxSideCm || geo.widthCm) : 0;
+    // v3.57: izmera iz baze ima height_cm/post_spacing, measureGeo bere height/
+    // spacing — brez pretvorbe je bila dolžina podvojena (10,18 m) ali prazna
+    const ctx = typeof measureContext === 'function' ? measureContext(mm) : { st: mm, geo: measureGeo(mm) };
+    const st = ctx.st;
+    const geo = ctx.geo;
+    const runMM = geo && mm.kind === 'ograja' ? fenceRun(st, geo) : null;
+    const L = runMM ? Math.round(runMM.L) : (geo ? Math.round(elevLenCm(st, geo) || geo.widthCm) : 0);
     return `<div class="sr-item" data-pick="${mm.id}" style="cursor:pointer">
       <div><div class="t">${esc(mm.title)}</div><div class="m">${esc(mm.project_title || 'Brez naročila')} · ${L ? L + ' × ' + Math.round(mm.height_cm) + ' cm' : 'brez orisa'}</div></div>
       ${icon('arrow', 14)}</div>`;
@@ -3359,19 +3364,21 @@ function openWorkshopPicker() {
   m.querySelectorAll('[data-pick]').forEach((el) => el.addEventListener('click', () => {
     const mm = (S.data.measurements || []).find((x) => x.id === Number(el.dataset.pick));
     if (!mm) return;
-    const geo = typeof measureGeo === 'function' ? measureGeo(mm) : null;
+    const ctx = typeof measureContext === 'function' ? measureContext(mm) : { st: mm, geo: measureGeo(mm) };
+    const st = ctx.st;
+    const geo = ctx.geo;
     // v3.13: dolžina po izbrani osnovi (obseg / najdaljša stranica) + odseki A/B/C
     let lengthCm = 0;
     let segs = [];
     if (geo) {
       if (mm.kind === 'ograja' && typeof fenceRun === 'function') {
-        const run = fenceRun(mm, geo);
+        const run = fenceRun(st, geo);
         lengthCm = Math.round(run.L);
         if (run.basis === 'obseg' && geo.sidesInfo && geo.sidesInfo.length > 1) {
           segs = geo.sidesInfo.map((x) => ({ label: x.label, cm: Math.round(x.cm) }));
         }
       } else {
-        lengthCm = Math.round(geo.maxSideCm || geo.widthCm);
+        lengthCm = Math.round(elevLenCm(st, geo) || geo.widthCm);
       }
     }
     closeModal();

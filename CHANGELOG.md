@@ -5,6 +5,14 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.57.0 — 29. 11. 2026
+**Ista mera povsod: kar pokaže meritev, to dobi Delavnica in monter na terenu.**
+
+- **Izbira izmere v Delavnici** je brala vrstico iz baze (`height_cm`, `post_spacing`) naravnost v izračun, ki bere `height` in `spacing`. Zato je za izmero »Ograja – Hočevar« ponujala **10,18 m in 10 stebrov** (pravilno 4,08 m in 5), izmera iz zajema s terena pa je bila označena kot **»brez orisa«**, čeprav ima 425 × 110 cm.
+- **Terenski paket** (A4 za monterja) je imel isto napako: meritveni list je kazal 425 cm, **pakirna lista pa 10,7 m ograje in 11 stebrov** namesto 4,25 m in 5. Zdaj sta oba iz istega izračuna.
+- **Ena pot za vse porabnike:** nova `measureContext(sheet)` pretvori vrstico iz baze v stanje urejevalnika, izračuna geometrijo in **popravi staro shranjeno osnovo** (obseg pri pogledu od strani). Uporabljajo jo seznam izmer, izbira v Delavnici in terenski paket — zato se številke ne morejo več raziti med zasloni.
+- **Preverjeno:** `tests/v357.test.js` (measureContext 4,08 m / 5 stebrov in 4,25 m / 5 stebrov, izbira v Delavnici »425 × 110 cm« in »408 × 100 cm« brez »brez orisa«, terenski paket 4,25 m in brez 10,7 m), vseh **20 izdajnih testov zelenih** (v338–v357), 46 ostalih testov, `pg-smoke` **152 ✔ / 0 ✘**. Risbe nespremenjene (`e0cebe02…`, `72fb0e33…`, `d82a7520…`, `stale: false`).
+
 ## v3.56.0 — 29. 11. 2026
 **Meritve, drugi krog: vsak način merjenja mora dati isto številko kot model — tudi ko orisa ni.**
 

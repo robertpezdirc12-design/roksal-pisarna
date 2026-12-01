@@ -112,8 +112,9 @@ async function renderMeasure() {
     }
     list.innerHTML = `<div class="grid-cards">${rows.map((m) => {
       const segs = m.segments || [];
-      const sState = sheetState(m);
-      const geo = measureGeo(sState);
+      const ctx = measureContext(m);
+      const sState = ctx.st;
+      const geo = ctx.geo;
       const maxL = geo ? geo.maxSideCm || geo.widthCm : 0;
       // v3.56: pri pogledu od strani kartica ne sme kazati višine kot dolžine
       const elev = looksLikeElevation(sState, geo) || !!(geo && geo.frameElevation);
@@ -1638,6 +1639,17 @@ function sheetState(sheet) {
     lengthBasis: sheet && sheet.length_basis === 'najdaljsa' ? 'najdaljsa'
       : (sheet && sheet.length_basis === 'obseg' ? 'obseg' : ''),
   };
+}
+// v3.56: ena pot za vse porabnike (seznam, izbira v Delavnici, terenski paket):
+// vrstica iz baze -> stanje -> geometrija + popravek stare shranjene osnove
+function measureContext(sheet) {
+  const st = sheetState(sheet);
+  const geo = measureGeo(st);
+  if (st.lengthBasis === 'obseg' && geo && looksLikeElevation(st, geo)) {
+    st.lengthBasis = '';      // stara izmera: obseg je bil podvojen
+    st.legacyFix = true;
+  }
+  return { st, geo };
 }
 // v3.56: kartica v seznamu mora kazati isto osnovo kot urejevalnik — stare
 // izmere imajo shranjeno »obseg«, čeprav je oris pogled od strani

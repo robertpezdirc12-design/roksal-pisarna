@@ -1232,6 +1232,7 @@ app.get('/api/cad/:id/scene', auth, async (req, res) => {
 // nato se model zgradi znova — orodje ne piše neposredno v model, ker bi se
 // model in risba razšla.
 const cadTools = require('./cad/tools');
+const { buildDxf: dxfBuild } = require('./cad/dxf');
 
 const canCadWrite = (req, res) => ((req.user.role === 'admin' || req.user.role === 'prodaja')
   ? true
@@ -1246,6 +1247,7 @@ async function profileMap() {
       eur_m: r.eur_m == null ? null : Number(r.eur_m),
       eur_kos: r.eur_kos == null ? null : Number(r.eur_kos),
       stock_len_mm: r.stock_len_mm == null ? null : Number(r.stock_len_mm),
+      w_mm: r.w_mm == null ? null : Number(r.w_mm),
       pack: r.pack == null ? null : Number(r.pack),
     };
   });
@@ -1404,6 +1406,45 @@ app.get('/api/cad/:id/tools', auth, async (req, res) => {
     });
   } catch (e) {
     res.status(500).json({ error: 'Zgodovine orodij ni bilo mogoče prebrati: ' + e.message });
+  }
+});
+
+// ── v3.48 (F5): DXF izvoz razreznega lista ─────────────────────────────────
+// Datoteka gre na žago, zato zastarelega modela NE izvažamo: če se hash modela
+// ne ujema s trenutno risbo, bi žaga razrezala po starem načrtu. Raje 409 z
+// jasnim sporočilom kot tiha napaka v proizvodnji.
+app.get('/api/cad/:id/dxf', auth, async (req, res) => {
+  if (!canCad(req, res)) return;
+  try {
+    const c = await dbq.get('SELECT * FROM constructions WHERE id=?', Number(req.params.id));
+    if (!c) return res.status(404).json({ error: 'Te konstrukcije ni.' });
+    const drawing = c.drawing_id ? await dbq.get('SELECT * FROM drawings WHERE id=?', c.drawing_id) : null;
+    const fresh = drawing ? cadFreshHash(drawing) : '';
+    const stale = !!fresh && fresh !== c.hash;
+    if (stale) {
+      return res.status(409).json({
+        error: `Model je zastarel (risba je novejša) — DXF bi žagi poslal stare mere. Obnovite model in poskusite znova.`,
+        rev: Number(c.rev), stale: true,
+      });
+    }
+    const parts = await dbq.all('SELECT part_id, kind, profile_key, len_mm, qty FROM parts WHERE construction_id=?', c.id);
+    const dxf = dxfBuild({
+      parts,
+      profiles: await profileMap(),
+      meta: {
+        title: c.title || (drawing && drawing.title) || 'konstrukcija',
+        rev: Number(c.rev), hash: c.hash,
+        date: new Date().toISOString().slice(0, 10),
+      },
+    });
+    const slug = String(c.title || 'konstrukcija').toLowerCase()
+      .replace(/[čć]/g, 'c').replace(/š/g, 's').replace(/ž/g, 'z').replace(/đ/g, 'd')
+      .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'konstrukcija';
+    res.setHeader('Content-Type', 'application/dxf; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="razrez-${slug}-R${Number(c.rev)}.dxf"`);
+    res.send(dxf.dxf);
+  } catch (e) {
+    res.status(500).json({ error: 'DXF ni bil izdelan: ' + e.message });
   }
 });
 

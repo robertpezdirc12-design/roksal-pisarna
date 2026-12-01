@@ -201,6 +201,18 @@ Risba ostane, kakršna je; ob njej nastane model, iz katerega bodo računani 3D,
   Zastareli model ne kaže novih mer.
 * Preizkus: `node tests/v344.test.js` (primerja model z generatorjem v brskalniku), `scripts/pg-smoke.js` (+8 preizkusov).
 
+### v3.48 — DXF razrezni list (F5)
+
+Žaga dobi datoteko, ki jo odpre neposredno, namesto prepisovanja mer z risbe.
+
+* **`GET /api/cad/:id/dxf`** — DXF R12 (AC1009) v milimetrih; vsak kos je pravokotnik prave dolžine
+  z oznako (profil, dolžina, ID elementa). Plasti `KOSI`, `OZNAKE`, `GLAVA`; vsebina v celoti ASCII.
+* **Dolžine kosov se ujemajo z modelom na ± 1 mm** (preizkus to preveri za vsak kos posebej).
+* **Zastarel model se ne izvozi** (409) — žaga ne sme dobiti starega razreza; po `rebuild` izvoz deluje.
+* **Brez optimizacije razporeditve** — kosi so v vrstah po vrstnem redu modela; razrez ostane v Delavnici.
+* V 3D predogledu ponudbe je gumb **DXF za žago**.
+* Preizkus: `node tests/v348.test.js`, `scripts/pg-smoke.js` (+5 preizkusov).
+
 ### v3.47 — orodja nad modelom (F3a)
 
 Vsaka sprememba modela gre skozi tri korake: **predogled → uporaba → razveljavitev**. Vse tri dela strežnik,

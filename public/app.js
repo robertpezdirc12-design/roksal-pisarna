@@ -12,7 +12,7 @@ const store = {
 };
 
 // ── stanje ───────────────────────────────────────────────────────────────────
-const APP_VERSION = 'v3.47.0';
+const APP_VERSION = 'v3.48.0';
 
 const S = {
   token: store.get('roksal_token') || null,
@@ -1109,6 +1109,7 @@ async function openQuote3D(quote) {
       </div>
       <div class="sub" id="v3-office-meta" style="margin-top:8px"></div>`,
     footer: `<button class="btn btn-ghost" data-close>Zapri</button>
+             ${scena ? `<button class="btn btn-ghost" id="v3-dxf">${icon('file', 15)} DXF za žago</button>` : ''}
              <button class="btn btn-primary" id="v3-office-share">${icon('qr', 15)} Povezava za stranko</button>`,
   });
 
@@ -1153,6 +1154,45 @@ async function openQuote3D(quote) {
     closeModal();
     setTimeout(() => openQuoteShare(quote), 80);
   });
+
+  // DXF pride iz modela (v3.48). Če je model zastarel, strežnik ne izvozi in
+  // pove zakaj — datoteka za žago se ne sme tiho narediti po starih merah.
+  const dxfBtn = m.querySelector('#v3-dxf');
+  if (dxfBtn) {
+    dxfBtn.addEventListener('click', async () => {
+      const old = dxfBtn.innerHTML;
+      dxfBtn.disabled = true;
+      dxfBtn.textContent = 'Pripravljam …';
+      try {
+        const r = await fetch('/api/cad/' + scena.construction_id + '/dxf', {
+          headers: S.token ? { Authorization: 'Bearer ' + S.token } : {},
+        });
+        if (!r.ok) {
+          let msg = 'DXF ni bil izdelan.';
+          try { const j = await r.json(); if (j && j.error) msg = j.error; } catch (e) { /* brez */ }
+          toast(msg, 'err');
+          return;
+        }
+        const blob = await r.blob();
+        const cd = r.headers.get('Content-Disposition') || '';
+        const mt = /filename="([^"]+)"/.exec(cd);
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = mt ? mt[1] : 'razrez.dxf';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        toast('DXF za žago je pripravljen (' + Math.round(blob.size / 1024) + ' kB).');
+      } catch (e) {
+        toast('DXF ni bil izdelan: ' + e.message, 'err');
+      } finally {
+        dxfBtn.disabled = false;
+        dxfBtn.innerHTML = old;
+      }
+    });
+  }
 }
 
 // ── QR koda (za ponudbe, terenske pakete …) ─────────────────────────────────

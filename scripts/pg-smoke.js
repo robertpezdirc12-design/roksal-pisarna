@@ -395,6 +395,24 @@ const login = async (email) => (await call('/auth/login', { method: 'POST', body
     }
   }
 
+  // ── v3.48 (F5): DXF razrezni list ─────────────────────────────────────────
+  if (first) {
+    const res = await fetch(BASE + '/api/cad/' + first.id + '/dxf', { headers: { Authorization: 'Bearer ' + rok } });
+    if (res.status === 404) {
+      console.log('  · DXF: te različice strežnik še nima (preskočeno)');
+    } else if (res.status === 409) {
+      ok(true, 'DXF zavrnjen, ker je model zastarel (409) — žaga ne dobi starih mer');
+    } else {
+      const dxf = await res.text();
+      ok(res.status === 200 && /application\/dxf/.test(String(res.headers.get('content-type'))), 'DXF je na voljo (' + Math.round(dxf.length / 1024) + ' kB)');
+      ok(/AC1009/.test(dxf) && /\n70\n4\n/.test(dxf), 'DXF R12 v milimetrih');
+      ok((dxf.match(/^LINE$/gm) || []).length > 20, 'DXF ima kose (' + (dxf.match(/^LINE$/gm) || []).length + ' črt)');
+      ok(/R\d+\.dxf/.test(String(res.headers.get('content-disposition') || '')), 'ime datoteke pove revizijo');
+      const mres = await fetch(BASE + '/api/cad/' + first.id + '/dxf', { headers: { Authorization: 'Bearer ' + igor } });
+      ok(mres.status === 403, 'monter DXF ne vidi (403)');
+    }
+  }
+
   console.log(`\n${fail ? '✘' : '✅'} ${pass} uspešnih, ${fail} neuspešnih`);
   process.exit(fail ? 1 : 0);
 })();

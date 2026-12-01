@@ -245,15 +245,26 @@ const login = async (email) => (await call('/auth/login', { method: 'POST', body
   ok(dd.status === 201 && dd.data.ready === '', 'načrt: nov načrt nima potrditve');
   const dNo = await call('/drawings/' + dd.data.id + '/ready', { method: 'POST', token: rok, body: { skips: { izmera: '' } } });
   ok(dNo.status === 400, 'pripravljenost: izjema brez razloga je zavrnjena');
+  // v3.40: posnetek izračuna ob potrditvi (list za delavnico se ne sme tiho spremeniti)
+  const dBadSnap = await call('/drawings/' + dd.data.id + '/ready', { method: 'POST', token: rok,
+    body: { skips: {}, snapshot: { rev: 1, model: { kosov: 1 } } } });
+  ok(dBadSnap.status === 400, 'posnetek: brez modela rezov je zavrnjen (' + dBadSnap.status + ')');
+  const dBigSnap = await call('/drawings/' + dd.data.id + '/ready', { method: 'POST', token: rok,
+    body: { skips: {}, snapshot: { rev: 1, model: { bars: { x: 'y'.repeat(400001) } } } } });
+  ok(dBigSnap.status === 413, 'posnetek: nad 400 kB je zavrnjen (' + dBigSnap.status + ')');
   const dOk = await call('/drawings/' + dd.data.id + '/ready', { method: 'POST', token: rok,
-    body: { skips: { izmera: 'merjeno na papirju' } } });
+    body: { skips: { izmera: 'merjeno na papirju' }, snapshot: { rev: 1, model: { bars: { deska140: { barsCount: 5 } }, piecesCount: 12 } } } });
   ok(dOk.status === 201 && !!dOk.data.ready.at, 'pripravljenost: potrditev se shrani (' + dOk.status + ')');
+  ok(!!(dOk.data.snapshot && dOk.data.snapshot.at), 'posnetek: strežnik zabeleži kdaj in kdo');
+  const dAfter = (await call('/drawings', { token: rok })).data.find((x) => x.id === dd.data.id) || {};
+  ok(/piecesCount/.test(dAfter.snapshot || ''), 'posnetek: model je shranjen na načrtu');
   const dPut = await call('/drawings/' + dd.data.id, { method: 'PUT', token: rok,
     body: { length_cm: 650, rev: 2, rev_note: 'PG test' } });
   ok(dPut.status === 200, 'načrt: sprememba z novo revizijo je dovoljena (' + dPut.status + ')');
   const dList = await call('/drawings', { token: rok });
   const dRow = dList.data.find((x) => x.id === dd.data.id) || {};
   ok((dRow.ready || '') === '', 'pripravljenost: nova revizija razveljavi potrditev');
+  ok((dRow.snapshot || '') === '', 'posnetek: nova revizija počisti tudi posnetek');
   await call('/drawings/' + dd.data.id, { method: 'DELETE', token: rok });
   await call('/projects/' + dp.data.id, { method: 'DELETE', token: rok });
   await call('/clients/' + dc.data.id, { method: 'DELETE', token: rok });

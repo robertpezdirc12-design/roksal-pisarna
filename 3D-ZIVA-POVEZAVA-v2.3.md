@@ -7,6 +7,18 @@ Zgrajeno 29. 11. 2026. Točka **4** iz načrta v [`ANALIZA-konkurenca.md`](ANALI
 
 ![3D predogled na strani za stranko](shots/81-3d-ograja.png)
 
+## 0. Kaj se je zgodilo v v3.54 (29. 11. 2026)
+
+Do v3.53 je stran za stranko risala iz **parametrov** (`quote3d.build`), Delavnica pa iz **modela**.
+Za ograjo in teraso se je ujemalo, za fasado in pregradno pa se število desk lahko razlikovalo.
+Od v3.54 velja:
+
+* **stranka** bere `GET /api/public/quote/:token/scene` — sceno iz modela (`cad/scene.js`), brez cen;
+* **A4 ponudba** dobi **SVG** iz `cad/scene-svg.js` (`GET /api/cad/scene.svg?drawing=…`), z revizijo modela;
+* približek iz parametrov ostane le kot rezerva, ko modela ni — in je tako tudi označen.
+
+Dokaz: `node tests/v354.test.js` (slika = scena = risba, determinizem, pravice, javna scena brez €).
+
 ---
 
 ## 1. Od kod geometrija

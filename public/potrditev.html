@@ -136,7 +136,7 @@
   </div>
 </div>
 
-<script src="quote3d.js"></script>
+<script src="quote3d.js?v=52"></script>
 <script>
 (function () {
   var initial = new URLSearchParams(location.search).get('t') || '';
@@ -326,44 +326,102 @@
 
     if (viewer3d && viewer3d.destroy) { try { viewer3d.destroy(); } catch (e) {} viewer3d = null; }
     if (q.model && window.Quote3D) {
-      try {
+      // v3.54: stranka vidi ISTO sceno kot Delavnica — iz modela iste revizije,
+      // ne približka iz mer. Če modela ni, se prikaže približek in TO POVE.
+      (function () {
         var cv = document.getElementById('v3');
-        var viewer = window.Quote3D.mount(cv, q.model, { auto: true, finish: 'teak' });
-        viewer3d = viewer;
+        var metaEl = document.getElementById('v3meta');
+        var badge = root.querySelector('.v3badge');
+        var viewer = null;
+        var fromModel = false;
         var mm = function (v) { return (Math.round(Number(v) || 0) / 100).toFixed(2).replace('.', ',') + ' m'; };
-        var meta = [];
-        if (q.model.system === 'ograja') {
-          meta.push('dolžina ' + mm(q.model.length_cm), 'višina ' + mm(q.model.height_cm));
-          meta.push(viewer.info.posts + ' stebrov', viewer.info.boards + ' desk');
-          meta.push('razmik stebrov ' + (Number(q.model.post_spacing) || 0) + ' cm');
-        } else if (q.model.system === 'terasa' || q.model.system === 'napusc') {
-          meta.push((Number(q.model.length_cm) / 100).toFixed(1).replace('.', ',') + ' × ' +
-            (Number(q.model.height_cm) / 100).toFixed(1).replace('.', ',') + ' m');
-          meta.push(viewer.info.boards + ' desk', viewer.info.joists + ' nosilcev');
-        } else {
-          meta.push('dolžina ' + mm(q.model.length_cm), 'višina ' + mm(q.model.height_cm));
-          meta.push(viewer.info.boards + ' desk', viewer.info.posts + ' profilov');
-        }
-        meta.push('risba R' + (q.model.rev || 1));
-        document.getElementById('v3meta').textContent = meta.join(' · ');
+        if (!cv || !metaEl) return;
 
-        var autoBtn = document.getElementById('v3auto');
-        document.getElementById('v3auto').addEventListener('click', function () {
-          var on = viewer.toggle();
-          autoBtn.classList.toggle('on', on);
-          autoBtn.textContent = on ? 'Ustavi vrtenje' : 'Zaženi vrtenje';
-        });
-        document.getElementById('v3reset').addEventListener('click', function () { viewer.reset(); });
-        root.querySelectorAll('.sw').forEach(function (b) {
-          b.addEventListener('click', function () {
-            root.querySelectorAll('.sw').forEach(function (x) { x.classList.remove('on'); });
-            b.classList.add('on');
-            viewer.setFinish(b.dataset.finish);
+        function bindControls() {
+          if (!viewer) return;
+          var autoBtn = document.getElementById('v3auto');
+          if (autoBtn) {
+            autoBtn.addEventListener('click', function () {
+              var on = viewer.toggle();
+              autoBtn.classList.toggle('on', on);
+              autoBtn.textContent = on ? 'Ustavi vrtenje' : 'Zaženi vrtenje';
+            });
+          }
+          var resetBtn = document.getElementById('v3reset');
+          if (resetBtn) resetBtn.addEventListener('click', function () { viewer.reset(); });
+          root.querySelectorAll('.sw').forEach(function (b) {
+            b.addEventListener('click', function () {
+              root.querySelectorAll('.sw').forEach(function (x) { x.classList.remove('on'); });
+              b.classList.add('on');
+              viewer.setFinish(b.dataset.finish);
+            });
           });
-        });
-      } catch (e) {
-        document.getElementById('v3card') && (document.getElementById('v3card').style.display = 'none');
-      }
+        }
+
+        function mountFromModel(sc) {
+          viewer = window.Quote3D.mountBoxes(cv, sc.boxes, { auto: true, finish: 'teak', counts: sc.counts });
+          fromModel = true;
+          var c = sc.counts || {};
+          var meta = [];
+          var p = sc.params || {};
+          if (sc.system === 'ograja') {
+            meta.push('dolžina ' + mm(p.length_cm), 'višina ' + mm(p.height_cm));
+            meta.push((c.posts || 0) + ' stebrov', (c.boards || 0) + ' desk');
+            if (p.post_spacing) meta.push('razmik stebrov ' + Number(p.post_spacing) + ' cm');
+          } else if (sc.system === 'terasa' || sc.system === 'napusc') {
+            if (p.length_cm && p.height_cm) {
+              meta.push((Number(p.length_cm) / 100).toFixed(1).replace('.', ',') + ' × ' +
+                (Number(p.height_cm) / 100).toFixed(1).replace('.', ',') + ' m');
+            }
+            meta.push((c.boards || 0) + ' desk', (c.joists || 0) + ' nosilcev');
+          } else {
+            if (p.length_cm) meta.push('dolžina ' + mm(p.length_cm), 'višina ' + mm(p.height_cm));
+            meta.push((c.boards || 0) + ' desk', (c.posts || 0) + ' profilov');
+          }
+          meta.push('model R' + sc.rev);
+          metaEl.textContent = meta.join(' · ') + ' · isti model kot risba in razrez';
+          if (sc.stale) {
+            metaEl.textContent += ' · opomba: risba se je po izdelavi modela spremenila, zato je prikazan model, po katerem je bila izdelana ta ponudba';
+          }
+          if (badge) badge.title = 'Izdelano iz modela risbe (R' + sc.rev + ')';
+        }
+
+        // rezerva: približek iz mer (samo če modela ni) — in to jasno pove
+        function mountFromParams() {
+          viewer = window.Quote3D.mount(cv, q.model, { auto: true, finish: 'teak' });
+          var meta = [];
+          if (q.model.system === 'ograja') {
+            meta.push('dolžina ' + mm(q.model.length_cm), 'višina ' + mm(q.model.height_cm));
+            meta.push(viewer.info.posts + ' stebrov', viewer.info.boards + ' desk');
+            meta.push('razmik stebrov ' + (Number(q.model.post_spacing) || 0) + ' cm');
+          } else if (q.model.system === 'terasa' || q.model.system === 'napusc') {
+            meta.push((Number(q.model.length_cm) / 100).toFixed(1).replace('.', ',') + ' × ' +
+              (Number(q.model.height_cm) / 100).toFixed(1).replace('.', ',') + ' m');
+            meta.push(viewer.info.boards + ' desk', viewer.info.joists + ' nosilcev');
+          } else {
+            meta.push('dolžina ' + mm(q.model.length_cm), 'višina ' + mm(q.model.height_cm));
+            meta.push(viewer.info.boards + ' desk', viewer.info.posts + ' profilov');
+          }
+          meta.push('risba R' + (q.model.rev || 1));
+          metaEl.textContent = meta.join(' · ') + ' · približek iz mer (model še ni izdelan)';
+          if (badge) badge.title = 'Približek iz mer — model risbe še ni izdelan.';
+        }
+
+        function done() { bindControls(); }
+
+        try {
+          fetch('/api/public/quote/' + encodeURIComponent(curToken) + '/scene')
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (sc) {
+              if (sc && sc.ok && sc.boxes && sc.boxes.length) mountFromModel(sc);
+              else mountFromParams();
+            })
+            .catch(function () { mountFromParams(); })
+            .then(done);
+        } catch (e) {
+          document.getElementById('v3card') && (document.getElementById('v3card').style.display = 'none');
+        }
+      })();
     }
 
     root.querySelectorAll('.revtab').forEach(function (b) {

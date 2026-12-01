@@ -201,6 +201,14 @@ Risba ostane, kakršna je; ob njej nastane model, iz katerega bodo računani 3D,
   Zastareli model ne kaže novih mer.
 * Preizkus: `node tests/v344.test.js` (primerja model z generatorjem v brskalniku), `scripts/pg-smoke.js` (+8 preizkusov).
 
+### v3.54 — 3D tam, kjer ga stranka vidi
+
+3D predogled na **strani za potrditev ponudbe** in **slika v A4 ponudbi** zdaj nastaneta iz *iste
+scene* kot 3D v Delavnici — iz modela iste revizije, po kateri se reže. Stranka na povezavi vidi
+`model R15 · 16 stebrov · 90 desk`, v natisnjeni ponudbi pa je vektorska slika s podpisom revizije.
+Če modela ni, stran pokaže približek in to pove; ponudba se natisne brez slike (brez izmišljene
+risbe). Javni odgovor s sceno ne vsebuje nobene cene.
+
 ### v3.53 — vse pripravljeno do ključa
 
 Do priklopa zunanjega modela manjka **samo `AI_API_KEY`**: osnovni naslov in ime modela

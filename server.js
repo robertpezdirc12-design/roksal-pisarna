@@ -1155,6 +1155,22 @@ app.get('/api/cad', auth, async (req, res) => {
   }
 });
 
+// ── v3.54 (F2b): 3D slika po risbi (za A4 ponudbo) ────────────────────────
+// Pot mora biti VSTAVLJENA PRED `/api/cad/:id`, sicer Express vzame »scene.svg«
+// kot id konstrukcije. Vrne SVG najnovejšega modela te risbe.
+app.get('/api/cad/scene.svg', auth, async (req, res) => {
+  if (!canCad(req, res)) return;
+  try {
+    const drawingId = Number(req.query.drawing || 0);
+    if (!drawingId) return res.status(400).json({ error: 'Manjka risba (?drawing=).' });
+    const c = await dbq.get('SELECT * FROM constructions WHERE drawing_id=? ORDER BY id DESC LIMIT 1', drawingId);
+    if (!c) return res.status(404).json({ error: 'Za to risbo še ni modela — 3D predogled ni na voljo.' });
+    sceneSvgResponse(res, c, await cadScenePayload(c), req.query.finish);
+  } catch (e) {
+    res.status(500).json({ error: 'Slike ni bilo mogoče sestaviti: ' + e.message });
+  }
+});
+
 app.get('/api/cad/:id', auth, async (req, res) => {
   if (!canCad(req, res)) return;
   try {
@@ -1201,30 +1217,63 @@ app.get('/api/cad/:id', auth, async (req, res) => {
 // iz ISTE revizije, iz katere je narisana 2D risba. Ko je model zastarel, scena
 // NE pokaže novih mer: raje pove, da je zastarela. Tako 3D ne more tiho
 // pokazati drugačne konstrukcije kot risba.
+// Ena funkcija za vse tri poti (JSON za aplikacijo, SVG za A4 ponudbo, javna
+// scena za stranko) — da 3D nikoli ne nastane po dveh različnih merah.
+async function cadScenePayload(c) {
+  const runs = await dbq.all('SELECT * FROM runs WHERE construction_id=? ORDER BY seq', c.id);
+  const drawing = c.drawing_id ? await dbq.get('SELECT * FROM drawings WHERE id=?', c.drawing_id) : null;
+  const fresh = drawing ? cadFreshHash(drawing) : '';
+  const stale = !!fresh && fresh !== c.hash;
+  const params = JSON.parse(c.params_json || '{}');
+  // scena iz parametrov, shranjenih v modelu — ista revizija kot 2D risba
+  const scene = sceneOf(params);
+  return {
+    construction_id: c.id, drawing_id: c.drawing_id, title: c.title || '',
+    system: c.system, rev: Number(c.rev), stale, kind: scene.kind,
+    source: 'model',
+    params, runs: runs.length,
+    boxes: scene.boxes, counts: scene.counts, extent: scene.extent,
+    note: scene.note, generated_at: new Date().toISOString(),
+  };
+}
+
 app.get('/api/cad/:id/scene', auth, async (req, res) => {
   if (!canCad(req, res)) return;
   try {
     const c = await dbq.get('SELECT * FROM constructions WHERE id=?', Number(req.params.id));
     if (!c) return res.status(404).json({ error: 'Te konstrukcije ni.' });
-    const runs = await dbq.all('SELECT * FROM runs WHERE construction_id=? ORDER BY seq', c.id);
-    const drawing = c.drawing_id ? await dbq.get('SELECT * FROM drawings WHERE id=?', c.drawing_id) : null;
-    const fresh = drawing ? cadFreshHash(drawing) : '';
-    const stale = !!fresh && fresh !== c.hash;
-    const params = JSON.parse(c.params_json || '{}');
-    // scena iz parametrov, shranjenih v modelu — ista revizija kot 2D risba
-    const scene = sceneOf(params);
-    res.json({
-      construction_id: c.id, drawing_id: c.drawing_id, title: c.title || '',
-      system: c.system, rev: Number(c.rev), stale, kind: scene.kind,
-      source: 'model',
-      params, runs: runs.length,
-      boxes: scene.boxes, counts: scene.counts, extent: scene.extent,
-      note: scene.note, generated_at: new Date().toISOString(),
-    });
+    res.json(await cadScenePayload(c));
   } catch (e) {
     res.status(500).json({ error: 'Scene ni bilo mogoče sestaviti: ' + e.message });
   }
 });
+
+// ── v3.54 (F2b): ista scena kot slika SVG ─────────────────────────────────
+// Za A4 ponudbo (natis / PDF). Nič se ne izračuna na novo: vzame se scena iz
+// modela in se samo nariše. Enak pogled kot na zaslonu.
+const { svgOf } = require('./cad/scene-svg');
+
+function sceneSvgResponse(res, c, payload, finish) {
+  const svg = svgOf({ boxes: payload.boxes, counts: payload.counts, extent: payload.extent }, {
+    w: Number(res.req.query.w) || 760, h: Number(res.req.query.h) || 320,
+    finish: finish || 'teak', rev: payload.rev, title: c.title || '',
+  });
+  res.set('Content-Type', 'image/svg+xml; charset=utf-8');
+  res.set('Cache-Control', 'no-store');
+  res.send(svg);
+}
+
+app.get('/api/cad/:id/scene.svg', auth, async (req, res) => {
+  if (!canCad(req, res)) return;
+  try {
+    const c = await dbq.get('SELECT * FROM constructions WHERE id=?', Number(req.params.id));
+    if (!c) return res.status(404).json({ error: 'Te konstrukcije ni.' });
+    sceneSvgResponse(res, c, await cadScenePayload(c), req.query.finish);
+  } catch (e) {
+    res.status(500).json({ error: 'Slike ni bilo mogoče sestaviti: ' + e.message });
+  }
+});
+
 
 // ponovna izgradnja modela iz risbe (za popravke po spremembi načrta)
 // ── v3.47 (F3a): orodja nad modelom ───────────────────────────────────────
@@ -2453,6 +2502,32 @@ app.get('/api/public/quote/:token', async (req, res) => {
   const payload = await publicQuotePayload(q);
   if (!payload) return res.status(409).json({ error: 'Skupina ponudbe ni usklajena. Obrnite se na pisarno.' });
   res.json(payload);
+});
+
+// ── v3.54 (F2b): javna 3D scena za stranko ─────────────────────────────────
+// Stranka vidi ISTO geometrijo kot Delavnica (iz modela), ne približka iz mer.
+// V odgovoru ni cen, marž ali česarkoli iz ponudbe — samo oblika in mere.
+app.get('/api/public/quote/:token/scene', async (req, res) => {
+  try {
+    const q = await quoteByToken(req.params.token);
+    if (!q) return res.status(404).json({ error: 'Ponudba ne obstaja ali je povezava preklicana.' });
+    let drawing = q.drawing_id ? await dbq.get('SELECT * FROM drawings WHERE id=?', q.drawing_id) : null;
+    if (!drawing && q.project_id) {
+      drawing = await dbq.get('SELECT * FROM drawings WHERE project_id=? ORDER BY id DESC LIMIT 1', q.project_id);
+    }
+    if (!drawing) return res.status(404).json({ error: 'Za to ponudbo ni risbe — 3D predogled ni na voljo.' });
+    const c = await dbq.get('SELECT * FROM constructions WHERE drawing_id=? ORDER BY id DESC LIMIT 1', drawing.id);
+    if (!c) return res.status(404).json({ error: 'Model te risbe še ni izdelan — 3D predogled ni na voljo.' });
+    const p = await cadScenePayload(c);
+    res.json({
+      ok: true, source: 'model', title: p.title, system: p.system,
+      rev: p.rev, stale: p.stale, kind: p.kind,
+      boxes: p.boxes, counts: p.counts, extent: p.extent, note: p.note,
+      params: { length_cm: drawing.length_cm, height_cm: drawing.height_cm, post_spacing: drawing.post_spacing },
+    });
+  } catch (e) {
+    res.status(500).json({ error: 'Scene ni bilo mogoče sestaviti.' });
+  }
 });
 
 // ── v3.38: koda za potrditev ponudbe, poslana na e-pošto kupca ───────────────

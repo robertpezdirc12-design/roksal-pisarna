@@ -11,7 +11,7 @@
 //    v pasu »Na voljo je nova različica« (pwa.js). Tiha zamenjava sredi dela je past.
 //
 // CACHE se mora ujemati z APP_VERSION v app.js; to preveri tests/v343.test.js.
-const CACHE = 'roksal-v3.53.0';
+const CACHE = 'roksal-v3.54.0';
 // Kaj predpomnimo: lupino in vse, kar index.html naloži — skupaj s ?v= (predpomnilnik
 // pozna polne naslove, zato se nova različica ne more pomešati s staro). Seznam se
 // prebere iz index.html, da ga ni treba ročno dopolnjevati ob vsaki novi datoteki.

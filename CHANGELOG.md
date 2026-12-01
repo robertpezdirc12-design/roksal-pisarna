@@ -5,6 +5,16 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.54.0 — 29. 11. 2026
+**3D iz modela tudi tam, kjer ga stranka in pisarna res vidita: na strani za potrditev in v A4 ponudbi.**
+
+- **Potrditvena stran za stranko** (`potrditev.html`) zdaj bere **isto sceno kot Delavnica** (`GET /api/public/quote/:token/scene`) — geometrijo iz modela iste revizije, ne več približka iz mer. Pod 3D piše: `… 16 stebrov · 90 desk · model R15 · isti model kot risba in razrez`.
+- **Starejši približek ostaja samo kot rezerva**, če modela ni — in to tudi pove (»približek iz mer (model še ni izdelan)«). Nič več tihe razlike med sliko in risbo.
+- **3D slika v A4 ponudbi** (natis / PDF): nov `cad/scene-svg.js` nariše sceno v **SVG** (vektor, oster tudi pri 300 dpi, brez zunanjih knjižnic), pod sliko pa piše `model R… · objekt · različica · ista revizija kot risba in razrez`. Če modela ni, se ponudba natisne brez slike — brez izmišljene risbe.
+- **Nove poti:** `GET /api/cad/:id/scene.svg`, `GET /api/cad/scene.svg?drawing=<id>` (samo admin/prodaja; 401 brez prijave, 403 monter), `GET /api/public/quote/:token/scene` (brez prijave, **brez cen** v odgovoru).
+- **Ena funkcija za vse tri izhode**: `cadScenePayload` — JSON za aplikacijo, SVG za A4 in javna scena za stranko nastanejo iz iste scene, zato se števila ne morejo raziti.
+- **Preverjeno:** `tests/v354.test.js` (slika = scena = risba za 3 konstrukcije, determinizem SVG, pravice 401/403, javna scena do škatle enaka modelu in brez €/cene/popusta, stranka vidi `model R15`, A4 vsebuje sliko z revizijo), `pg-smoke` **152 ✔ / 0 ✘** (+3). Nobena risba se ne spremeni — 3D bere, ne piše.
+
 ## v3.53.0 — 29. 11. 2026
 **Vse pripravljeno do ključa — in preverjeno brez enega samega plačanega klica.**
 

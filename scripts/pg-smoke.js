@@ -470,6 +470,27 @@ const login = async (email) => (await call('/auth/login', { method: 'POST', body
     ok(pm.status === 403, 'ključ preverja le administrator (druga vloga 403)');
   }
 
+  // ── v3.54: 3D slika (SVG) in javna scena ─────────────────────────────────
+  {
+    const noauth = await fetch(BASE + '/api/cad/scene.svg?drawing=1');
+    if (noauth.status === 404) {
+      console.log('  · 3D slika: te različice strežnik še nima (preskočeno)');
+    } else {
+      ok(noauth.status === 401, '3D slika brez prijave ni dostopna (401)');
+      // SVG ni JSON — beremo ga s surovim klicem (in s priloženim žetonom)
+      const res = await fetch(BASE + '/api/cad/scene.svg?drawing=1', { headers: { Authorization: 'Bearer ' + rok } });
+      const svgText = await res.text();
+      if (res.status === 404) {
+        console.log('  · 3D slika: za risbo 1 ni modela (preskočeno)');
+      } else {
+        ok(res.status === 200 && /^<svg/.test(svgText) && /data-rev="\d+"/.test(svgText),
+          '3D slika nastane iz modela in nosi revizijo');
+      }
+      const badToken = await call('/public/quote/XXXXXXXXXXXXXXXXXXXXXXXX/scene');
+      ok(badToken.status === 404, 'javna 3D scena z napačnim žetonom = 404');
+    }
+  }
+
   console.log(`\n${fail ? '✘' : '✅'} ${pass} uspešnih, ${fail} neuspešnih`);
   process.exit(fail ? 1 : 0);
 })();

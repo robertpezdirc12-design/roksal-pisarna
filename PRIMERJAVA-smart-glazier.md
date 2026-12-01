@@ -7,6 +7,11 @@ katalogih programske opreme (Capterra, GetApp) in neodvisnih pregledov za leto 2
 > konkurentov (Smart Glazier + CAD60) in združenim načrtom razvoja v2.0 je
 > [`ANALIZA-konkurenca.md`](ANALIZA-konkurenca.md).**
 
+> **Opomba (29. 11. 2026):** ta profil je nastal v času **v1.9** in je v tabelah zastarel —
+> revizije ponudbe, javno potrditev z IP, opomnike, planer s povleci-in-spusti, marže po poslu in
+> izvoz v računovodstvo smo medtem že izdelali. Aktualni pregled njihovih strani in seznam tega,
+> kar nam še manjka (P1–P8), je v [`ANALIZA-smart-glazier-v3.53.md`](ANALIZA-smart-glazier-v3.53.md).
+
 ---
 
 ## 1. Povzetek v treh vrsticah

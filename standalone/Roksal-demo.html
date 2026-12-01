@@ -14212,7 +14212,7 @@ const store = {
 };
 
 // ── stanje ───────────────────────────────────────────────────────────────────
-const APP_VERSION = 'v3.53.0';
+const APP_VERSION = 'v3.54.0';
 
 const S = {
   token: store.get('roksal_token') || null,
@@ -16367,7 +16367,7 @@ function rowActions(endpoint, r) {
 }
 
 // ── pošiljanje ponudbe po e-pošti (v3.2) ─────────────────────────────────────
-function quotePdfHtml(r) {
+function quotePdfHtml(r, scene3d) {
   const items = r.items || [];
   const total = items.reduce((s2, i) => s2 + (Number(i.qty) || 0) * (Number(i.price) || 0), 0);
   const client = (S.data.clients || []).find((c) => c.id === Number(r.client_id)) || {};
@@ -16401,6 +16401,10 @@ function quotePdfHtml(r) {
     .tot b { font-size:15px }
     .notes { margin-top:14px; padding:8px 10px; background:#fbfaf9; border:1px solid #efeceb; border-radius:6px; font-size:11px; white-space:pre-wrap }
     .foot { margin-top:16px; color:#78716c; font-size:9.5px; border-top:1px solid #e7e5e4; padding-top:8px }
+    .v3 { margin-top:12px; border:1px solid #efeceb; border-radius:6px; padding:8px 10px 4px; background:#fbfaf9; break-inside:avoid }
+    .v3 h5 { margin:0 0 4px; font-size:9.5px; text-transform:uppercase; letter-spacing:.4px; color:#78716c }
+    .v3 .cap { margin:2px 0 0; font-size:9.5px; color:#78716c }
+    .v3 svg { display:block; width:100%; height:auto }
   <\/style></head><body>
   <div class="hd"><div><h1>Ponudba ${esc(r.number)}</h1>
     <div class="sub">${[proj.title ? esc(proj.title) : '', r.valid_until ? 'veljavna do ' + fmtDate(r.valid_until) : 'veljavna 30 dni', r.status === 'poslano' ? 'poslano ' + (r.sent_at ? fmtDate(String(r.sent_at).slice(0, 10)) : '') : ''].filter(Boolean).join(' · ')}</div></div>
@@ -16412,16 +16416,50 @@ function quotePdfHtml(r) {
   <div class="tot"><span>Skupaj brez DDV:</span><b>${money2(total)}</b></div>
   <div class="tot" style="color:#78716c"><span>DDV 22 %:</span><span>${money2(total * 0.22)}</span></div>
   <div class="tot"><span>Za plačilo:</span><b>${money2(total * 1.22)}</b></div>
+  ${scene3d ? `<div class="v3"><h5>3D predogled konstrukcije</h5>${scene3d.svg}<div class="cap">${esc(scene3d.caption)}</div></div>` : ''}
   ${r.notes ? `<div class="notes">${esc(r.notes)}</div>` : ''}
   <div class="foot">Ponudba velja ${r.valid_until ? 'do ' + fmtDate(r.valid_until) : '30 dni'}. Cene so v EUR. Plačilo po izvedbi na TRR SI56 0000 0000 0000 000; sklic SI00 ${esc(r.number)}.
     Reklamacije v 8 dneh. Roksal d.o.o. · matična št. 1234567 · davčna št. SI11223344.</div>
   </body></html>`;
 }
 
-function quotePrint(r) {
+// ── v3.54 (F2b): 3D slika v A4 ponudbi ───────────────────────────────────
+// Sceno nariše strežnik iz ISTE revizije kot risba in razrez; tu jo samo
+// vstavimo v natisljivi dokument. Če modela ni, se ponudba natisne brez slike
+// (in brez izmišljene risbe).
+async function quoteSceneSvg(r) {
+  if (!r.drawing_id) return null;
+  const rev = r.rev || 'A';
+  let res;
+  try {
+    res = await fetch('/api/cad/scene.svg?drawing=' + encodeURIComponent(r.drawing_id) + '&w=760&h=300', {
+      headers: S.token ? { Authorization: 'Bearer ' + S.token } : {},
+    });
+  } catch (e) { return null; }
+  if (!res || !res.ok) return null;
+  let svg = '';
+  try { svg = await res.text(); } catch (e) { return null; }
+  if (!svg || svg.indexOf('<svg') !== 0) return null;
+  const m = svg.match(/data-rev="(\d*)"/);
+  const modelRev = m && m[1] ? m[1] : '';
+  const bits = [];
+  if (modelRev) bits.push('model R' + modelRev);
+  if (S.data && S.data.drawings) {
+    const d = (S.data.drawings || []).find((x) => Number(x.id) === Number(r.drawing_id));
+    if (d && d.title) bits.push(d.title);
+    // revizijo risbe izpišemo le, če se od modela razlikuje — sicer je ponovitev
+    if (d && d.rev && String(d.rev) !== String(modelRev)) bits.push('risba R' + d.rev);
+  }
+  bits.push('različica ' + rev);
+  bits.push('ista revizija kot risba in razrez');
+  return { svg, caption: bits.join(' · ') };
+}
+
+async function quotePrint(r) {
+  const scene3d = await quoteSceneSvg(r);   // nikoli ne blokira tiskanja, če spodleti
   const w = window.open('', '_blank');
   if (!w) return toast('Brskalnik je blokiral okno — dovoli pojavna okna.', 'err');
-  w.document.write(quotePdfHtml(r));
+  w.document.write(quotePdfHtml(r, scene3d));
   w.document.close();
   setTimeout(() => { try { w.focus(); w.print(); } catch (e) {} }, 350);
 }

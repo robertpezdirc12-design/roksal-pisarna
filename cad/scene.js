@@ -143,37 +143,75 @@ function boxesForDeck(fm) {
   const joists = Array.isArray(fm.joists) ? fm.joists : [];
   const boardPieces = piecesOf(fm.bars, 'deska140');
   let bp = 0;
+  // v3.64: če ima načrt izmerjen oris (L/U), 3D ne riše več polnega pravokotnika —
+  // nosilci in deske se narišejo samo tam, kjer v orisu res ležijo
+  const jPlan = fm.joistPlan || null;
+  const bPlan = fm.boardPlan || null;
+  const hasOutline = !!(jPlan && jPlan.positions && jPlan.clipped);
 
-  // nosilci: prečno na deske (kot na risbi), po celotni globini
-  joists.forEach((j) => {
-    if (vertical) {
-      // navpična podkonstrukcija: nosilec gre po višini, za deske
-      boxes.push({ x: (Number(j.x) || 0) / 1000, y: -jH / 2000, z: 0, w: jT / 1000, d: jH / 1000, h: D / 1000, mat: 'alu' });
-    } else {
-      boxes.push({ x: (Number(j.x) || 0) / 1000, y: 0, z: -jH / 1000, w: jT / 1000, d: D / 1000, h: jH / 1000, mat: 'alu' });
-    }
-    counts.joists++;
-  });
-  // deske: vrste po globini, vsaka čez celotno dolžino (splits po kosih razreza)
-  rows.forEach((row) => {
-    const y = Number(row.y || 0);
-    const h = Number(row.h || boardW);
-    let x = 0;
-    let guard = 0;
-    while (x < W - 1 && guard++ < 400) {
-      const len = boardPieces.length ? boardPieces[bp++] || boardPieces[0] : Math.min(W, 4000);
-      const w = Math.min(len, W - x);
+  if (hasOutline) {
+    jPlan.positions.forEach((pos) => {
+      (pos.runs || []).forEach(([a, b]) => {
+        const lenMm = Math.max(0, (b - a) * 10);
+        if (lenMm < 1) return;
+        if (vertical) {
+          boxes.push({ x: (pos.at * 10) / 1000, y: -jH / 2000, z: (a * 10) / 1000, w: jT / 1000, d: jH / 1000, h: lenMm / 1000, mat: 'alu' });
+        } else {
+          boxes.push({ x: (pos.at * 10) / 1000, y: (a * 10) / 1000, z: -jH / 1000, w: jT / 1000, d: lenMm / 1000, h: jH / 1000, mat: 'alu' });
+        }
+        counts.joists++;
+      });
+    });
+  } else {
+    // nosilci: prečno na deske (kot na risbi), po celotni globini
+    joists.forEach((j) => {
       if (vertical) {
-        // deska stoji: dolžina po x, višina po z, debelina po y
-        boxes.push({ x: x / 1000, y: -boardT / 2000, z: y / 1000, w: w / 1000, d: boardT / 1000, h: h / 1000, mat: 'wood' });
+        // navpična podkonstrukcija: nosilec gre po višini, za deske
+        boxes.push({ x: (Number(j.x) || 0) / 1000, y: -jH / 2000, z: 0, w: jT / 1000, d: jH / 1000, h: D / 1000, mat: 'alu' });
       } else {
-        boxes.push({ x: x / 1000, y: y / 1000, z: 0, w: w / 1000, d: h / 1000, h: boardT / 1000, mat: 'wood' });
+        boxes.push({ x: (Number(j.x) || 0) / 1000, y: 0, z: -jH / 1000, w: jT / 1000, d: D / 1000, h: jH / 1000, mat: 'alu' });
       }
-      counts.boards++;
-      x += w;
-    }
-  });
-  return { boxes, counts, multi: false };
+      counts.joists++;
+    });
+  }
+
+  if (hasOutline && bPlan && Array.isArray(bPlan.rows)) {
+    bPlan.rows.forEach((row) => {
+      const y = Number(row.y || 0) / 100;   // cm → m (v3.64: prej /1000, vrste so se zlepile)
+      const h = boardW;
+      (row.runs || []).forEach(([a, b]) => {
+        const lenMm = Math.max(0, (b - a) * 10);
+        if (lenMm < 1) return;
+        if (vertical) {
+          boxes.push({ x: (a * 10) / 1000, y: -boardT / 2000, z: y, w: lenMm / 1000, d: boardT / 1000, h: h / 1000, mat: 'wood' });
+        } else {
+          boxes.push({ x: (a * 10) / 1000, y, z: 0, w: lenMm / 1000, d: h / 1000, h: boardT / 1000, mat: 'wood' });
+        }
+        counts.boards++;
+      });
+    });
+  } else {
+    // deske: vrste po globini, vsaka čez celotno dolžino (splits po kosih razreza)
+    rows.forEach((row) => {
+      const y = Number(row.y || 0);
+      const h = Number(row.h || boardW);
+      let x = 0;
+      let guard = 0;
+      while (x < W - 1 && guard++ < 400) {
+        const len = boardPieces.length ? boardPieces[bp++] || boardPieces[0] : Math.min(W, 4000);
+        const w = Math.min(len, W - x);
+        if (vertical) {
+          // deska stoji: dolžina po x, višina po z, debelina po y
+          boxes.push({ x: x / 1000, y: -boardT / 2000, z: y / 1000, w: w / 1000, d: boardT / 1000, h: h / 1000, mat: 'wood' });
+        } else {
+          boxes.push({ x: x / 1000, y: y / 1000, z: 0, w: w / 1000, d: h / 1000, h: boardT / 1000, mat: 'wood' });
+        }
+        counts.boards++;
+        x += w;
+      }
+    });
+  }
+  return { boxes, counts, multi: false, outline: hasOutline };
 }
 
 // `params` = shranjeni parametri modela (params_json); scena je zato iz iste

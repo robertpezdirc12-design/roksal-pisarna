@@ -5,6 +5,16 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.64.0 — 29. 11. 2026
+**3D pogled in kanonični model rišeta L/U teraso po izmerjenem tlorisu.**
+
+- **`cad/canon`:** `area_m2` in `outline` sta del parametrov modela (`params_json`), površina se po potrebi izračuna iz orisa (Shoelace), povzetek pa dobi `area_m2`, `area_rect_m2`, `board_m`, `joist_m`, `outline_points`. Prej je model za L-teraso 8,25 m² poznal le očrtani pravokotnik — **12 m², 76 m desk, 33 m nosilcev**.
+- **`cad/scene` (3D):** pri orisu se nosilci in deske narišejo po odsekih (vsak nosilec s svojo dolžino, vsaka vrsta deske s svojo), ne več kot polna plošča.
+- **Številke pred → po (L 4 × 3 m, izrez 8,25 m²):** deske **11,40 → 8,02 m²** (76 → 53,50 m), nosilci **33 → 22,50 m**, tloris 4,04 × 3,00 m, **30 škatel** namesto polne plošče. Pravokotnik 12 m² ostane **11,40 m² / 33 m**.
+- **Popravek pri načrtih brez orisa:** `joist_m` je delil kose namesto sešteval — 11 × 1,50 m = **16,5 m** namesto 33 m; zdaj **33 m** (enako kot list in 3D).
+- Hash modela se spremeni ob spremembi orisa (isti vhod = isti hash, preverjeno), zato se obstoječe konstrukcije ob migraciji posodobijo.
+- **Preverjeno:** nov `tests/v364.test.js` (model in 3D za L/pravokotnik/brez orisa; hash stabilnost; shranjen načrt prek API da isti model in isto 3D), vsi izdajni testi v338–v364 ✔, 46 testov v CI-vrstnem redu ✔, rollback ponudbe ✔, `pg-smoke` 152 ✔ / 0 ✘. Posnetek: `slike/v364-3d-terasa.png`.
+
 ## v3.63.0 — 29. 11. 2026
 **Razrezna lista desk sledi tlorisu — 76 m → 53,50 m pri L-terasi.**
 

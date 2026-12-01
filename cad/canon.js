@@ -12,16 +12,43 @@ const labelOf = (i, s) => (s && s.label) || 'ABCDEFGHIJKL'[i] || String(i + 1);
 
 // parametri risbe, ki so del modela (in s tem hasha)
 const PARAMS = ['system', 'length_cm', 'height_cm', 'post_spacing', 'post_size',
-  'board_w', 'board_gap', 'board_dir', 'segments'];
+  'board_w', 'board_gap', 'board_dir', 'segments',
+  // v3.64: terasa/napušč — izmerjen oris in površina sta del modela (3D in razrez)
+  'area_m2', 'outline'];
 
 function segmentsOf(d) {
   if (Array.isArray(d.segments)) return d.segments;
   try { return JSON.parse(d.segments || '[]'); } catch (e) { return []; }
 }
 
+function outlineOf(d) {
+  if (Array.isArray(d.outline)) return d.outline.map((q) => ({ x: Math.round(Number(q.x) || 0), y: Math.round(Number(q.y) || 0) }));
+  try {
+    const a = JSON.parse(d.outline || '[]');
+    return Array.isArray(a) ? a.map((q) => ({ x: Math.round(Number(q.x) || 0), y: Math.round(Number(q.y) || 0) })) : [];
+  } catch (e) { return []; }
+}
+
+// ploščina orisa (cm² → m²) — rezerva, kadar vrstica še nima shranjene površine
+function areaOfOutline(pts) {
+  if (!Array.isArray(pts) || pts.length < 3) return 0;
+  let a = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const p1 = pts[i]; const p2 = pts[(i + 1) % pts.length];
+    a += p1.x * p2.y - p2.x * p1.y;
+  }
+  return Math.round((Math.abs(a) / 2 / 10000) * 100) / 100;
+}
+
 function paramsOf(d) {
   const p = {};
-  PARAMS.forEach((k) => { p[k] = k === 'segments' ? segmentsOf(d) : (d[k] == null ? '' : d[k]); });
+  const pts = outlineOf(d);
+  PARAMS.forEach((k) => {
+    if (k === 'segments') p[k] = segmentsOf(d);
+    else if (k === 'outline') p[k] = pts;
+    else if (k === 'area_m2') p[k] = Number(d.area_m2) || areaOfOutline(pts);
+    else p[k] = d[k] == null ? '' : d[k];
+  });
   return p;
 }
 
@@ -132,6 +159,12 @@ function build(drawing) {
     parts,
     rules,
     summary: {
+      // v3.64: površina in metri po tlorisu — isti vir kot meritveni list
+      area_m2: round((fm && fm.areaM2) || 0, 2),
+      area_rect_m2: round((fm && fm.areaRectM2) || 0, 2),
+      board_m: round((fm && fm.boardM) || 0, 2),
+      joist_m: round((fm && fm.joistM) || 0, 2),
+      outline_points: outlineOf(d).length,
       posts: parts.filter((p) => p.kind === 'post').length,
       cuts: parts.filter((p) => p.kind === 'cut').length,
       fasteners: parts.filter((p) => p.kind === 'fastener').length,
@@ -143,4 +176,4 @@ function build(drawing) {
   };
 }
 
-module.exports = { build, hashOf, paramsOf, segmentsOf, PARAMS };
+module.exports = { build, hashOf, paramsOf, segmentsOf, outlineOf, areaOfOutline, PARAMS };

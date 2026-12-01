@@ -1948,6 +1948,7 @@ function wsDeckBoardPlan(outline, rows, bwMm, gapMm, boardsAlongX) {
   const acrossCm = boardsAlongX ? o.hCm : o.wCm;    // smer vrst
   const stock = (typeof WS_P !== 'undefined' && WS_P.deska140 && WS_P.deska140.stock) || 3000;
   const groups = [];
+  const rowRuns = [];          // v3.64: tudi za 3D — kje se vrsta začne in konča
   let totalMm = 0;
   for (let r = 0; r < rows; r++) {
     const at = ((r * (bwMm + gapMm) + bwMm / 2) / 10);   // sredina vrste v cm
@@ -1955,6 +1956,7 @@ function wsDeckBoardPlan(outline, rows, bwMm, gapMm, boardsAlongX) {
     // deske vzdolž X → vrsta je vodoravna: x-odseke iščemo pri danem y (zamenjane osi)
     const pts = boardsAlongX ? o.pts.map((q) => ({ x: q.y, y: q.x })) : o.pts;
     const runs = wsDeckLineRuns(pts, Math.max(1e-4, Math.min(alongCm - 1e-4, at)));
+    if (runs.length) rowRuns.push({ y: (r * (bwMm + gapMm)) / 10, runs });
     runs.forEach(([a, b]) => {
       const full = Math.round((b - a) * 10);              // mm
       if (full < 50) return;
@@ -1968,7 +1970,7 @@ function wsDeckBoardPlan(outline, rows, bwMm, gapMm, boardsAlongX) {
   if (!groups.length) return null;
   groups.sort((a, b) => b.lenMm - a.lenMm);
   return {
-    groups, totalMm, totalM: Math.round((totalMm / 1000) * 100) / 100,
+    groups, rows: rowRuns, totalMm, totalM: Math.round((totalMm / 1000) * 100) / 100,
     pieces: groups.reduce((s2, g) => s2 + g.qty, 0),
     areaM2: Math.round((totalMm / 1000) * (bwMm / 1000) * 100) / 100,
   };
@@ -2099,7 +2101,11 @@ function wsDeckModel(d, system) {
   const joistPieces = plan
     ? plan.groups.map((g) => ({ key: 'nosilec', len: g.lenMm, qty: g.qty }))
     : [{ key: 'nosilec', len: joistLen, qty: joistCount * joistSegs }];
-  const joistM = plan ? plan.totalM : Math.round((joistCount * joistLen) / 10) / 100;
+  // brez orisa: vsak nosilec je sestavljen iz joistSegs kosov (joistLen), zato je
+  // skupna dolžina joistCount × globina — prej je bilo 11 × 1,50 m = 16,5 m
+  // namesto 33 m, medtem ko je list pisal 33 m
+  const joistM = plan ? plan.totalM
+    : Math.round(joistCount * ((d.board_dir === 'pokoncno' ? Wmm : Dmm) / 1000) * 100) / 100;
   // v3.63: ista logika za deske — dolžine po orisu (L/U)
   const boardPlanRaw = wsDeckBoardPlan(d.outline, rows, bw, gap, d.board_dir !== 'pokoncno');
   // pravokotnik ostane po starem (enaki kosi in enaka razrezna lista) — tloris

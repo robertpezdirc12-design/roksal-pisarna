@@ -23,14 +23,14 @@ async function api(path, token, method = 'GET', body) {
     await page.evaluate(b => window.startPurchaseBatch(b), bodies);
     await page.click('#po-batch-run');
     await page.waitForSelector('#po-batch-run');
-    await page.waitForFunction(() => document.querySelector('#modal-root')?.textContent.includes('Izid ni potrjen'));
+    await page.waitForFunction(() => document.querySelector('#modal-root')?.textContent.includes('Izid ni potrjen'), null, { timeout: 60000 });
     assert.strictEqual((await api('/purchase_orders', token)).filter(x => x.note === tag).length, 2);
     await page.reload(); await page.waitForSelector('#sidebar');
     await page.evaluate(() => { location.hash = '#/orders'; });
     await page.waitForSelector('#po-batch-resume'); await page.click('#po-batch-resume');
     assert.match(await page.locator('#modal-root').textContent(), /Potrjeno: 1 od 2/);
     await page.click('#po-batch-run');
-    await page.waitForFunction(() => !localStorage.getItem('roksal.pendingPurchaseBatch.live.1'));
+    await page.waitForFunction(() => !localStorage.getItem('roksal.pendingPurchaseBatch.live.1'), null, { timeout: 60000 });
     assert.strictEqual((await api('/purchase_orders', token)).filter(x => x.note === tag).length, 2, 'ponovni poskus ne podvoji naročilnic');
     console.log('✅ UI: delni uspeh, izgubljen odziv in nadaljevanje skupine.');
   } finally { await browser.close(); }

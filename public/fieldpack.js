@@ -17,6 +17,15 @@ const FP_LIMITS = {
 
 // profil iz risbe projekta (sistem) in izbire v Montaži — brez ugibanja na terenu
 function fpProfileFor(ctx) {
+  // v3.61: če je izmera za to naročilo terasa ali napušč, veljajo meje za teraso
+  // (razmik nosilcev največ 40 cm). Prej je checklist gledal le risbo projekta in
+  // je pri terasi zahteval »razmik stebrov največ 145 cm (ROMB-67)«.
+  const mk = (typeof S !== 'undefined' && S.data && S.data.measurements)
+    ? S.data.measurements.filter((m) => Number(m.project_id) === Number(ctx.projectId)).sort((a, b) => b.id - a.id)[0]
+    : null;
+  if (mk && (mk.kind === 'terasa' || mk.kind === 'napusc')) {
+    return { key: 'terasa', ...FP_LIMITS.terasa, system: mk.kind };
+  }
   const drawings = (typeof S !== 'undefined' && S.data && S.data.drawings) ? S.data.drawings : [];
   const dr = drawings
     .filter((x) => Number(x.project_id) === Number(ctx.projectId))
@@ -98,6 +107,31 @@ const FP_INK = '#1c1917', FP_MUT = '#57534e', FP_LINE = '#d6d2cc', FP_ACC = '#b4
 function fpText(x, y, text, size = 10, weight = '400', anchor = 'start', fill = FP_INK, extra = '') {
   return `<text x="${x}" y="${y}" ${fieldPackF} font-size="${size}" font-weight="${weight}" text-anchor="${anchor}" fill="${fill}" ${extra}>${esc(String(text))}</text>`;
 }
+// v3.61: groba širina besedila (brez merjenja v DOM-u, da deluje tudi v testih)
+function fpTextWidth(text, size = 8, weight = '400') {
+  const k = weight === '700' ? 1.06 : 1;
+  let w = 0;
+  for (const ch of String(text)) {
+    // faktorji so kalibrirani na DejaVu/Inter (fallback v brskalniku), da se
+    // besedilo v pakirni listi ne zaleplja v količino
+    if (ch === ' ') w += 0.31 * size;
+    else if (/[A-ZČŠŽ0-9×]/.test(ch)) w += 0.70 * size * k;
+    else w += 0.575 * size * k;
+  }
+  return w;
+}
+
+function fpClip(text, maxW, size = 8, weight = '400') {
+  const t = String(text);
+  if (fpTextWidth(t, size, weight) <= maxW) return t;
+  let out = '';
+  for (const ch of t) {
+    if (fpTextWidth(out + ch + '…', size, weight) > maxW) break;
+    out += ch;
+  }
+  return out.trimEnd() + '…';
+}
+
 const fpRect = (x, y, w, h, fill = 'none', stroke = FP_LINE, rx = 0, sw = 1) =>
   `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`;
 const fpLine = (x1, y1, x2, y2, stroke = FP_LINE, sw = 1, dash = '') =>
@@ -165,6 +199,120 @@ function nextMnNumber() {
   return `MN-${new Date().getFullYear()}-${String(next).padStart(3, '0')}`;
 }
 
+// ── v3.61: terasa / napušč — površina in razpored nosilcev ─────────────────
+// Monter mora na listu videti isto, kar piše v pakirni listi: koliko vrst
+// nosilcev, s kakšnim razmikom in koliko metrov (pri lomljenem orisu »po površini«).
+// Prej je bil list pri terasi prazen pravokotnik z m², brez razporeda nosilcev.
+function fpDeckInfo(st, geo) {
+  if (!st || !geo) return null;
+  const isDeck = st.kind === 'terasa';
+  const isSoffit = st.kind === 'napusc';
+  if (!isDeck && !isSoffit) return null;
+  const area = Number(geo.areaM2) || 0;
+  if (!(area > 0)) return null;
+  let rows = null;
+  try { rows = typeof sheetQuantities === 'function' ? sheetQuantities(st, geo) : null; } catch (e) { rows = null; }
+  const joistRow = (rows || []).find((r) => /Nosilci/.test(r.desc)) || null;
+  const spacing = Math.max(20, Number(st.spacing) || 40);
+  let count = null;
+  try {
+    const m = typeof measureModel === 'function' ? measureModel(st, geo) : null;
+    if (m && m.joistCount) count = m.joistCount;
+  } catch (e) { /* model ni na voljo — uporabi izračun spodaj */ }
+  if (!count && isDeck) count = Math.floor((Number(geo.widthCmBbox) || 0) / spacing) + 1;
+  return {
+    kind: st.kind,
+    label: isDeck ? 'Terasa' : 'Napušč',
+    area,
+    spacing,
+    count,
+    perArea: !!(joistRow && /po površini/.test(joistRow.desc)),
+    joistM: joistRow ? Number(joistRow.qty) || 0 : 0,
+    joistUnit: joistRow ? joistRow.unit : '',
+  };
+}
+
+// ── v3.61: besedilo za eno vrstico (meritveni list in pakirna lista) ────────
+function fpDeckText(d) {
+  if (!d) return '';
+  if (d.count) {
+    return `${d.label} ${num(d.area)} m² · ${d.count} vrst nosilcev · razmik ${num(d.spacing)} cm`
+      + (d.perArea ? ` · ${num(d.joistM)} m po površini` : '');
+  }
+  return `${d.label} ${num(d.area)} m² · nosilci in obešala ${num(d.joistM)} ${d.joistUnit || 'm²'}`;
+}
+
+// ── v3.61: tloris terase / napušča za terenski paket ────────────────────────
+// Manjši in čistejši od planGroup: oris + nosilci prečno + mere + površina v
+// težišču. Prej je list za L-oris dobil dve »400 cm« in oznako površine čez
+// koto, zato monter ni mogel prebrati razporeda nosilcev.
+function fpDeckPlan(st, geo, deck, x, y, w, h) {
+  if (!st || !geo || !geo.cm || geo.cm.length < 3) return '';
+  const cm = geo.cm;
+  const bw = Math.max(1, geo.maxX - geo.minX);
+  const bh = Math.max(1, geo.maxY - geo.minY);
+  const k = Math.min((w - 46) / bw, (h - 46) / bh);
+  const ox = x + (w - bw * k) / 2 - geo.minX * k;
+  const oy = y + (h - bh * k) / 2 - geo.minY * k;
+  const P = (p) => [ox + p.x * k, oy + p.y * k];
+  const pts = cm.map(P).map(([px, py]) => `${px.toFixed(1)},${py.toFixed(1)}`).join(' ');
+  const cid = 'dp' + Math.random().toString(36).slice(2, 8);
+  let el = `<defs><clipPath id="${cid}"><polygon points="${pts}"/></clipPath></defs>`;
+  el += `<polygon points="${pts}" fill="#fdfaf5" stroke="${FP_INK}" stroke-width="1.5"/>`;
+
+  // nosilci: prečno na smer desk (enako kot v planGroup in količinah)
+  const sCm = Math.max(20, Number(st.spacing) || 40);
+  const boardsAlongX = st.boardDir !== 'pokoncno';
+  el += `<g clip-path="url(#${cid})" stroke="#8a6a45" stroke-width="1.4" opacity=".85">`;
+  if (boardsAlongX) {
+    for (let xx = geo.minX + sCm; xx < geo.maxX; xx += sCm) {
+      const [x1, y1] = P({ x: xx, y: geo.minY - 6 });
+      const [x2, y2] = P({ x: xx, y: geo.maxY + 6 });
+      el += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}"/>`;
+    }
+  } else {
+    for (let yy = geo.minY + sCm; yy < geo.maxY; yy += sCm) {
+      const [x1, y1] = P({ x: geo.minX - 6, y: yy });
+      const [x2, y2] = P({ x: geo.maxX + 6, y: yy });
+      el += `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}"/>`;
+    }
+  }
+  el += `</g>`;
+
+  // mere: širina spodaj, globina desno (samo očrtana mera, brez podvajanja)
+  const [bx1, by1] = P({ x: geo.minX, y: geo.maxY });
+  const [bx2] = P({ x: geo.maxX, y: geo.maxY });
+  const my = by1 + 18;
+  el += fpLine(bx1, my, bx2, my, FP_MUT, 0.9);
+  el += fpLine(bx1, my - 4, bx1, my + 4, FP_MUT, 0.9);
+  el += fpLine(bx2, my - 4, bx2, my + 4, FP_MUT, 0.9);
+  el += fpText((bx1 + bx2) / 2, my - 4, `${num(Math.round(bw))} cm`, 7.6, '600', 'middle', FP_MUT);
+  const [rx1, ry1] = P({ x: geo.maxX, y: geo.minY });
+  const [, ry2] = P({ x: geo.maxX, y: geo.maxY });
+  el += fpLine(rx1 + 18, ry1, rx1 + 18, ry2, FP_MUT, 0.9);
+  el += fpLine(rx1 + 14, ry1, rx1 + 22, ry1, FP_MUT, 0.9);
+  el += fpLine(rx1 + 14, ry2, rx1 + 22, ry2, FP_MUT, 0.9);
+  el += `<text x="${(rx1 + 15).toFixed(1)}" y="${((ry1 + ry2) / 2).toFixed(1)}" ${fieldPackF} font-size="7.6" font-weight="600" text-anchor="middle" fill="${FP_MUT}" transform="rotate(-90 ${(rx1 + 15).toFixed(1)} ${((ry1 + ry2) / 2).toFixed(1)})">${num(Math.round(bh))} cm</text>`;
+
+  // površina v težišču (Shoelace), z belo podlago, da je berljiva čez nosilce
+  let a2 = 0, cx = 0, cy = 0;
+  for (let i = 0; i < cm.length; i++) {
+    const p1 = cm[i], p2 = cm[(i + 1) % cm.length];
+    const cr = p1.x * p2.y - p2.x * p1.y;
+    a2 += cr; cx += (p1.x + p2.x) * cr; cy += (p1.y + p2.y) * cr;
+  }
+  const hasC = Math.abs(a2) > 1;
+  const cen = hasC ? { x: cx / (3 * a2), y: cy / (3 * a2) } : { x: (geo.minX + geo.maxX) / 2, y: (geo.minY + geo.maxY) / 2 };
+  const [ccx, ccy] = P(cen);
+  const label = `${num(deck ? deck.area : (Number(geo.areaM2) || 0))} m²`;
+  el += `<rect x="${(ccx - 30).toFixed(1)}" y="${(ccy - 11).toFixed(1)}" width="60" height="20" rx="3" fill="#fff" fill-opacity=".9" stroke="#f0d9b8"/>`;
+  el += fpText(ccx, ccy + 3.5, label, 10.5, '700', 'middle', FP_ACC);
+
+  // smer nosilcev (zgoraj levo, da se ne prekriva z mero spodaj)
+  el += fpText(x + 4, y + 9, `nosilci prečno na deske · razmik ${num(sCm)} cm`, 7, '400', 'start', FP_MUT);
+  return el;
+}
+
 // ── TERENSKI PAKET (A4 pokončno) ────────────────────────────────────────────
 function buildFieldPackSvg(ctx) {
   const W = 794, H = 1123;
@@ -218,9 +366,17 @@ function buildFieldPackSvg(ctx) {
   const mctx = measurement ? (typeof measureContext === 'function' ? measureContext(measurement) : { st: measurement, geo: measureGeo(measurement) }) : { st: null, geo: null };
   const mst = mctx.st;
   const geo = mctx.geo;
+  // v3.61: terasa/napušč — površina in razpored nosilcev sta na listu, ne le v količinah
+  const deck = measurement && geo ? fpDeckInfo(mst, geo) : null;
   if (measurement && geo && geo.cm.length >= 3) {
-    e += planGroup(mst, geo, mx + 14, my + 30, mw - 28, mh - 64, true);
-    e += fpText(mx + 12, my + mh - 8, 'Mere iz fotografije — pred montažo preveri nosilce in višino zaključka.', 7.5, '400', 'start', FP_MUT);
+    if (deck) {
+      // terasa/napušč: svoj tloris z razporedom nosilcev in površino v težišču
+      e += fpDeckPlan(mst, geo, deck, mx + 14, my + 28, mw - 28, mh - 62);
+      e += fpText(mx + 12, my + mh - 8, fpDeckText(deck), 7.4, '600', 'start', FP_MUT);
+    } else {
+      e += planGroup(mst, geo, mx + 14, my + 30, mw - 28, mh - 64, true);
+      e += fpText(mx + 12, my + mh - 8, 'Mere iz fotografije — pred montažo preveri nosilce in višino zaključka.', 7.5, '400', 'start', FP_MUT);
+    }
   } else if (measurement && geo) {
     // v3.13: pri ograji šteje obseg (lomljena izvedba), ne najdaljša stranica
     const run = (measurement.kind === 'ograja' && typeof fenceRun === 'function') ? fenceRun(mst, geo) : null;
@@ -228,7 +384,7 @@ function buildFieldPackSvg(ctx) {
       ? `${fmtCm(run.L)}${run.sides && run.sides.length > 1 ? ` obsega (${sidesText(run.sides)})` : ''}`
       : `${fmtCm(geo.maxSideCm)} · ${num(geo.areaM2)} m²`;
     e += fpText(mx + mw / 2, my + mh / 2, lenTxt, run ? 11 : 13, '700', 'middle', FP_ACC);
-    e += fpText(mx + 12, my + mh - 8, `Izmera »${measurement.title}« — brez orisa, glej prilogo.`, 7.5, '400', 'start', FP_MUT);
+    e += fpText(mx + 12, my + mh - 8, deck ? fpDeckText(deck) : `Izmera »${measurement.title}« — brez orisa, glej prilogo.`, deck ? 7.4 : 7.5, deck ? '600' : '400', 'start', FP_MUT);
   } else {
     e += fpText(mx + mw / 2, my + mh / 2 - 6, 'Za to naročilo še ni izmere.', 10, '600', 'middle', FP_MUT);
     e += fpText(mx + mw / 2, my + mh / 2 + 10, 'Dodaj fotografijo v »Izmere iz fotografije«.', 8, '400', 'middle', '#a8a29a');
@@ -245,18 +401,31 @@ function buildFieldPackSvg(ctx) {
     rows.forEach((r, i) => {
       const iy = py + 40 + i * 30;
       e += fpRect(px + 10, iy - 9, 10, 10, 'none', FP_INK, 1);
-      e += fpText(px + 26, iy, r.desc.replace(/\s*\(.*?\)\s*/g, ' ').trim().slice(0, 30), 7.8);
-      e += fpText(px + 186, iy, `${num(r.qty)} ${r.unit}`, 8.2, '700', 'end');
+      // v3.61: opis se prej ni ujemal s količino (»WoodCore deska za teraso 150|2|2,96 m²«) —
+      // zdaj se odreže glede na dejansko širino stolpca
+      const qTxt = `${num(r.qty)} ${r.unit}`;
+      // opis: brez oklepaja, brez »WoodCore« in brez podrobnosti za »·« (te so v vrstici
+      // z razporedom nosilcev) — tako se ne zaleplja v količino
+      let dTxt = r.desc.replace(/\s*\(.*?\)\s*/g, ' ').trim().replace(/^WoodCore\s+/i, '');
+      dTxt = dTxt.split(' · ')[0].trim();
+      e += fpText(px + 26, iy, fpClip(dTxt, 92, 7.2), 7.2);
+      e += fpText(px + 190, iy, qTxt, 8, '700', 'end');
     });
   } else {
     e += fpText(px + 12, py + 44, 'Količine se izračunajo iz izmere.', 8, '400', 'start', '#a8a29a');
+  }
+  if (deck) {
+    // v3.61: monter vidi razpored nosilcev tudi na pakirni listi
+    e += fpText(px + 12, py + 208, deck.count
+      ? `${deck.count} vrst · razmik ${num(deck.spacing)} cm${deck.perArea ? ' · po površini' : ''}`
+      : 'nosilci in obešala po m²', 7.2, '600', 'start', FP_MUT);
   }
   e += fpLine(px + 10, py + 222, px + 186, py + 222);
   e += fpText(px + 12, py + 238, 'Prevzeto / naloženo:', 7.5, '600', 'start', FP_MUT);
 
   // checklist — v3.18: 3 stolpci × 4 točke, meritve z mejami
   const cy0 = 462, cw = 734, ch = 250;
-  const defs = fpChecks({ projectId: ctx.projectId });
+  const defs = fpChecks({ projectId: ctx.projectId, measurement });
   e += fpRect(30, cy0, cw, ch);
   e += fpText(42, cy0 + 18, 'CHECKLIST MONTAŽE', 8.5, '700', 'start', FP_MUT);
   e += fpText(752, cy0 + 18, 'meritve z mejami · vsaka točka = fotografija', 7.2, '400', 'end', FP_MUT);

@@ -5,6 +5,16 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.61.0 — 29. 11. 2026
+**Terenski paket za teraso in napušč: tloris z nosilci, površina in razpored na pakirni listi.**
+
+- **Meritveni list:** terasa in napušč dobita svoj tloris — oris v merilu, **nosilci prečno na deske** z izmerjenim razmikom, mere širina/globina (vsaka **enkrat**) in **površina v težišču**. Prej je bil za teraso le pravokotnik z m², pri L-orisu pa sta bili dve »400 cm« in oznaka površine čez koto.
+- **Vrstica pod tlorisom:** `Terasa 8,25 m² · 11 vrst nosilcev · razmik 40 cm · 22,69 m po površini` (pravokotnik: `… · 33 m`); napušč: `Napušč 12 m² · nosilci in obešala 12 m²`.
+- **Pakirna lista:** nova vrstica z razporedom — `11 vrst · razmik 40 cm` (pri lomljenem orisu `· po površini`), da monter ve, s kakšnim razmikom polagati nosilce.
+- **Opisi v pakirni listi se niso več zlepili s količino** (»WoodCore deska za teraso 150|2,96 m²«): opis se reže glede na izmerjeno širino stolpca, količina ima svoj desni rob (razmak ≥ 36 px pri vseh vrsticah).
+- **Checklist pri terasi/napušču:** uporabi meje za teraso iz **izmere**, ne iz risbe projekta — prej je zahteval »razmik stebrov največ 145 cm (ROMB-67)«, zdaj **»razmik nosilcev največ 40 cm (Terasa)«**, reža 5–6 mm, spona + inox 3,9×32. Ograja ostane pri stebrih (ROMB-67, 145 cm).
+- **Preverjeno:** nov `tests/v361.test.js` (terasa 12 m², L 8,25 m², napušč, ograja; ena mera na os, površina v tlorisu, razmaki v pakirni listi ≥ 2 px), vsi izdajni testi v338–v361 ✔, 46 testov v CI-vrstnem redu ✔, rollback ponudbe ✔, `pg-smoke` 152 ✔ / 0 ✘.
+
 ## v3.60.0 — 29. 11. 2026
 **Isto število stebrov v modelu, Delavnici in na terenskem paketu.**
 

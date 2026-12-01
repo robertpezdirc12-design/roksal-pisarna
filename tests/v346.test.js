@@ -116,15 +116,27 @@ const countCuts = (cad, key) => (cad.parts || []).filter((p) => p.kind === 'cut'
     await page.goto(BASE + '/#/quotes');
     await page.reload({ waitUntil: 'networkidle' });
     await page.waitForTimeout(1500);
-    const revBtn = page.locator('[data-revs]').first();
-    assert(await revBtn.count(), 'na seznamu ponudb je gumb za revizije');
-    await revBtn.click();
+    // poiščemo ponudbo, ki je res povezana z risbo — drugače 3D nima česa
+    // prikazati in bi preizkus meril napačno stvar (v CI je vrstni red drugačen)
+    const drawings = (await api('/drawings', rok)).data.items
+      || (await api('/drawings', rok)).data || [];
+    const drawingIds = new Set(drawings.map((d) => d.id));
+    const quotes = (await api('/quotes', rok)).data.items
+      || (await api('/quotes', rok)).data || [];
+    const q = quotes.find((x) => (x.drawing_id && drawingIds.has(Number(x.drawing_id)))
+      || (x.project_id && drawings.some((d) => d.project_id === x.project_id)));
+    assert(q, 'demo ima ponudbo, povezano z risbo');
+    const revBtn = page.locator(`[data-revs="${q.id}"]`);
+    assert(await revBtn.count(), 'na seznamu ponudb je gumb za revizije (ponudba ' + q.number + ')');
+    await revBtn.first().click();
     await page.waitForTimeout(900);
     const btn3d = page.locator('#rev-3d');
     assert(await btn3d.count(), 'v pogledu revizij je gumb 3D predogled');
     await btn3d.first().click();
-    await page.waitForTimeout(2200);
-    const meta = await page.locator('#v3-office-meta').innerText();
+    const metaEl = page.locator('#v3-office-meta');
+    await metaEl.waitFor({ timeout: 12000 });
+    await page.waitForTimeout(1500);
+    const meta = await metaEl.innerText();
     assert(/model R\d+/.test(meta), 'meta pove, da je 3D iz modela: ' + meta.slice(0, 120));
     // platno mora biti res narisano, ne prazno
     const painted = await page.evaluate(() => {

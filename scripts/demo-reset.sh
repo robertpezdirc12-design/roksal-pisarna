@@ -13,6 +13,7 @@ echo "→ brišem staro bazo"
 rm -f data/roksal.db data/roksal.db-wal data/roksal.db-shm
 echo "→ zaganjam strežnik (ob prazni bazi se seme naloži samo)"
 nohup node server.js >/tmp/srv.log 2>&1 &
+echo $! > /tmp/roksal.pid   # da lahko klicatelj (CI) strežnik tudi ustavi
 for i in $(seq 1 20); do
   sleep 1
   if curl -s "http://127.0.0.1:$PORT/api/health" >/dev/null 2>&1; then break; fi

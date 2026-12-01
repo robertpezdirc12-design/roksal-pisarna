@@ -96,11 +96,20 @@ jobs:
           node tests/project-delete-ui.test.js
           node tests/racun-dokument.test.js
           node tests/racuni-opomini.test.js
-          node tests/v338.test.js
           node tests/primeri.test.js
           node tests/upn-qr.test.js
-          node tests/v339.test.js
           TEST_SQLITE_DB="$PWD/data/roksal.db" node tests/quote-accept-rollback.test.js
+
+      # Izdajni testi (tests/v3*) so preverjali nove funkcije le lokalno — CI jih ni
+      # pognal, zato je bila regresija v izdaji lahko zelena in vseeno napačna.
+      # Zdaj jih požene zanka, ki novo izdajo (v344, v345 …) pobere sama od sebe.
+      - name: Izdajni testi po verzijah (tests/v3*) na sveži demo bazi
+        run: |
+          sh scripts/demo-reset.sh
+          for f in tests/v3*.test.js; do
+            echo "▸ $f"
+            node "$f"
+          done
 
       - name: Gradnja samostojne različice
         run: |

@@ -85,7 +85,9 @@ function auth(req, res, next) {
 }
 
 const NUM_FIELDS = ['budget', 'amount', 'stock', 'price', 'min_stock', 'scale', 'height_cm', 'post_spacing',
-  'length_cm', 'post_size', 'board_w', 'board_gap', 'rev', 'accuracy_pct'];
+  'length_cm', 'post_size', 'board_w', 'board_gap', 'rev', 'accuracy_pct',
+  // v3.38: cela števila — PostgreSQL ne sprejme praznega niza v stolpec integer
+  'code_required', 'code_attempts'];
 function normalize(field, value) {
   if (field.endsWith('_id')) return value === '' || value === undefined || value === null ? null : Number(value);
   if (NUM_FIELDS.includes(field)) return Number(value) || 0;

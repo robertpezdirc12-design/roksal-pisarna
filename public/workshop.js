@@ -1247,6 +1247,7 @@ function wsSpecHtml(d, m, opt) {
       ['Očrtano (pravokotnik)', `${num2(m.areaRectM2)} m²`],
       ['Nosilci po tlorisu', `${num2(m.joistM)} m (očrtano ${num2(m.joistPlan.rectM)} m)`],
     ] : []),
+    ...((m.boardPlan) ? [['Deske po tlorisu', `${num2(m.boardM)} m · ${m.boardPlan.pieces} kosov (${num2(m.boardPlan.areaM2)} m²)`]] : []),
     ['Palic (kupljenih)', `${num(m.barsCount)} kos`],
     ['Izkoristek', `${num1(m.yieldPct)} %`],
     ['Uporabni ostanki', m.remnantMm ? `${num2(m.remnantMm / 1000)} m (${num(m.remnantCount)} kosov)` : '—'],
@@ -1935,6 +1936,44 @@ function wsFenceModel(d) {
 
 const wsNum2 = (v) => Number(v || 0).toLocaleString('sl-SI', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+// ── v3.63: deske po tlorisu ─────────────────────────────────────────────────
+// Deske tečejo v vrstah; pri L/U orisu vsaka vrsta ni enako dolga. Prej je
+// Delavnica za 8,25 m² teraso narezala 19 vrst × 2 kosa po 2,00 m = 76 m desk,
+// pakirna lista pa je pisala 8,91 m² (8,25 + 8 %). Zdaj se dolžine berejo iz
+// orisa — enako kot pri nosilcih (wsDeckJoistPlan).
+function wsDeckBoardPlan(outline, rows, bwMm, gapMm, boardsAlongX) {
+  const o = wsDeckOutlinePts(outline && outline.pts ? outline.pts : outline);
+  if (!o) return null;
+  const alongCm = boardsAlongX ? o.wCm : o.hCm;     // dolžina deske
+  const acrossCm = boardsAlongX ? o.hCm : o.wCm;    // smer vrst
+  const stock = (typeof WS_P !== 'undefined' && WS_P.deska140 && WS_P.deska140.stock) || 3000;
+  const groups = [];
+  let totalMm = 0;
+  for (let r = 0; r < rows; r++) {
+    const at = ((r * (bwMm + gapMm) + bwMm / 2) / 10);   // sredina vrste v cm
+    if (at > acrossCm) break;
+    // deske vzdolž X → vrsta je vodoravna: x-odseke iščemo pri danem y (zamenjane osi)
+    const pts = boardsAlongX ? o.pts.map((q) => ({ x: q.y, y: q.x })) : o.pts;
+    const runs = wsDeckLineRuns(pts, Math.max(1e-4, Math.min(alongCm - 1e-4, at)));
+    runs.forEach(([a, b]) => {
+      const full = Math.round((b - a) * 10);              // mm
+      if (full < 50) return;
+      const parts = Math.max(1, Math.ceil(full / stock));
+      const len = Math.round(full / parts);
+      const hit = groups.find((g) => g.lenMm === len);
+      if (hit) hit.qty += parts; else groups.push({ lenMm: len, qty: parts });
+      totalMm += full;
+    });
+  }
+  if (!groups.length) return null;
+  groups.sort((a, b) => b.lenMm - a.lenMm);
+  return {
+    groups, totalMm, totalM: Math.round((totalMm / 1000) * 100) / 100,
+    pieces: groups.reduce((s2, g) => s2 + g.qty, 0),
+    areaM2: Math.round((totalMm / 1000) * (bwMm / 1000) * 100) / 100,
+  };
+}
+
 // ── v3.62: nosilci po dejanskem tlorisu (L/U oris) ──────────────────────────
 // Do zdaj je Delavnica poznala le pravokotnik: pri L-terasi 8,25 m² je dobila
 // 33 m nosilcev in površino 12 m², meritveni list pa 22,69 m in 8,25 m².
@@ -2061,8 +2100,17 @@ function wsDeckModel(d, system) {
     ? plan.groups.map((g) => ({ key: 'nosilec', len: g.lenMm, qty: g.qty }))
     : [{ key: 'nosilec', len: joistLen, qty: joistCount * joistSegs }];
   const joistM = plan ? plan.totalM : Math.round((joistCount * joistLen) / 10) / 100;
+  // v3.63: ista logika za deske — dolžine po orisu (L/U)
+  const boardPlanRaw = wsDeckBoardPlan(d.outline, rows, bw, gap, d.board_dir !== 'pokoncno');
+  // pravokotnik ostane po starem (enaki kosi in enaka razrezna lista) — tloris
+  // uporabimo le, kadar se dolžine desk od očrtanega pravokotnika res razlikujejo
+  const boardPlan = (boardPlanRaw && Math.abs(boardPlanRaw.totalM - (rows * segs * segLen) / 1000) > 0.5)
+    ? boardPlanRaw : null;
+  const boardPieces = boardPlan
+    ? boardPlan.groups.map((g) => ({ key: 'deska140', len: g.lenMm, qty: g.qty }))
+    : [{ key: 'deska140', len: segLen, qty: rows * segs }];
   const pieces = [
-    { key: 'deska140', len: segLen, qty: rows * segs },
+    ...boardPieces,
     ...joistPieces,
     { key: 'spona', len: 1, qty: wsFixQty(Math.max(0, rows - 1) * joistCount + rows * WS_FIX.sponaPerRowEnd) },
     { key: 'vijak39', len: 1, qty: wsFixQty((Math.max(0, rows - 1) * joistCount + rows * WS_FIX.sponaPerRowEnd) * WS_FIX.screwPerSpona) },
@@ -2082,8 +2130,11 @@ function wsDeckModel(d, system) {
     outlineMm: plan ? plan.pts.map((p) => ({ x: p.x * 10, y: p.y * 10 })) : null,
     joistM, joistPlan: plan, lineM: 0,
     bars: wsBars(pieces, { snap: Math.round((S || 0) * 10) }),   // spoj na nosilcu
+    boardPlan, boardM: boardPlan ? boardPlan.totalM : Math.round((rows * segs * segLen) / 1000 * 100) / 100,
     notes: [
-      `Deske ${rows} vrst × ${segs} kos (${segLen} mm) — skupaj ${rows * segs} kos.`,
+      boardPlan
+        ? `Deske: ${rows} vrst po tlorisu — ${wsNum2(boardPlan.totalM)} m (${boardPlan.pieces} kosov, ${wsNum2(boardPlan.areaM2)} m²).`
+        : `Deske ${rows} vrst × ${segs} kos (${segLen} mm) — skupaj ${rows * segs} kos.`,
       plan
         ? `Nosilci: ${joistCount} vrst po tlorisu — ${wsNum2(plan.totalM)} m (očrtano bi bilo ${wsNum2(plan.rectM)} m), razmik ${Math.round(Wmm / Math.max(1, joistCount - 1))} mm.`
         : `Nosilci: ${joistCount} × ${joistLen} mm, razmik ${Math.round(Wmm / Math.max(1, joistCount - 1))} mm (prečno na deske).`,
@@ -3777,6 +3828,7 @@ function openWorkshopEditor(row = null, preset = null) {
       ['Svetla mera', sys.kind === 'fence' ? `${model.clearPanel} × ${model.clearH} mm` : `${Math.round((model.Dmm || model.Hmm))} mm globina`],
       // v3.62: pri lomljenem orisu (L/U) pokaži še izmerjeno površino in nosilce
       ...(sys.kind === 'deck' ? [['Površina', `${num(model.areaM2)} m²${(model.joistPlan && model.joistPlan.clipped) ? ` (očrtano ${num(model.areaRectM2)} m²)` : ''}`]] : []),
+      ...((model.boardPlan) ? [['Deske po tlorisu', `${num(model.boardM)} m · ${model.boardPlan.pieces} kosov (${num(model.boardPlan.areaM2)} m²)`]] : []),
       ...((model.joistPlan && model.joistPlan.clipped) ? [['Nosilci po tlorisu', `${num(model.joistM)} m (očrtano ${num(model.joistPlan.rectM)} m)`]] : []),
       ['Kosi / palice', `${model.piecesCount} / ${model.barsCount}`],
       ['Odpad', `${model.wastePct.toFixed(1).replace('.', ',')} % · ${money(model.wasteEur)}`],

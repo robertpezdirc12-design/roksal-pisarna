@@ -5,6 +5,16 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.63.0 — 29. 11. 2026
+**Razrezna lista desk sledi tlorisu — 76 m → 53,50 m pri L-terasi.**
+
+- **Deske po tlorisu:** vsaka vrsta desk dobi dolžino iz izmerjenega orisa (`wsDeckBoardPlan`, enaka pot kot nosilci). Prej je Delavnica pri L-terasi 8,25 m² narezala **19 vrst × 2 kosa po 2,00 m = 76 m** desk (kot poln pravokotnik 12 m²), pakirna lista pa je pisala 8,91 m².
+- **Številke pred → po** (deska 150 mm, reža 5 mm): L-oris 8,25 m² **76,00 → 53,50 m** (10 × 4,00 m + 9 × 1,50 m, **8,03 m²** desk), U-oris 14,4 m² **→ 91,00 m** (8 × 5,00 m + 17 × 3,00 m), pravokotnik 12 m² **76 m (nespremenjeno)**.
+- **Izračun v živo in povzetek na listu:** `Deske po tlorisu 53,5 m · 19 kosov (8,03 m²)`; pakirna lista ostane pri nabavnih m² (8,91 m² = 8,25 + 8 % rezerve).
+- **Pravokotnik ostane po starem** (enaki kosi, enaka razrezna lista) — tloris se uporabi le, kadar se dolžine desk od očrtanega pravokotnika res razlikujejo (> 0,5 m).
+- **CI:** `tests/search-ui.test.js` je v prvem poskusu v3.62 obvisel (čakanje brez omejitve) in porabil celotno 15-minutno okno; zdaj ima 15-s varovalko in 20-s privzeti timeout, okno opravila pa je **15 → 25 min**.
+- **Preverjeno:** nov `tests/v363.test.js` (L 53,50 m / 19 kosov / 8,03 m² / 10 × 4,00 + 9 × 1,50; pravokotnik 76 m brez »po tlorisu«; U 91,00 m; izračun v živo; shranjen načrt obdrži razrez; pakirna lista 8,91 m²), vsi izdajni testi v338–v363 ✔, 46 testov v CI-vrstnem redu ✔, rollback ponudbe ✔, `pg-smoke` 152 ✔ / 0 ✘.
+
 ## v3.62.0 — 29. 11. 2026
 **Delavnica reže nosilce po izmerjenem tlorisu — iste številke kot meritveni list in terenski paket.**
 

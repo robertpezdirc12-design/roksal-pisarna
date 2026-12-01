@@ -177,6 +177,16 @@ meter ali laser da številko; takšna mera dobi prednost in na listu oznako ✓)
 merilo in trak meritev. Podrobnosti in kaj smo prevzeli od ImageMeter, Photo Measures in pravil
 dimenzioniranja: `RAZISKAVA-meritve-UI.md`.
 
+### v3.42 — Soll–Ist ure (proračun ur proti zabeleženemu času)
+
+* **Iz ponudbe, ne iz kataloga.** Vrednost montažnih postavk (cena − nabavno, če je vpisano) ÷ urna postavka =
+  **proračun ur**: koliko ur cena dela še pokrije. Z vpisano prodajno ceno ure (Nastavitve) so to
+  **načrtovane ure** in prikaz pokaže razliko v odstotkih. Kjer ponudba montažne postavke nima, piše
+  *»ocena ni na voljo«* — številke si ne izmišljujemo.
+* **Razlog pri urah** se prepiše iz opomb, ki so jih ljudje vpisali ob vnosu časa.
+* Vidi se v *Času in marži*: karta s seštevkom, stolpec **Ure** po naročilih in blok v razčlenitvi posla
+  z izračunom (`900,00 € montaže ÷ 22,00 €/h`) ter odstotkom porabljenega proračuna.
+
 ### v3.41 — en zaslon Nastavitve in prag donosnosti
 
 * **Nastavitve v bazi, ne v kodi.** `#/nastavitve`: podatki podjetja in banke (gredo na vsak dokument in v

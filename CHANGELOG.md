@@ -5,6 +5,19 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.42.0 — 29. 11. 2026
+**Soll–Ist ure: koliko ur cena montaže še pokrije in koliko smo jih res porabili (P5).**
+
+- **Ocene si ne izmišljujemo iz časovnega kataloga, ki ga nimamo.** Vrednost montažnih postavk ponudbe (cena − nabavna cena, če je vpisana) se deli z urno postavko; dobljeno število je **proračun ur** — koliko ur cena dela pokrije pri lastni ceni dela. Če ga prekoračimo, marža dela pade pod nič, tudi kadar je posel še v plusu.
+- **Če lastnik v Nastavitvah vpiše prodajno ceno ure**, ista formula vrne **načrtovane ure** (vrednost montaže ÷ cena, po kateri prodajamo uro), prikaz pa se preimenuje v »ocena / res« z razliko v odstotkih — »ocenjeno 20,0 h · dejansko 7,5 h (−62 %)«.
+- **Kje se vidi:** nova karta v *Času in marži* (»Ure (proračun / res): 181,2 h / 7,5 h · 4 % porabljenega proračuna · 5 naročil z montažno postavko«), nov stolpec **Ure** v tabeli po naročilih in blok v razčlenitvi posla z izračunom (»900,00 € montaže ÷ 22,00 €/h (povprečje ekip)«).
+- **Razlog pri urah ni ugiban:** izpišejo se opombe, ki so jih ljudje vpisali ob vnosu časa (npr. »Zaključni profil ob stopnicah je vzel več časa«), in sicer najprej tista z največ urami.
+- **Kjer ocene ni, to piše:** če ponudba montažne postavke nima, vrstica pravi **»ocena ni na voljo«** — brez številke, ki bi izgledala kot izračun.
+- **Nova nastavitev** `money.labor_rate_eur` (Nastavitve → Prag donosnosti): *Urna postavka za proračun ur*; 0 = povprečje urnih postavk ekip.
+- **Popravek številčenja (najden med testi):** nova ponudba je dobila `PON-2026-23587`, ker je števec upošteval vsako številko, ki se je končala s cifro — tudi testne, kot `TEST-PON-88425b023586`. Zdaj štejejo le številke v obliki `PON-2026-045`; zamenjava predpone številčenja ne začne znova, testne številke pa ga ne premaknejo.
+- **Popravka, ki sta se pokazala med delom:** stran je včasih izrisala privzete vrednosti, ker se nastavitve niso počakale (zdaj jih zagon in *Čas in marža* počakata), in neznane nastavitve so se tiho izgubile — zdaj strežnik vrne 400 z razlago »osvežite stran«, namesto da bi vnos izginil.
+- **Preverjeno:** nov `tests/v342.test.js` (proračun 900 € ÷ 22 €/h = 40,9 h, 7,5 h = 18 %; prodajna cena 45 €/h → 20,0 h načrtovanih in −62 %; naročilo brez montaže → »ocena ni na voljo«; razlog iz opomb) in dopolnjen `tests/v341.test.js`.
+
 ## v3.41.0 — 29. 11. 2026
 **Zaslon Nastavitve (podjetje, banka, številčenje) in prag donosnosti pri ponudbi.**
 

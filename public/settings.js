@@ -71,9 +71,14 @@ function settingsPreviewNumber(kind, vals) {
   const v = vals || S.settings || {};
   const prefix = (kind === 'invoices' ? v['numbering.invoice_prefix'] : v['numbering.quote_prefix']) || (kind === 'invoices' ? 'RAČ' : 'PON');
   const pad = Math.max(1, Math.min(6, Number(v['numbering.pad']) || 3));
+  const yearly = String(v['numbering.yearly'] == null ? '1' : v['numbering.yearly']) !== '0';
   const year = new Date().getFullYear();
-  const rows = S.data[kind] || [];
-  const nums = rows.map((r) => String(r.number || '').match(/(\d+)$/)).filter(Boolean).map((m) => Number(m[1]));
+  // enako pravilo kot nextNumber: štejejo le številke v obliki PON-2026-045
+  const nums = (S.data[kind] || [])
+    .map((r) => String(r.number || '').trim().match(/^[^\s-]+-(\d{4})-(\d+)$/))
+    .filter(Boolean)
+    .filter((m) => !yearly || Number(m[1]) === year)
+    .map((m) => Number(m[2]));
   const next = (nums.length ? Math.max(...nums) : 0) + 1;
   return `${prefix}-${year}-${String(next).padStart(pad, '0')}`;
 }

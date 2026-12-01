@@ -33,7 +33,7 @@ const CLEAR = ['company.iban', 'company.street', 'numbering.quote_prefix', 'numb
   try {
     // ── 1. branje in pravice ────────────────────────────────────────────────
     assert.equal(before.values['company.iban'].length > 10, true, 'nastavitve vrnejo IBAN');
-    assert.equal(before.meta.length >= 14, true, 'opisna polja so priložena (' + before.meta.length + ')');
+    assert.equal(before.meta.length >= 15, true, 'opisna polja so priložena (' + before.meta.length + ')');
     assert.equal((await call('/settings', igor)).status, 403, 'monter nastavitev ne bere');
 
     // ── 2. preverjanje vnosa ───────────────────────────────────────────────
@@ -46,6 +46,10 @@ const CLEAR = ['company.iban', 'company.street', 'numbering.quote_prefix', 'numb
     assert.equal(badPad.status, 400, 'preveč cifer je zavrnjeno');
     assert.equal((await call('/settings', nina, 'PUT', { values: { 'company.street': 'X' } })).status, 403,
       'prodaja ne sme pisati v nastavitve');
+    // neznane nastavitve ne izginejo tiho (stran in strežnik različnih različic)
+    const unknownKey = await call('/settings', rok, 'PUT', { values: { 'money.neobstaja': '1' } });
+    assert.equal(unknownKey.status, 400, 'neznana nastavitev je zavrnjena');
+    assert(/ne pozna/.test(unknownKey.data.error), 'in pove, kaj storiti: ' + unknownKey.data.error);
 
     // ── 3. shranjevanje ────────────────────────────────────────────────────
     const put = await call('/settings', rok, 'PUT', {
@@ -98,12 +102,21 @@ const CLEAR = ['company.iban', 'company.street', 'numbering.quote_prefix', 'numb
     await page.goto(BASE + '/#/nastavitve', { waitUntil: 'networkidle' });
     await page.reload({ waitUntil: 'networkidle' });
     await page.waitForTimeout(2000);
-    assert.equal(await page.locator('[data-set]').count(), 14, 'zaslon ima vsa polja');
+    assert.equal(await page.locator('[data-set]').count(), 15, 'zaslon ima vsa polja');
     assert.equal(await page.inputValue('[data-set="company.iban"]'), GOOD_IBAN, 'IBAN je v obrazcu');
     assert.equal(await page.inputValue('[data-set="money.min_order_eur"]'), '350', 'prag je v obrazcu');
     assert(/Podatki, ki gredo na vsak dokument/.test(await page.locator('.page-head').innerText()), 'stran se predstavi');
     const prevq = await page.locator('#set-prev-q').innerText();
     assert(/^Q-\d{4}-\d{4}$/.test(prevq), 'predogled številke upošteva predpono in 4 cifre: ' + prevq);
+
+    // v3.42: številke, ki niso v obliki PON-2026-045, števca ne dvignejo
+    const junkNum = await page.evaluate((prev) => {
+      S.data.quotes = [{ id: 999001, number: 'TEST-PON-88425b023586' },
+        { id: 999002, number: 'RACE-7cd215bfc0466b2a-4' }].concat(S.data.quotes || []);
+      return nextNumber('quotes', 'PON') + '|' + prev;
+    }, prevq);
+    const [afterJunk, beforeJunk] = junkNum.split('|');
+    assert.equal(afterJunk, beforeJunk, 'številke iz testov ne premaknejo številčenja (' + afterJunk + ')');
 
     // shranjevanje skozi UI (spremenimo telefonsko številko)
     await page.fill('[data-set="company.phone"]', '04 201 55 21');

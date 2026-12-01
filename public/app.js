@@ -12,7 +12,7 @@ const store = {
 };
 
 // ── stanje ───────────────────────────────────────────────────────────────────
-const APP_VERSION = 'v3.41.0';
+const APP_VERSION = 'v3.42.0';
 
 const S = {
   token: store.get('roksal_token') || null,
@@ -1456,7 +1456,9 @@ async function boot() {
     S.user = await api('/auth/me');
   }
   buildShell();
-  if (typeof loadSettingsClient === 'function') loadSettingsClient().catch(() => {});
+  // nastavitve so potrebne pri prvem izrisu (številčenje, prag, proračun ur) —
+  // zato jih počakamo, ne le sprožimo; drugače stran izriše privzete vrednosti
+  if (typeof loadSettingsClient === 'function') { try { await loadSettingsClient(); } catch (e) {} }
   loadResource('clients').catch(() => {});
   loadResource('projects').catch(() => {});
   if (!location.hash || location.hash === '#/login') {
@@ -1760,6 +1762,10 @@ function emptyState(ic, title, text, btn, id = '') {
 // ── konfiguracije ────────────────────────────────────────────────────────────
 // v3.41: predpona in širina številke sta nastavljivi (Nastavitve → Številčenje).
 // Brez nastavitev ostane staro vedenje: PON-2026-017.
+// v3.42: štejejo le številke v pravi obliki (PON-2026-045). Prej je vsaka številka,
+// ki se je končala s cifro (tudi »TEST-PON-88425b023586« iz testov), dvignila števec
+// v nedogled — zato je nova ponudba dobila PON-2026-23587. Predpona se pri tem ne
+// upošteva, da zamenjava predpone ne začne številčenja znova.
 function nextNumber(endpoint, prefix) {
   const year = new Date().getFullYear();
   const st = S.settings || {};
@@ -1767,11 +1773,11 @@ function nextNumber(endpoint, prefix) {
   const pre = (isInv ? st['numbering.invoice_prefix'] : st['numbering.quote_prefix']) || prefix;
   const pad = Math.max(1, Math.min(6, Number(st['numbering.pad']) || 3));
   const yearly = String(st['numbering.yearly'] == null ? '1' : st['numbering.yearly']) !== '0';
-  const rows = (S.data[endpoint] || []).filter((r) => !yearly || String(r.number || '').includes('-' + year + '-'));
-  const nums = rows
-    .map((r) => String(r.number || '').match(/(\d+)$/))
+  const nums = (S.data[endpoint] || [])
+    .map((r) => String(r.number || '').trim().match(/^[^\s-]+-(\d{4})-(\d+)$/))
     .filter(Boolean)
-    .map((m) => Number(m[1]));
+    .filter((m) => !yearly || Number(m[1]) === year)
+    .map((m) => Number(m[2]));
   const next = (nums.length ? Math.max(...nums) : 0) + 1;
   return `${pre}-${year}-${String(next).padStart(pad, '0')}`;
 }

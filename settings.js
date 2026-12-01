@@ -77,13 +77,22 @@ async function save(patch, user) {
   const body = patch && typeof patch === 'object' ? patch : {};
   const errors = [];
   const clean = {};
+  const unknown = [];
   Object.keys(body).forEach((k) => {
     const d = BY_KEY[k];
-    if (!d) return;                                  // neznane ključe tiho spustimo
+    // neznanega ključa ne spustimo tiho — pomeni, da sta stran in strežnik različnih
+    // različic; tiha izguba vnosa je slabša od zavrnitve
+    if (!d) { unknown.push(k); return; }
     const msg = checkValue(d, body[k]);
     if (msg) errors.push({ key: k, label: d.label, error: msg });
     else clean[k] = String(body[k] == null ? '' : body[k]).trim();
   });
+  if (unknown.length) {
+    const e = new Error(`Te nastavitve strežnik ne pozna: ${unknown.join(', ')} — osvežite stran (Ctrl+Shift+R), da se naloži ista različica.`);
+    e.status = 400;
+    e.errors = unknown.map((k) => ({ key: k, label: k, error: 'neznana nastavitev' }));
+    throw e;
+  }
   if (errors.length) {
     const e = new Error(errors.map((x) => `${x.label}: ${x.error}`).join(' '));
     e.status = 400;

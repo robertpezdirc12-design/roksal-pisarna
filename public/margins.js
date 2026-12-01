@@ -44,6 +44,49 @@
     return (S.data.time_entries || []).filter(function (t) { return Number(t.project_id) === Number(projectId); });
   }
 
+  // ── v3.42: Soll–Ist ure (ocenjeno iz ponudbe proti zabeleženemu) ─────────
+  // Ocene ne izmišljujemo: vzamemo vrednost montažnih postavk ponudbe in jo delimo
+  // z urno postavko, ki jo aplikacija že pozna. Rezultat je »koliko ur cena dela
+  // še pokrije« — če jih porabimo več, je posel pod načrtom, tudi kadar je še v plusu.
+  var LABOR_RE = /monta|izvedb|vgradnj|postavitv|delo|delavni[šs]k|sestav/i;
+  function isLaborItem(i) {
+    return !i.section && LABOR_RE.test(String(i.desc || ''));
+  }
+  // vrednost montažnih postavk, ki ostane za delo (cena − nabavna cena, če je vpisana)
+  function laborBudget(q) {
+    var value = 0; var lines = 0;
+    if (q && Array.isArray(q.items)) {
+      q.items.forEach(function (i) {
+        if (!isLaborItem(i)) return;
+        var line = num(i.qty) * Math.max(0, num(i.price) - num(i.cost));
+        if (line > 0) { value += line; lines++; }
+      });
+    }
+    return { value: value, lines: lines };
+  }
+  // urna postavka za oceno: nastavitev (Nastavitve → Prag donosnosti), sicer povprečje
+  // aktivnih postavk ekip, nazadnje 22 €/h — nikoli tiho izmišljena številka
+  function planRate() {
+    var set = num(typeof setNum === 'function' ? setNum('money.labor_rate_eur') : 0);
+    if (set > 0) return { rate: set, source: 'nastavitve' };
+    var active = (S.data.crew_rates || []).filter(function (r) { return Number(r.active === undefined ? 1 : r.active) !== 0; });
+    var list = active.length ? active : (S.data.crew_rates || []);
+    var rates = list.map(function (r) { return num(r.rate); }).filter(function (v) { return v > 0; });
+    if (!rates.length) return { rate: 22, source: 'privzeto' };
+    var sum = rates.reduce(function (a, b) { return a + b; }, 0);
+    return { rate: Math.round((sum / rates.length) * 100) / 100, source: 'povprečje ekip' };
+  }
+  // kratko človeško pojasnilo razlike — iz opomb, ki so jih ljudje vpisali ob urah
+  function hoursReason(entries) {
+    var notes = entries
+      .filter(function (t) { return String(t.note || '').trim().length > 3; })
+      .sort(function (a, b) { return num(b.minutes) - num(a.minutes); })
+      .map(function (t) { return String(t.note).trim(); });
+    var uniq = [];
+    notes.forEach(function (n) { if (uniq.indexOf(n) < 0) uniq.push(n); });
+    return uniq.slice(0, 2).join(' · ');
+  }
+
   // ── izračun marže za eno naročilo ────────────────────────────────────────
   function marginFor(p) {
     var q = quoteFor(p.id);
@@ -65,10 +108,23 @@
     var other = (S.data.project_costs || []).filter(function (c) { return Number(c.project_id) === Number(p.id); })
       .reduce(function (s, c) { return s + num(c.amount); }, 0);
     var margin = revenue - material - labor - other;
+    var budget = laborBudget(q);
+    var pr = planRate();
+    var estHours = budget.value > 0 && pr.rate > 0 ? budget.value / pr.rate : null;
+    var actualHours = num(minutes) / 60;
     return {
       project: p, quote: q, source: source, revenue: revenue, material: material, materialOnQuote: !!q,
-      labor: labor, minutes: minutes, hours: num(minutes) / 60, running: running, other: other,
+      labor: labor, minutes: minutes, hours: actualHours, running: running, other: other,
       margin: margin, marginPct: revenue > 0 ? (margin / revenue) * 100 : 0,
+      // Soll–Ist: ocenjeno (iz montažnih postavk) proti zabeleženemu času
+      estHours: estHours,
+      estLaborValue: budget.value,
+      estRate: pr.rate,
+      estRateSource: pr.source,
+      estIsPlan: pr.source === 'nastavitve',     // lastna postavka = načrtovane ure; sicer proračun (zgornja meja)
+      hoursUsedPct: estHours && actualHours > 0 ? (actualHours / estHours) * 100 : null,
+      hoursVariancePct: estHours && actualHours > 0 ? ((actualHours - estHours) / estHours) * 100 : null,
+      hoursReason: hoursReason(entries),
       entries: entries,
       costs: (S.data.project_costs || []).filter(function (c) { return Number(c.project_id) === Number(p.id); }),
     };
@@ -86,10 +142,37 @@
 
   function marginCls(p) { return p >= 30 ? 'mg-good' : p >= 15 ? 'mg-mid' : 'mg-low'; }
 
+  // v3.42: ure — »ocenjeno 6,5 h · dejansko 9,2 h (+41 %)«
+  function hTxt(v) { return v == null ? '—' : (Math.round(v * 10) / 10).toFixed(1).replace('.', ',') + ' h'; }
+  function varTxt(p) {
+    if (p == null || !isFinite(p)) return '';
+    var v = Math.round(p);
+    return (v > 0 ? '+' : '') + String(v).replace('.', ',') + ' %';
+  }
+  function varCls(p) {
+    if (p == null) return 'muted';
+    return p > 25 ? 'mg-low' : p > 10 ? 'mg-mid' : 'mg-good';
+  }
+  function hoursCell(r) {
+    if (r.estHours == null) {
+      return '<span class="muted">—</span><div class="sub">ocena ni na voljo</div>';
+    }
+    if (!r.estIsPlan) {
+      // proračun ur: koliko ur cena montaže še pokrije pri lastni ceni dela
+      var used = r.hoursUsedPct;
+      return '<div><b>' + hTxt(r.hours) + '</b> <span class="sub">od ' + hTxt(r.estHours) + ' proračuna</span></div>' +
+        '<div class="sub ' + (used == null ? 'muted' : used > 100 ? 'mg-low' : used > 85 ? 'mg-mid' : 'mg-good') + '">' +
+        (used == null ? 'še brez ur' : Math.round(used) + ' % porabljenega') + '</div>';
+    }
+    return '<div><b>' + hTxt(r.hours) + '</b> <span class="sub">od ' + hTxt(r.estHours) + '</span></div>' +
+      '<div class="sub ' + varCls(r.hoursVariancePct) + '">' + (r.hoursVariancePct == null ? 'še brez ur' : varTxt(r.hoursVariancePct)) + '</div>';
+  }
+
   // ── stran ────────────────────────────────────────────────────────────────
   async function renderMargins() {
     var view = document.getElementById('view');
     view.innerHTML = '<div class="card" style="padding:22px"><p class="sub">Računam marže …</p></div>';
+    if (typeof loadSettingsClient === 'function') await loadSettingsClient().catch(function () {});
     await loadResource('projects', true);
     await loadResource('clients');
     await loadResource('quotes', true);
@@ -131,6 +214,7 @@
         '<td class="num">' + money2(r.revenue) + '</td>' +
         '<td class="num">' + (r.materialOnQuote ? money2(r.material) : '<span class="muted">—</span>') + '</td>' +
         '<td class="num">' + ((r.minutes || r.running) ? money2(r.labor) + '<div class="sub">' + hr(r.minutes) + ' h' + (r.running ? ' · teče' : '') + '</div>' : '<span class="muted">—</span>') + '</td>' +
+        '<td class="num">' + hoursCell(r) + '</td>' +
         '<td class="num">' + (r.other ? money2(r.other) : '<span class="muted">—</span>') + '</td>' +
         '<td class="num"><b class="' + marginCls(r.marginPct) + '">' + money2(r.margin) + '</b></td>' +
         '<td class="num"><span class="mg-pill ' + marginCls(r.marginPct) + '">' + (r.revenue ? (r.materialOnQuote ? '' : '≈ ') + pct(r.marginPct) : '—') + '</span></td>' +
@@ -148,6 +232,27 @@
         kpi('Material (nabavno)', money2(mat), 'iz nabavnih cen postavk') +
         kpi('Delo (' + hr(hours * 60) + ' h)', money2(lab), 'po urnih postavkah ekip') +
         kpi('Marža', '<span class="' + marginCls(marPct) + '">' + money2(mar) + '</span>', pct(marPct) + ' od prihodka', 'mg-kpi-margin') +
+        (function () {
+          var withPlan = shown.filter(function (r) { return r.estHours != null; });
+          if (!withPlan.length) {
+            return kpi('Ure (ocena)', '—', 'ocena ni na voljo: nobena ponudba nima montažne postavke');
+          }
+          var estSum = withPlan.reduce(function (a, r) { return a + num(r.estHours); }, 0);
+          var actSum = withPlan.reduce(function (a, r) { return a + num(r.hours); }, 0);
+          var planned = withPlan.some(function (r) { return r.estIsPlan; });
+          var usedPct = estSum > 0 && actSum > 0 ? (actSum / estSum) * 100 : null;
+          var varPct = estSum > 0 && actSum > 0 ? ((actSum - estSum) / estSum) * 100 : null;
+          var sub = planned
+            ? (varPct == null ? 'še brez zabeleženih ur' : '<span class="' + varCls(varPct) + '">' + varTxt(varPct) + '</span> proti oceni')
+            : (usedPct == null ? 'še brez zabeleženih ur'
+              : '<span class="' + (usedPct > 100 ? 'mg-low' : usedPct > 85 ? 'mg-mid' : 'mg-good') + '">' + Math.round(usedPct) + ' %</span> porabljenega proračuna');
+          return '<div class="stat mg-kpi mg-kpi-plan"><div class="label">' + (planned ? 'Ure (ocena / res)' : 'Ure (proračun / res)') + '</div>' +
+            '<div class="value">' + hTxt(estSum) + ' / ' + hTxt(actSum) + '</div>' +
+            '<div class="meta">' + sub + ' · ' + withPlan.length + ' ' +
+            (withPlan.length === 1 ? 'naročilo' : 'naročil') + ' z montažno postavko · ' +
+            (planned ? 'ocena iz montažnih postavk in prodajne cene ure' : 'proračun = ure, ki jih cena montaže še pokrije pri lastni ceni dela') +
+            '</div></div>';
+        })() +
       '</div>' +
 
       '<div class="card"><div class="card-head" style="padding:16px 18px 0">' +
@@ -159,15 +264,19 @@
         '</div></div>' +
         '<div class="table-wrap"><table class="tbl mg-table">' +
           '<thead><tr><th>Naročilo</th><th class="num">Prihodek</th><th class="num">Material</th>' +
-          '<th class="num">Delo</th><th class="num">Drugi</th><th class="num">Marža</th><th class="num">Marža %</th></tr></thead>' +
-          '<tbody>' + (body || '<tr><td colspan="7"><div class="empty" style="padding:26px"><p class="sub">Ni naročil s podatki za izračun.</p></div></td></tr>') + '</tbody>' +
+          '<th class="num">Delo</th><th class="num">Ure</th><th class="num">Drugi</th><th class="num">Marža</th><th class="num">Marža %</th></tr></thead>' +
+          '<tbody>' + (body || '<tr><td colspan="8"><div class="empty" style="padding:26px"><p class="sub">Ni naročil s podatki za izračun.</p></div></td></tr>') + '</tbody>' +
         '</table></div>' +
       '</div>' +
 
       '<div class="card mg-note"><div class="mg-note-in">' + icon('alert', 16) +
         '<div><b>Kako se računa:</b> prihodek = zadnja sprejeta (ali poslana) ponudba naročila, sicer predračun naročila. ' +
         'Material = količina × <b>nabavna cena</b> postavke. Delo = zabeležene ure × vsota urnih postavk članov ekipe. ' +
-        'Drugi stroški = prevoz, najem, drobni material. Marža = prihodek − material − delo − drugi.</div></div></div>';
+        'Drugi stroški = prevoz, najem, drobni material. Marža = prihodek − material − delo − drugi. ' +
+        '<b>Ure (ocena → res):</b> vrednost montažnih postavk ponudbe (cena − nabavno, če je vpisano) ÷ urna postavka. ' +
+        'Če je v Nastavitvah vpisana prodajna cena ure, so to načrtovane ure; sicer je to <b>proračun ur</b> — koliko ur ' +
+        'cena montaže pokrije pri lastni ceni dela. Kjer ponudba montažne postavke nima, piše »ocena ni na voljo« — ' +
+        'številke si ne izmišljamo.</div></div></div>';
 
     view.querySelectorAll('[data-mgf]').forEach(function (b) {
       b.addEventListener('click', function () { S.ui.margins.filter = b.dataset.mgf; renderMargins(); });
@@ -231,6 +340,26 @@
           '<div class="mg-sum-total"><span>Marža</span><b class="' + marginCls(r.marginPct) + '">' + money2(r.margin) +
             ' <small>' + (r.revenue ? pct(r.marginPct) : '') + '</small></b></div>' +
         '</div>' +
+        (function () {
+          if (r.estHours == null) {
+            return '<div class="mg-plan mg-plan-no"><b>Ure (ocena):</b> ocena ni na voljo — ponudba tega posla nima montažne postavke. ' +
+              'Ko bo montaža vpisana v ponudbo, se tu pokaže, koliko ur cena dela še pokrije.</div>';
+          }
+          var head = r.estIsPlan ? 'Ocenjeno' : 'Proračun ur';
+          var third = r.estIsPlan
+            ? ['Razlika', r.hoursVariancePct == null ? '—' : varTxt(r.hoursVariancePct), varCls(r.hoursVariancePct)]
+            : ['Porabljeno', r.hoursUsedPct == null ? '—' : Math.round(r.hoursUsedPct) + ' %',
+              r.hoursUsedPct == null ? 'muted' : r.hoursUsedPct > 100 ? 'mg-low' : r.hoursUsedPct > 85 ? 'mg-mid' : 'mg-good'];
+          return '<div class="mg-plan">' +
+            '<div><span class="sub">' + head + '</span><b>' + hTxt(r.estHours) + '</b></div>' +
+            '<div><span class="sub">Dejansko</span><b>' + hTxt(r.hours) + '</b></div>' +
+            '<div><span class="sub">' + third[0] + '</span><b class="' + third[2] + '">' + third[1] + '</b></div>' +
+            '<div class="mg-plan-why"><span class="sub">Od koder ' + (r.estIsPlan ? 'ocena' : 'proračun') + '</span>' +
+              money2(r.estLaborValue) + ' montaže ÷ ' + money2(r.estRate) + '/h (' + esc(r.estRateSource) + ')' +
+              (r.hoursReason ? '<div class="sub">Razlog pri urah: ' + esc(r.hoursReason) + '</div>' : '') +
+              (r.estIsPlan ? '' : '<div class="sub">Proračun ur = koliko ur cena montaže pokrije pri lastni ceni dela; če ga prekoračite, marža dela pade pod nič.</div>') +
+            '</div></div>';
+        })() +
         '<h4 class="mg-h">Postavke ponudbe in nabavna cena</h4>' +
         '<div class="table-wrap"><table class="tbl mg-mini"><thead><tr><th>Postavka</th><th class="num">Kol.</th>' +
           '<th class="num">Cena</th><th class="num">Skupaj</th><th class="num">Nabavno</th></tr></thead><tbody>' + itemsHtml + '</tbody></table></div>' +

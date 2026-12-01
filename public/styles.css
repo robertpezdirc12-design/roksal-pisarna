@@ -1774,3 +1774,14 @@ body.touch-big .day-outbox { font-size: 15px; padding: 14px 16px; }
 .set-prev b { display: block; font-size: 17px; letter-spacing: -.3px; font-variant-numeric: tabular-nums; }
 .set-list { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.65; color: var(--ink-2); }
 .set-list li { margin-bottom: 4px; }
+
+/* v3.42: Soll–Ist ure (ocenjeno iz ponudbe proti zabeleženemu času) */
+.mg-kpi-plan { grid-column: 1 / -1; display: grid; grid-template-columns: auto auto 1fr; align-items: baseline; gap: 4px 18px; }
+.mg-kpi-plan .label { grid-column: 1 / -1; }
+.mg-kpi-plan .meta { font-size: 12.5px; }
+.mg-plan { display: grid; grid-template-columns: repeat(3, minmax(90px, 130px)) 1fr; gap: 10px 18px;
+  align-items: start; padding: 12px 14px; margin: 0 0 16px; border: 1px solid var(--line);
+  border-radius: 10px; background: #fcfbf9; font-size: 13px; }
+.mg-plan b { display: block; font-size: 16px; letter-spacing: -.3px; font-variant-numeric: tabular-nums; }
+.mg-plan .mg-plan-why { font-size: 12.5px; color: var(--ink-2); }
+.mg-plan-no { display: block; color: #7c4a03; background: #fff8ec; border-color: #f0dcb4; line-height: 1.6; }

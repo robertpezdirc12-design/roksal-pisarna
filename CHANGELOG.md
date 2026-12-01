@@ -5,6 +5,16 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.59.0 — 29. 11. 2026
+**Izmerjena polja določijo število stebrov; perspektiva in fotografija na listu.**
+
+- **Veriga polj (razmiki med stebri).** Monter v načinu »Veriga« klika od prvega do zadnjega stebra — vsak odsek je eno polje. Prej so se polja štela kot dolžine, stebri pa so se računali iz **vpisanega razmika**: 16 polj po 112,5 cm (18 m) je dalo **16 stebrov namesto 17** (in razmik 120 cm namesto 112,5). Zdaj iz polj sledi: **18 m · 17 stebrov · razmik 112,5 cm**, risba kaže 17 stebrov, količine pa 17 kos — prej sta se risba in količine razšli.
+- **Varovalka:** kadar so vsi odseki prepoznani kot višina (npr. 6 meritev po 110 cm pri višini 110 cm), seznam dolžin ni smel ostati prazen — količine so pokazale **»-Infinity m«**. Zdaj ostanejo končne številke.
+- **Perspektiva (4 točke):** povzetek meritev v urejevalniku (**»3 meritev · povprečje … · razpon …«**) se pri perspektivi ni prikazal, ker je pogoj zahteval enotno merilo, ki je pri perspektivi 0. Zdaj se prikaže — skupaj z opozorilom »Perspektiva popravljena (4 točke)«.
+- **List iz baze (paket za teren):** liste je gradil iz vrstic baze in ob tem izgubil fotografijo — na listu je pisalo **»brez fotografije«**, črt meritev pa ni bilo. Zdaj so na listu fotografija, oris in meritve; ob merjenju se v `persp` (obstoječi JSON stolpec, brez migracije) shranijo še dimenzije slike in sličica, zato je list enak kot v urejevalniku tudi pri perspektivi.
+- **Najdaljša stranica pri verigi polj** je celotna dolžina (18 m), ne eno polje (1,13 m).
+- **Preverjeno:** nov `tests/v359.test.js` (veriga 16 × 112,5 → 18 m/17; veriga 10 × 150 → 15 m/11; perspektiva 150 × 100 cm, 1,44 m², koti ≈ 90°; fotografija + 3 črte na listu; povzetek v urejevalniku; varovalka; mešana veriga 9 m), vsi izdajni testi v338–v359 ✔, 46 testov v CI-vrstnem redu ✔, rollback ponudbe ✔, `pg-smoke` 152 ✔ / 0 ✘.
+
 ## v3.58.1 — 29. 11. 2026
 **Test zasedenosti naročilnic ne more več tiho ustvariti naročilnice.**
 

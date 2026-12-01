@@ -215,6 +215,9 @@ function openMeasureEditor(sheet) {
     title: sheet?.title || '',
     notes: sheet?.notes || '',
     image: sheet?.image || '',
+    thumb: sheet?.thumb || (sheet?.persp && sheet.persp.thumb) || '',
+    imgW: Number(sheet?.persp && sheet.persp.imgW) || 0,
+    imgH: Number(sheet?.persp && sheet.persp.imgH) || 0,
     scale: Number(sheet?.scale) || 0,
     segments: (sheet?.segments || []).map((s) => ({ ...s })),
     outline: (sheet?.outline || []).map((p) => ({ ...p })),
@@ -986,7 +989,9 @@ function openMeasureEditor(sheet) {
       bh = (Math.max(...ys) - Math.min(...ys)) / st.scale;
     }
     // meritve: povprečje in razpon; opozorilo le med vzporednimi meritvami (npr. razmiki stebrov)
-    const ms = st.segments.filter((x) => !x.ref && st.scale);
+    // v3.59: meritve imajo lahko vpisano vrednost (cm) ali pa jih meri perspektiva —
+    // prej se povzetek (povprečje, razpon) pri perspektivi ni prikazal
+    const ms = st.segments.filter((x) => !x.ref && (Number(x.cm) > 0 || st.scale || planeOf(st)));
     const vals = ms.map((x) => cmOf(x, st.scale, st));
     const avg = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 0;
     const groups = { h: [], v: [] };
@@ -1043,7 +1048,7 @@ function openMeasureEditor(sheet) {
       ${st.basisNotice ? `<div class="basis-auto basis-fix">Shranjena osnova je bila <b>obseg</b> (${num(geo.perimCm / 100)} m), oris pa je pogled od strani — količine smo preklopili na dolžino <b>${num(elevLenCm(st, geo) / 100)} m</b>. <button type="button" class="link-btn" data-basis-back>Vrni obseg</button></div>` : ''}
       <div class="basis-note">Stebri: <b>${run.posts} kos</b> · ${run.basis === 'obseg' && geo.sidesInfo.length > 1
         ? 'po odsekih, vogal med odsekoma šteje enkrat'
-        : 'enakomerno po dolžini'} · razmik ${Math.round(run.spacing)} cm</div>
+        : 'enakomerno po dolžini'} · razmik ${Math.round(run.spacing)} cm${geo && geo.chainSpacing ? ` (izmerjeno po ${geo.sides.length} poljih)` : ''}</div>
     </div>`;
     const back = box.querySelector('[data-basis-back]');
     if (back) back.addEventListener('click', () => {
@@ -1395,7 +1400,13 @@ function openMeasureEditor(sheet) {
       board_dir: st.boardDir,
       height_cm: st.height,
       post_spacing: st.spacing,
-      persp: st.persp || null,
+      // v3.59: ob merjenju shranimo še dimenzije fotografije in sličico, da se
+      // čez fotografijo narišejo tudi na listih iz paketa (stolpec persp je JSON)
+      persp: (() => {
+        const meta = { imgW: st.imgW || 0, imgH: st.imgH || 0, thumb: st.thumb || '' };
+        if (!st.persp && !meta.thumb) return null;
+        return Object.assign({}, st.persp || {}, meta);
+      })(),
       // v3.56: dolžina se je shranjevala kot 0 (razen pri zajemu s terena); brez
       // nje je bil list pri izmerah brez orisa prazen
       length_cm: (() => {
@@ -1547,7 +1558,7 @@ function measureGeo(st) {
       const dx = Math.abs((Number(x.x2) || 0) - (Number(x.x1) || 0));
       const dy = Math.abs((Number(x.y2) || 0) - (Number(x.y1) || 0));
       return {
-        cm, label: x.label || LBL2[i] || `S${i + 1}`, vertical: dy > dx,
+        cm, label: x.label || LBL2[i] || `S${i + 1}`, vertical: dy > dx, chain: !!x.chain,
         a: Math.min(Number(x.x1) || 0, Number(x.x2) || 0),
         b: Math.max(Number(x.x1) || 0, Number(x.x2) || 0),
         y: Math.min(Number(x.y1) || 0, Number(x.y2) || 0),
@@ -1555,6 +1566,29 @@ function measureGeo(st) {
       };
     }).filter((x) => x.cm > 0);
     if (items.length) {
+      // v3.59: VERIGA POLJ — monter v načinu »Veriga« klika po vrsti od prvega do
+      // zadnjega stebra, zato je vsak odsek eno polje (razmik med stebri). Prej so
+      // se ta polja obravnavala kot dolžine, stebri pa so se računali iz vpisanega
+      // razmika: 16 polj po 112,5 cm (18 m) je dalo 16 stebrov namesto 17, pri
+      // višini 110 cm pa so se polja skoraj ujela z višino in izpadla iz dolžine.
+      const chainItems = items.filter((x) => x.chain);
+      if (chainItems.length >= 3 && chainItems.length === items.length) {
+        const gaps = chainItems.map((x) => x.cm);
+        const Lc = Math.round(gaps.reduce((a, b) => a + b, 0) * 10) / 10;
+        return {
+          cm: [], sides: gaps,
+          sidesInfo: chainItems.map((x) => ({ label: x.label, cm: x.cm, angle: null })),
+          areaCm2: 0, areaM2: 0,
+          widthCm: Lc, heightCm: H0, widthCmBbox: Lc, depthCmBbox: H0,
+          // najdaljša »stranica« pri verigi polj je celotna dolžina (polje je razmik,
+          // ne stranica) — prej je list pisal »najdaljša stranica 1,13 m«
+          maxSideCm: Lc, perimCm: Lc,
+          minX: 0, minY: 0, maxX: Lc, maxY: H0,
+          frameElevation: true, source: 'segments',
+          chainPosts: gaps.length + 1,                 // polja + 1 = stebri
+          chainSpacing: Math.round((Lc / gaps.length) * 10) / 10,
+        };
+      }
       // 1) višina: po vpisani višini, sicer po navpičnih odsekih, ki so med sabo
       //    enaki (v3.58: prej se je pogled od strani prepoznal samo, kadar je bila
       //    višina vpisana in se je ujemala — brez višine je 18 m ograja postala
@@ -1591,7 +1625,11 @@ function measureGeo(st) {
       const frame = tall.length > 0 && runs.length > 0;
       // vrstni red ostane tak, kot so odseki izmerjeni (A, B, C …) — prej ga je
       // združevanje podvojenih linij premetalo po položaju na fotografiji
-      const runItems = (clusters.length ? clusters : runs).slice().sort((p, q) => p.idx - q.idx);
+      // varovalka: če so vsi odseki prepoznani kot višina (npr. 16 polj po 112 cm
+      // pri višini 110 cm), ne sme ostati prazen seznam — sicer so količine
+      // postale -Infinity m
+      const picked = clusters.length ? clusters : (runs.length ? runs : items);
+      const runItems = picked.slice().sort((p, q) => p.idx - q.idx);
       const L = Math.round(runItems.reduce((a, x) => a + x.cm, 0) * 10) / 10;
       const Hcm = tall.length ? tall[0].cm : H0;
       const w = Math.max(...runItems.map((x) => x.cm));
@@ -1690,7 +1728,13 @@ function sheetState(sheet) {
     heightGiven: Number(sheet && sheet.height_cm) > 0,
     spacing: Number(sheet && sheet.post_spacing) || cfg.spacing,
     lengthCm: Number(sheet && sheet.length_cm) || 0,
-    persp: sheet && sheet.persp && Array.isArray(sheet.persp.quad) ? sheet.persp : null,
+    // v3.59: fotografija, sličica in dimenzije slike — brez tega je paket za teren
+    // (ki liste gradi iz vrstic baze) kazal »brez fotografije« in ni narisal meritev
+    image: (sheet && sheet.image) || '',
+    thumb: (sheet && sheet.thumb) || (sheet && sheet.persp && sheet.persp.thumb) || '',
+    imgW: Number(sheet && sheet.imgW) || Number(sheet && sheet.persp && sheet.persp.imgW) || 0,
+    imgH: Number(sheet && sheet.imgH) || Number(sheet && sheet.persp && sheet.persp.imgH) || 0,
+    persp: sheet && sheet.persp && (Array.isArray(sheet.persp.quad) || sheet.persp.imgW) ? sheet.persp : null,
     boardDir: (sheet && sheet.board_dir) || 'vzdolz',
     lengthBasis: sheet && sheet.length_basis === 'najdaljsa' ? 'najdaljsa'
       : (sheet && sheet.length_basis === 'obseg' ? 'obseg' : ''),
@@ -1753,14 +1797,14 @@ function fenceRun(st, geo) {
   // panel 0,5 × 1,1 m dobil »dolžino« 1,1 m (višino) namesto 0,5 m
   const elev = looksLikeElevation(st, geo) || (geo && geo.frameElevation);
   const L = basis === 'obseg' && geo.perimCm ? geo.perimCm : (elev ? elevLenCm(st, geo) : (geo.maxSideCm || geo.widthCm || 0));
-  const spacing = Math.max(40, Number(st.spacing) || 120);
+  const spacing = Number(geo && geo.chainSpacing) || Math.max(40, Number(st.spacing) || 120);
   const closed = geo.source === 'outline';   // obris je sklenjen (tloris okoli objekta)
   // stebri: po odsekih. Pri sklenjenem orisu je vogal skupen dvema stranicama in
   // se ne šteje dvakrat, zato NI dodatnega +1 (prej je ograja okoli 18 × 10 m
   // dobila 49 stebrov namesto 48).
-  const posts = basis === 'obseg' && sides.length > 1
+  const posts = Number(geo && geo.chainPosts) || (basis === 'obseg' && sides.length > 1
     ? sides.reduce((a, x) => a + Math.max(1, Math.ceil(x.cm / spacing)), 0) + (closed ? 0 : 1)
-    : Math.max(2, Math.ceil(L / spacing) + 1);
+    : Math.max(2, Math.ceil(L / spacing) + 1));
   return { basis, L, sides, posts, spacing, elevation: elev };
 }
 // v3.55: koti so bili izračunani, a se niso nikjer videli. Na merilnem listu
@@ -1951,8 +1995,11 @@ function buildSheetSvg(st) {
     // risba pri stopnicah kazala najdaljšo stranico (18 m · 16 stebrov), količine
     // pa 26 m · 23 stebrov
     const L = geo ? (Math.round(elevLenCm(st, geo)) || geo.maxSideCm || geo.widthCm || 0) : 0;
+    // v3.59: pri izmerjenih poljih rišemo z izmerjenim razmikom (sicer bi risba
+    // kazala 16 stebrov, količine pa 17)
+    const stDraw = geo && geo.chainSpacing ? Object.assign({}, st, { spacing: geo.chainSpacing }) : st;
     mainSvg = L
-      ? elevationGroup(st, L, Number(st.height) || 100, area.x + 20, area.y + 30, area.w - 40, area.h - 60, true)
+      ? elevationGroup(stDraw, L, Number(st.height) || 100, area.x + 20, area.y + 30, area.w - 40, area.h - 60, true)
       : emptyView(area.x, area.y, area.w, area.h, 'Za pogled označite oris ali dolžino in kalibrirajte.');
   }
   el += `<text x="${area.x + 12}" y="${area.y + 18}" ${F} font-size="10.5" font-weight="700" fill="${MUT}">
@@ -2013,7 +2060,10 @@ function buildSheetSvg(st) {
     el += `<defs><clipPath id="phclip"><rect x="${ph.x + 6}" y="${ph.y + 22}" width="${iw}" height="${ih}" rx="3"/></clipPath></defs>`;
     el += `<image x="${ph.x + 6}" y="${ph.y + 22}" width="${iw}" height="${ih}" preserveAspectRatio="xMidYMid slice" href="${src}" clip-path="url(#phclip)"/>`;
     // meritve čez fotografijo
-    if (st.scale && st.imgW) {
+    // v3.59: meritve se čez fotografijo narišejo tudi pri perspektivi (4 točke) —
+    // prej je pogoj zahteval st.scale, ki je pri perspektivi 0, zato je bila
+    // fotografija brez črt in brez orisa
+    if (st.imgW && st.imgH) {
       const s = Math.max(iw / st.imgW, ih / st.imgH); // slice
       const ox = ph.x + 6 + (iw - st.imgW * s) / 2;
       const oy = ph.y + 22 + (ih - st.imgH * s) / 2;

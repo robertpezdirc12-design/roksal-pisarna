@@ -5,6 +5,21 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.50.0 — 29. 11. 2026
+**F4: proračun in merjenje porabe za AI opravila.**
+
+Do zdaj ni bilo nobene meje: kdor bi priključil model, bi lahko porabil, kolikor bi hotel, in nihče ne bi vedel, koliko. Zdaj gre vsak »pameten« klic skozi gateway: meja se preveri **pred** klicem, poraba se zabeleži **po** njem.
+
+- **Meja pred klicem, ne po njem.** Mesečna meja je v opravilih in v €. Ko je dosežena, strežnik vrne **402** s sporočilom, ki pove, katera meja je bila dosežena, koliko je porabljeno in kje se meja dvigne. Zavrnjen poskus se zabeleži kot `blocked` in **ne porabi opravila** — brez tega bi ena zanka porabila proračun, preden bi kdo opazil.
+- **Poraba na opravilo.** Vsaka vrstica v `ai_runs` pove opravilo, ponudnika, vhodne in izhodne žetone, ceno po ceniku, ki je veljal takrat, kdo in kdaj. Kasnejša sprememba cenika ne prepiše zgodovine.
+- **Zunanjega modela NI.** Ponudnik je deterministični razčlenjevalnik `cad/ai/rules.js` (»naredi ograjo višjo na 130 cm« → `set_parameter height_cm 130`, »podaljšaj na 20 m« → `length_cm 2000`). Zato je merjenje ponovljivo in brez mreže; cene so privzeto **0 €/1k žetonov**, zato je poraba v denarju 0,00 € in štejejo opravila. Vsak odgovor vsebuje `external: false`, da vmesnik ne more lagati. Pravi model pride v F3b — šele po odobritvi modela in obsega.
+- **`POST /api/ai/run`** — opravili `ping` (preizkus merjenja) in `cad.edit` (predlog spremembe modela). Za `cad.edit` je predlogu **vedno priložen predogled** z `base_rev`: predlog ne spremeni risbe, uporabo potrdi človek.
+- **Nejasna zahteva ni ugibanje.** Če iz stavka ni mogoče izluščiti mere, odgovor to pove (`unclear`), predogleda ni — opravilo pa je vseeno zaračunano, ker so žetoni porabljeni.
+- **`GET /api/ai/budget`, `GET /api/ai/usage`, `PUT /api/ai/budget`.** Meje berejo admin, prodaja in računovodstvo; **piše jih le admin** (meja porabe je denar). Vnos se preveri (0–10.000 €, 0–100.000 opravil, cene 0–1.000 €/1k); meja **0** pomeni izklopljeno. Sprememba gre v dnevnik aktivnosti.
+- **Nastavitve → kartica „AI proračun in poraba“**: obdobje, opravila, žetoni, poraba v €, urejanje mej in cen, gumb **Preizkusi merjenje** in zgodovina zadnjih opravil. Ob izčrpani meji pove, kaj storiti.
+- **Nove tabele** `ai_runs` in `ai_budget` (SQLite in Postgres migracija `scripts/pg-migrate.js`).
+- **Preverjeno:** nov `tests/v350.test.js` (meja pred klicem in 402; zavrnjen poskus ne porabi opravila; cena po ceniku se ujema z izračunom; meje se z branjem ne spreminjajo; negativne in necele vrednosti 400; predlog modela ne spremeni kosovnice ali revizije; nejasna zahteva zaračunana; monter 403, prodaja bere in pošilja, meje piše le admin; vmesnik pokaže porabo, preizkus jo poveča, ob meji pove razlog), poleg tega v345–v349 in `scripts/pg-smoke.js` **143 ✔ / 0 ✘** (+8, samo branje).
+
 ## v3.49.0 — 29. 11. 2026
 **R9: vmesnik za orodja nad modelom (orodja iz F3a dobijo obraz).**
 

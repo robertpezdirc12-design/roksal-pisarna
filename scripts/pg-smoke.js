@@ -413,6 +413,32 @@ const login = async (email) => (await call('/auth/login', { method: 'POST', body
     }
   }
 
+  // ── v3.50 (F4): AI proračun in merjenje porabe ────────────────────────────
+  // Samo branje. Zavrnjen vnos (400) ne zapiše ničesar, zato je varen tudi na
+  // produkciji; opravila tu namenoma NE pošiljamo — to bi porabilo mesečno mejo.
+  {
+    const bud = await call('/ai/budget', { token: rok });
+    if (bud.status === 404) {
+      console.log('  · AI proračun: te različice strežnik še nima (preskočeno)');
+    } else {
+      ok(bud.status === 200 && /^\d{4}-\d{2}$/.test(String(bud.data.budget && bud.data.budget.period)),
+        'AI proračun je berljiv (' + (bud.data.budget ? bud.data.budget.period : '?') + ')');
+      ok(bud.data.provider && bud.data.provider.external === false, 'zunanjega ponudnika ni — odgovor to pove');
+      const u = bud.data.usage || {};
+      ok(typeof u.tasks === 'number' && typeof u.cost_eur === 'number',
+        'poraba je izmerjena (' + (u.tasks || 0) + ' opravil, ' + (u.cost_eur || 0) + ' €)');
+      ok(bud.data.limits && typeof bud.data.limits.remaining_tasks === 'number', 'meja in ostanek sta na voljo');
+      const use = await call('/ai/usage', { token: rok });
+      ok(use.status === 200 && Array.isArray(use.data.recent), 'zgodovina porabe je berljiva (' + ((use.data.recent || []).length) + ' vrstic)');
+      const monter = await call('/ai/budget', { token: igor });
+      ok(monter.status === 403, 'monter proračuna ne vidi (403)');
+      const otherPut = await call('/ai/budget', { method: 'PUT', token: petra, body: { values: { limit_tasks: 5 } } });
+      ok(otherPut.status === 403, 'mejo proračuna spreminja le administrator (druga vloga 403)');
+      const bad = await call('/ai/budget', { method: 'PUT', token: rok, body: { values: { limit_eur: -1 } } });
+      ok(bad.status === 400, 'negativna meja je zavrnjena (400) — nič se ne zapiše');
+    }
+  }
+
   console.log(`\n${fail ? '✘' : '✅'} ${pass} uspešnih, ${fail} neuspešnih`);
   process.exit(fail ? 1 : 0);
 })();

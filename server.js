@@ -1448,6 +1448,111 @@ app.get('/api/cad/:id/dxf', auth, async (req, res) => {
   }
 });
 
+// ── v3.50 (F4): AI gateway — proračun, merjenje porabe, meja -----------------
+// Pravilo: noben »pameten« klic ne gre mimo gatewaya, tudi ko ponudnik še ni
+// priključen. Meja se preveri PRED klicem; zavrnjen poskus se zabeleži kot
+// `blocked` in ne porabi opravila. Cene so privzeto 0 €/1k žetonov — zunanjega
+// ponudnika ni, dokler uporabnik ne odobri modela in obsega (F3b). Zato je v
+// odgovorih tudi `external: false`, da vmesnik ne more lagati o porabi.
+const aiGateway = require('./cad/ai/gateway');
+
+const canAi = (req, res) => (can(req.user.role, 'drawings', 'read')
+  ? true
+  : (res.status(403).json({ error: 'Za to vlogo ni dovoljenja.' }), false));
+
+app.get('/api/ai/budget', auth, async (req, res) => {
+  if (!canAi(req, res)) return;
+  try {
+    const period = String(req.query.period || aiGateway.period());
+    const budget = await aiGateway.getBudget(dbq, period);
+    const u = await aiGateway.usage(dbq, period);
+    res.json({
+      ok: true,
+      budget,
+      usage: { tasks: u.tasks, blocked: u.blocked, in_tokens: u.in_tokens, out_tokens: u.out_tokens, cost_eur: u.cost_eur },
+      recent: u.recent.map((x) => ({ id: Number(x.id), task: x.task, provider: x.provider, status: x.status,
+        in_tokens: Number(x.in_tokens), out_tokens: Number(x.out_tokens), cost_eur: Number(x.cost_eur),
+        note: x.note, created_by: x.created_by, created_at: x.created_at })),
+      by_task: u.by_task,
+      limits: {
+        spent_eur: u.cost_eur, tasks: u.tasks,
+        remaining_eur: Math.max(0, Math.round((budget.limit_eur - u.cost_eur) * 100) / 100),
+        remaining_tasks: Math.max(0, budget.limit_tasks - u.tasks),
+      },
+      provider: { name: aiGateway.provider().name, label: aiGateway.provider().label, external: !!aiGateway.provider().external },
+      tasks: Object.entries(aiGateway.TASKS).map(([k, v]) => ({ task: k, label: v.label })),
+      defaults: aiGateway.DEFAULTS,
+    });
+  } catch (e) {
+    res.status(500).json({ error: 'Proračuna ni bilo mogoče prebrati: ' + e.message });
+  }
+});
+
+// piše lahko le administrator: meja porabe je denar
+app.put('/api/ai/budget', auth, async (req, res) => {
+  if (req.user.role !== 'admin') return res.status(403).json({ error: 'Mejo proračuna spreminja le administrator.' });
+  try {
+    const period = String(req.body.period || aiGateway.period());
+    const r = await aiGateway.setBudget(dbq, period, req.body.values || req.body, req.user);
+    if (!r.ok) return res.status(400).json({ errors: r.errors, error: r.errors.join(' · ') });
+    await logActivity(req.user, `spremenjena meja AI proračuna za ${period}: ${r.budget.limit_tasks} opravil, ${r.budget.limit_eur.toFixed(2)} €`);
+    res.json({ ok: true, budget: r.budget });
+  } catch (e) {
+    res.status(500).json({ error: 'Meje ni bilo mogoče shraniti: ' + e.message });
+  }
+});
+
+app.get('/api/ai/usage', auth, async (req, res) => {
+  if (!canAi(req, res)) return;
+  try {
+    const period = String(req.query.period || aiGateway.period());
+    const u = await aiGateway.usage(dbq, period);
+    const budget = await aiGateway.getBudget(dbq, period);
+    res.json({ ok: true, period, budget, ...u });
+  } catch (e) {
+    res.status(500).json({ error: 'Porabe ni bilo mogoče prebrati: ' + e.message });
+  }
+});
+
+// eno opravilo skozi gateway; za cad.edit se predlogu PRIPNE OBVEZNI predogled,
+// uporabo pa vseeno potrdi človek prek /api/cad/:id/apply
+app.post('/api/ai/run', auth, async (req, res) => {
+  if (!canAi(req, res)) return;
+  try {
+    const task = String(req.body.task || '');
+    const input = req.body.input || {};
+    if (task === 'cad.edit') {
+      const conSel = 'SELECT c.*, d.title AS drawing_title FROM constructions c LEFT JOIN drawings d ON d.id=c.drawing_id WHERE ';
+      const con = input.construction_id
+        ? await dbq.get(conSel + 'c.id=?', Number(input.construction_id))
+        : await dbq.get(conSel + 'c.drawing_id=?', Number(input.drawing_id));
+      if (!con) return res.status(404).json({ error: 'Te konstrukcije ni.' });
+      const drawing = con.drawing_id ? await dbq.get('SELECT * FROM drawings WHERE id=?', con.drawing_id) : null;
+      if (!drawing) return res.status(404).json({ error: 'Konstrukcija nima risbe.' });
+      input.drawing_title = con.drawing_title || con.title || '';
+      const r = await aiGateway.run(dbq, { task, input, user: req.user });
+      if (!r.ok) return res.status(r.http || 502).json({ ok: false, code: r.code, error: r.message, budget: r.budget });
+      const sug = r.output || {};
+      let preview = null;
+      if (sug.tool && sug.args) {
+        preview = cadTools.preview(drawing, sug.tool, sug.args, await profileMap());
+      }
+      await logActivity(req.user, `AI predlog za »${con.drawing_title || con.title}« (${r.usage.in_tokens}+${r.usage.out_tokens} žetonov)`);
+      return res.json({
+        ok: true, run_id: r.run_id, task, suggestion: sug,
+        preview: preview ? { ...preview, base_rev: Number(drawing.rev) || 1 } : null,
+        usage: r.usage, budget: r.budget,
+        note: 'Predlog ni sprememba. Potrditev gre prek /api/cad/:id/apply z base_rev iz predogleda.',
+      });
+    }
+    const r = await aiGateway.run(dbq, { task, input, user: req.user });
+    if (!r.ok) return res.status(r.http || 502).json({ ok: false, code: r.code, error: r.message, budget: r.budget });
+    res.json({ ok: true, run_id: r.run_id, task, output: r.output, usage: r.usage, budget: r.budget });
+  } catch (e) {
+    res.status(500).json({ error: 'Opravila ni bilo mogoče izvesti: ' + e.message });
+  }
+});
+
 app.post('/api/cad/:id/rebuild', auth, async (req, res) => {
   if (req.user.role !== 'admin' && req.user.role !== 'prodaja') {
     return res.status(403).json({ error: 'Za to vlogo ni dovoljenja.' });

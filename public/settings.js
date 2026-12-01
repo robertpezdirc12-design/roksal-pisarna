@@ -92,6 +92,8 @@ async function renderNastavitve() {
   const r = await api('/settings').catch((e) => ({ error: e.message }));
   // profili (F1): širine, palice, cene — ločena tabela, zato ločen klic
   const profileRows = await api('/profiles').catch(() => []);
+  // proračun in poraba AI (F4): kartica je le tam, kjer je klic dovoljen
+  const aiData = await api('/ai/budget').catch(() => null);
   if (r.error) {
     view.innerHTML = `<div class="card"><div class="empty" style="padding:30px">
       <div class="ico-wrap">${icon('lock', 24)}</div>
@@ -181,6 +183,63 @@ async function renderNastavitve() {
       </div>
     </div>`;
 
+  // ── AI proračun (v3.50) ───────────────────────────────────────────────────
+  const aiCard = !aiData || !aiData.ok ? '' : (() => {
+    const b = aiData.budget || {};
+    const u = aiData.usage || {};
+    const prov = aiData.provider || {};
+    const pct = b.limit_tasks > 0 ? Math.min(100, Math.round((u.tasks / b.limit_tasks) * 100)) : 0;
+    const money4 = (v) => Number(v || 0).toLocaleString('sl-SI', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
+    const rows = (aiData && aiData.recent) || [];
+    const num = (k, v, extra) => `<input class="input" style="width:110px;text-align:right" type="number" id="ai-${k}"
+      step="${k.startsWith('price') ? '0.0001' : k === 'limit_eur' ? '0.01' : '1'}" value="${v}" ${canWrite ? '' : 'disabled'}${extra || ''} />`;
+    return `
+    <div class="card" style="margin-bottom:14px" id="ai-card">
+      <div class="card-head" style="padding:16px 18px 0"><div>
+        <h3>AI proračun in poraba</h3>
+        <p class="sub">Vsako pametno opravilo gre skozi gateway: meja se preveri <b>pred</b> klicem, poraba se zabeleži po opravilu.
+        Zavrnjen poskus se zapiše, a ne porabi opravila.</p>
+      </div></div>
+      <div class="card-body">
+        <div class="notice" style="border-color:#dfe6ef;background:#f6f9fc;color:#2c4a63;margin:0 0 14px">
+          <div><b>Zunanji ponudnik še ni priključen.</b> Opravila zdaj opravlja lokalni preizkuševalnik — <b>${esc(prov.label || 'deterministična pravila')}</b>,
+          zato je poraba v denarju <b>0,00 €</b> in štejejo opravila.
+          Cene se vpišejo, ko bo model priključen (F3b) — do takrat nobenih plačanih klicev.</div>
+        </div>
+        <div class="set-prev" style="margin-bottom:14px">
+          <div><span class="sub">Obdobje</span><b>${esc(b.period || '')}</b></div>
+          <div><span class="sub">Opravila</span><b id="ai-tasks">${u.tasks || 0} / ${b.limit_tasks}</b>
+            <div class="sub">${pct}% meje${u.blocked ? ' · zavrnjenih poskusov: ' + u.blocked : ''}</div></div>
+          <div><span class="sub">Žetoni</span><b>${Number(u.in_tokens || 0)} + ${Number(u.out_tokens || 0)}</b></div>
+          <div><span class="sub">Poraba</span><b>${money4(u.cost_eur)}</b>
+            <div class="sub">od ${money4(b.limit_eur)} na mesec</div></div>
+        </div>
+        <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end">
+          <label style="display:flex;flex-direction:column;gap:4px"><span class="sub">Meja opravil / mesec</span>${num('limit_tasks', b.limit_tasks, ' min="0" max="100000"')}</label>
+          <label style="display:flex;flex-direction:column;gap:4px"><span class="sub">Meja € / mesec</span>${num('limit_eur', b.limit_eur, ' min="0" max="10000"')}</label>
+          <label style="display:flex;flex-direction:column;gap:4px"><span class="sub">Cena vhod €/1k</span>${num('price_in', b.price_in, ' min="0" max="1000"')}</label>
+          <label style="display:flex;flex-direction:column;gap:4px"><span class="sub">Cena izhod €/1k</span>${num('price_out', b.price_out, ' min="0" max="1000"')}</label>
+          ${canWrite ? `<button class="btn" id="ai-save">${icon('check', 15)} Shrani meje</button>` : ''}
+          <button class="btn btn-ghost" id="ai-test">${icon('clipboard', 15)} Preizkusi merjenje</button>
+          <span class="sub" id="ai-msg"></span>
+        </div>
+        <p class="sub" style="margin:8px 0 0">Meja <b>0</b> pomeni izklopljeno (vse blokirano). Cene so v € na 1.000 žetonov; ob spremembi veljajo za nove klice, zgodovina obdrži ceno, ki je veljala takrat.</p>
+        ${rows.length ? `<table class="tbl" style="width:100%;margin-top:14px">
+          <thead><tr><th>Kdaj</th><th>Opravilo</th><th>Ponudnik</th><th class="num">Žetoni</th><th class="num">Cena</th><th>Stanje</th></tr></thead>
+          <tbody>${rows.slice(0, 8).map((x) => `<tr>
+            <td class="sub">${esc(String(x.created_at || '').replace('T', ' ').slice(0, 16))}</td>
+            <td>${esc(x.task)}</td>
+            <td class="sub">${esc(x.provider)}${x.note ? ' · ' + esc(x.note) : ''}</td>
+            <td class="num">${Number(x.in_tokens || 0)} + ${Number(x.out_tokens || 0)}</td>
+            <td class="num">${money4(x.cost_eur)}</td>
+            <td>${x.status === 'ok' ? '<span class="badge">zabeleženo</span>'
+              : x.status === 'blocked' ? '<span class="badge">zavrnjeno (meja)</span>'
+              : '<span class="badge">napaka</span>'}${x.created_by ? `<div class="sub">${esc(x.created_by)}</div>` : ''}</td>
+          </tr>`).join('')}</tbody></table>` : '<p class="sub" style="margin-top:12px">V tem obdobju še ni bilo opravil.</p>'}
+      </div>
+    </div>`;
+  })();
+
   const upd = r.updated && r.updated.at
     ? `Nazadnje spremenjeno ${esc(String(r.updated.at).replace('T', ' ').slice(0, 16))}${r.updated.by ? ' (' + esc(r.updated.by) + ')' : ''}.`
     : 'Od v3.41 naprej so te vrednosti v bazi; prej so bile v kodi in okolju.';
@@ -198,6 +257,7 @@ async function renderNastavitve() {
       »Preizkusni IBAN — koda ni za pravo plačilo.« Vnesite IBAN iz pogodbe z banko (preveri se kontrolna številka).</div></div>` : ''}
     ${sections}
     ${profCard}
+    ${aiCard}
     <div class="card" style="margin-bottom:14px">
       <div class="card-head" style="padding:16px 18px 0"><div><h3>Predogled številčenja</h3>
         <p class="sub">Kaj bo aplikacija predlagala pri naslednjem dokumentu — s trenutnimi vrednostmi v obrazcu.</p></div></div>
@@ -219,6 +279,47 @@ async function renderNastavitve() {
         <p class="sub" style="margin-top:10px">${upd}</p>
       </div>
     </div>`;
+
+  // ── AI: meje in preizkus merjenja ─────────────────────────────────────────
+  const aiMsg = document.getElementById('ai-msg');
+  const aiSave = document.getElementById('ai-save');
+  if (aiSave) {
+    aiSave.addEventListener('click', async () => {
+      const values = {
+        limit_tasks: Number(document.getElementById('ai-limit_tasks').value),
+        limit_eur: Number(document.getElementById('ai-limit_eur').value),
+        price_in: Number(document.getElementById('ai-price_in').value),
+        price_out: Number(document.getElementById('ai-price_out').value),
+      };
+      aiSave.disabled = true;
+      try {
+        const res = await api('/ai/budget', { method: 'PUT', body: { values } });
+        toast(`Meje shranjene: ${res.budget.limit_tasks} opravil in ${Number(res.budget.limit_eur).toFixed(2)} € na mesec.`);
+        await renderNastavitve();
+      } catch (e) {
+        if (aiMsg) aiMsg.textContent = e.message;
+        toast(e.message, 'err');
+        aiSave.disabled = false;
+      }
+    });
+  }
+  const aiTest = document.getElementById('ai-test');
+  if (aiTest) {
+    aiTest.addEventListener('click', async () => {
+      aiTest.disabled = true;
+      if (aiMsg) aiMsg.textContent = 'Pošiljam …';
+      try {
+        const r = await api('/ai/run', { method: 'POST', body: { task: 'ping', input: { text: 'preizkus merjenja' } } });
+        toast(`Zabeleženo: ${r.usage.in_tokens}+${r.usage.out_tokens} žetonov, ${Number(r.usage.cost_eur).toFixed(2)} € · ostane ${r.budget.remaining_tasks} opravil.`);
+        await renderNastavitve();
+      } catch (e) {
+        // 402 ni napaka sistema, ampak meja — mora biti razumljivo povedana
+        if (aiMsg) aiMsg.textContent = e.message;
+        toast(e.message, 'err');
+        aiTest.disabled = false;
+      }
+    });
+  }
 
   // ── shranjevanje profilov ─────────────────────────────────────────────────
   const profSave = document.getElementById('prof-save');

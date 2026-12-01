@@ -1478,6 +1478,38 @@ CREATE TABLE IF NOT EXISTS tool_runs (
   undo_of INTEGER
 );
 CREATE INDEX IF NOT EXISTS tool_runs_c ON tool_runs(construction_id, id);
+
+-- v3.50 (F4): proračun in merjenje porabe za AI opravila. Vsak poskus (tudi
+-- zavrnjen) pusti vrstico — zavrnjeni so blocked in ne porabijo opravila.
+-- Cena je zabeležena ob klicu, zato kasnejša sprememba cenika ne prepiše
+-- zgodovine. Privzeto cenik 0 €/1k: zunanji ponudnik še ni priključen.
+CREATE TABLE IF NOT EXISTS ai_runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  period TEXT NOT NULL,
+  task TEXT NOT NULL,
+  provider TEXT NOT NULL DEFAULT 'mock',
+  model TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'ok',
+  in_tokens INTEGER NOT NULL DEFAULT 0,
+  out_tokens INTEGER NOT NULL DEFAULT 0,
+  cost_eur REAL NOT NULL DEFAULT 0,
+  ms INTEGER NOT NULL DEFAULT 0,
+  error TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS ai_runs_p ON ai_runs(period, id);
+
+CREATE TABLE IF NOT EXISTS ai_budget (
+  period TEXT PRIMARY KEY,
+  limit_eur REAL NOT NULL DEFAULT 10,
+  limit_tasks INTEGER NOT NULL DEFAULT 200,
+  price_in_per_1k REAL NOT NULL DEFAULT 0,
+  price_out_per_1k REAL NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL DEFAULT '',
+  updated_by TEXT NOT NULL DEFAULT ''
+);
 `);
 try { db.prepare('SELECT 1 FROM constructions LIMIT 1').get(); } catch (e) { console.warn('migracija constructions:', e.message); }
 

@@ -185,6 +185,20 @@ const STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS settings (
     key text PRIMARY KEY, value text NOT NULL DEFAULT '',
     updated_at text NOT NULL DEFAULT '', updated_by text NOT NULL DEFAULT '')`,
+  // v3.50 (F4) — proračun in merjenje AI porabe
+  `CREATE TABLE IF NOT EXISTS ai_runs (
+    id serial PRIMARY KEY, period text NOT NULL, task text NOT NULL,
+    provider text NOT NULL DEFAULT 'mock', model text NOT NULL DEFAULT '',
+    status text NOT NULL DEFAULT 'ok', in_tokens integer NOT NULL DEFAULT 0,
+    out_tokens integer NOT NULL DEFAULT 0, cost_eur double precision NOT NULL DEFAULT 0,
+    ms integer NOT NULL DEFAULT 0, error text NOT NULL DEFAULT '', note text NOT NULL DEFAULT '',
+    created_by text NOT NULL DEFAULT '', created_at text NOT NULL DEFAULT '')`,
+  `CREATE INDEX IF NOT EXISTS ai_runs_p ON ai_runs(period, id)`,
+  `CREATE TABLE IF NOT EXISTS ai_budget (
+    period text PRIMARY KEY, limit_eur double precision NOT NULL DEFAULT 10,
+    limit_tasks integer NOT NULL DEFAULT 200, price_in_per_1k double precision NOT NULL DEFAULT 0,
+    price_out_per_1k double precision NOT NULL DEFAULT 0,
+    updated_at text NOT NULL DEFAULT '', updated_by text NOT NULL DEFAULT '')`,
 ];
 
 (async () => {

@@ -201,6 +201,32 @@ Risba ostane, kakršna je; ob njej nastane model, iz katerega bodo računani 3D,
   Zastareli model ne kaže novih mer.
 * Preizkus: `node tests/v344.test.js` (primerja model z generatorjem v brskalniku), `scripts/pg-smoke.js` (+8 preizkusov).
 
+### v3.50 — proračun in merjenje porabe (F4)
+
+Vsak »pameten« klic gre skozi gateway, ki **pred** klicem preveri mesečno mejo in **po** njem
+zabeleži porabo. Zunanjega ponudnika še ni — in brez odobritve modela tudi ne bo.
+
+* **`cad/ai/gateway.js`** — meja (opravila in €), merjenje (žetoni, cena po ceniku tistega
+  trenutka), `blocked` vrstica za zavrnjen poskus (ne porabi opravila). Privzeto **200 opravil
+  in 10 € na mesec**; meja **0** pomeni izklopljeno.
+* **`POST /api/ai/run`** — opravila `ping` (preizkus merjenja) in `cad.edit` (predlog spremembe
+  modela). Za `cad.edit` je predlogu **vedno priložen predogled** z `base_rev`; predlog ne
+  spremeni risbe, uporabo potrdi človek. Vrstica v `ai_runs` pove opravilo, ponudnika, žetone,
+  ceno, kdo in kdaj.
+* **`GET /api/ai/budget`, `GET /api/ai/usage`, `PUT /api/ai/budget`** (meje piše le admin).
+  Odgovor vsebuje `external: false`, dokler ponudnik ni priključen — vmesnik torej ne more
+  lagati o porabi.
+* **Zunanjega klica ni.** Ponudnik je deterministični razčlenjevalnik
+  (`cad/ai/rules.js`: »naredi ograjo višjo na 130 cm« → `set_parameter height_cm 130`), zato je
+  merjenje ponovljivo in brez mreže. Cene so privzeto **0 €/1k žetonov**; ko bo v F3b priključen
+  pravi model, se vpišejo cene in poraba se začne šteti v denarju.
+* **Nastavitve → „AI proračun in poraba“** — obdobje, opravila, žetoni, poraba, meje (admin),
+  gumb **Preizkusi merjenje**, zgodovina zadnjih opravil. Ob izčrpani meji vmesnik pove, kaj
+  storiti, ne tihe napake.
+* Preizkus: `node tests/v350.test.js` (meja pred klicem, 402, zavrnjen poskus ne porabi
+  opravila, cena po ceniku, predlog ne spremeni risbe, pravice, vmesnik), `scripts/pg-smoke.js`
+  **143 ✔ / 0 ✘** (+8, samo branje).
+
 ### v3.49 — vmesnik za orodja nad modelom (R9)
 
 Orodja iz v3.47 so bila dostopna le prek API-ja. Zdaj imajo obraz: človek izbere, kaj bi

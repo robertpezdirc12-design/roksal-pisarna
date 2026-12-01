@@ -177,6 +177,17 @@ meter ali laser da številko; takšna mera dobi prednost in na listu oznako ✓)
 merilo in trak meritev. Podrobnosti in kaj smo prevzeli od ImageMeter, Photo Measures in pravil
 dimenzioniranja: `RAZISKAVA-meritve-UI.md`.
 
+### v3.41 — en zaslon Nastavitve in prag donosnosti
+
+* **Nastavitve v bazi, ne v kodi.** `#/nastavitve`: podatki podjetja in banke (gredo na vsak dokument in v
+  UPN QR kodo), številčenje dokumentov (predpona, cifre, letni števec) in prag donosnosti naročila.
+  Veljavnost: nastavitve → okolje (`COMPANY_*`) → privzeto; pri vsakem polju piše, od kod je vrednost.
+  IBAN se preveri s kontrolno številko (mod 97), spremembe pa gredo v dejavnost s staro in novo vrednostjo.
+  Piše lahko le administrator.
+* **Prag donosnosti pri ponudbi** (`money.min_order_eur`, `money.travel_cost_eur`, 0 = izklopljeno):
+  pod pragom se pod seštevkom postavk pokaže **opozorilo, ne blokada** — priprava in pot pobereta dobiček.
+  Ista meja je označena na seznamu ponudb in v Času in marži.
+
 ### v3.40 — žig stanja na papirju in posnetek ob potrditvi
 
 * **Kdor dobi list v roke, vidi, ali sme rezati.** Risba, lista razreza, nalepke, Excel in CSV nosijo

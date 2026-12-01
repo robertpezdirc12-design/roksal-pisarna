@@ -17,6 +17,8 @@ const fieldpack = read('fieldpack.js');
 const workshop = read('workshop.js');
 const paketjs = read('paket.js');
 const quote3d = read('quote3d.js');
+const settingsdefs = read('settings-defs.js');
+const settingsjs = read('settings.js');
 const appjs = read('app.js');
 const notifyjs = read('notify.js');
 const marginsjs = read('margins.js');
@@ -70,6 +72,8 @@ ${paketjs}
 ${quote3d}
   </script>
   <script>
+${settingsdefs}
+${settingsjs}
 ${appjs}
   </script>
   <script>

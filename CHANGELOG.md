@@ -5,6 +5,18 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.41.0 — 29. 11. 2026
+**Zaslon Nastavitve (podjetje, banka, številčenje) in prag donosnosti pri ponudbi.**
+
+- **Nastavitve niso več v kodi in okolju.** Nov zaslon `#/nastavitve` z razdelki *Podjetje in banka · Številčenje dokumentov · Prag donosnosti naročila* in s poštenim seznamom »kaj še ni nastavljivo«. Podatki so v tabeli `settings` (ključ/vrednost; SQLite migracija v3.41, `pg-schema.sql`, `scripts/pg-migrate.js`).
+- **Vrstni red veljavnosti:** nastavitve v bazi → spremenljivka okolja (`COMPANY_*`) → privzeta vrednost v kodi. Obstale namestitve se ne spremenijo same; ko lastnik vpiše vrednost v zaslonu, ta prevlada, pri vsakem polju pa piše, od kod je (»privzeto« / »iz okolja«) in kaj polje v resnici uporablja.
+- **Kar se takoj pozna na dokumentih:** naziv, ulica in kraj (tudi polji 18 in 19 v UPN QR), telefon, e-pošta, **IBAN**, banka in koda namena. Preverjanje IBAN s kontrolno številko (mod 97) — napačen se ne shrani, razlog je povedan. Dokler je v polju preizkusni IBAN, dokumenti nosijo opozorilo *»Preizkusni IBAN — koda ni za pravo plačilo.«*
+- **Številčenje dokumentov je nastavljivo:** predpona ponudb in računov, število cifer in ali se števec z novim letom začne znova; na zaslonu je **predogled** naslednje številke (`PON-2026-046`, `RAČ-2026-076`). Predlog uporabljajo vse poti, ki ustvarijo ponudbo ali račun (obrazec, delavnica, zajem, skica, izmera).
+- **Prag donosnosti (P3).** V nastavitvah `Najnižja vrednost naročila` in `Ocena priprave in poti` (0 = izklopljeno). V urejevalniku ponudbe se pod seštevkom postavk pokaže **rumeno opozorilo, ne blokada**: *»Pod pragom 350,00 €: priprava in pot (ocena 60,00 €) pobereta ves dobiček tega posla — do praga manjka 150,00 €. Dvigni ceno ali združi z drugim delom.«* Seznam ponudb take ponudbe označi (`pod pragom 350,00 €`), v **Čas in marža** pa ista meja stoji ob dejanski marži.
+- **Pravice:** nastavitve berejo pisarna in računovodstvo, **piše jih le administrator** — podatki gredo na vsak dokument. Vsaka sprememba se zapiše v dejavnost s staro in novo vrednostjo (npr. »spremeni nastavitve: IBAN (SI52 … → SI56 …)«).
+- **Ista definicija za oba sveta:** `public/settings-defs.js` velja v brskalniku in v strežniku, zato se zaslon ne more razhajati s preverjanjem. Demo brez strežnika (`local-api.js`) nastavitve shrani v brskalnik in jih uporabi pri platnici paketa.
+- **Preverjeno:** nov `tests/v341.test.js` (pravice, IBAN mod 97, sprememba na dokumentu, dejavnost, predpona v novi ponudbi, 200 € → opozorilo, 500 € → brez, prodaja brez gumba za shranjevanje) in `pg-smoke` (sedaj 103 preizkusa) — tudi na PostgreSQL, kjer je bila v3.39 napaka s parametri.
+
 ## v3.40.0 — 29. 11. 2026
 **Žig stanja na vsakem listu in nespremenljiv posnetek izračuna ob potrditvi.**
 

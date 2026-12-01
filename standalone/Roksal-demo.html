@@ -1765,6 +1765,23 @@ body.touch-big .day-outbox { font-size: 15px; padding: 14px 16px; }
 .tbl td.num, .tbl th.num { text-align:right; font-variant-numeric:tabular-nums; }
 @media (max-width: 640px) { .stmt-kpi { grid-template-columns:1fr 1fr; } }
 
+/* v3.41: prag donosnosti (opozorilo pod seštevkom postavk) in zaslon Nastavitve */
+.min-warn { margin: 10px 0 4px; padding: 10px 12px; border-radius: 9px; font-size: 12.5px; line-height: 1.5;
+  background: #fff8ec; border: 1px solid #f0dcb4; color: #7c4a03; }
+.min-warn b { color: #92400e; }
+.min-warn .sub { color: #a16207; }
+.set-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px 18px; padding: 16px 18px 18px; }
+.set-grid .field { margin: 0; }
+.set-src { font-size: 10.5px; text-transform: uppercase; letter-spacing: .04em; color: #a8a29a;
+  border: 1px solid var(--line); border-radius: 999px; padding: 1px 6px; margin-left: 4px; font-weight: 600; }
+.set-row { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; }
+.set-row .set-lab { font-size: 12.5px; font-weight: 600; color: var(--ink); }
+.set-row .sub { grid-column: 1 / -1; }
+.set-prev { display: flex; gap: 34px; flex-wrap: wrap; padding: 4px 2px; }
+.set-prev b { display: block; font-size: 17px; letter-spacing: -.3px; font-variant-numeric: tabular-nums; }
+.set-list { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.65; color: var(--ink-2); }
+.set-list li { margin-bottom: 4px; }
+
 </style>
 </head>
 <body>
@@ -2002,6 +2019,7 @@ body.touch-big .day-outbox { font-size: 15px; padding: 14px 16px; }
     suppliers: { read: ['admin', 'prodaja', 'racunovodja'], write: ['admin', 'prodaja'] },
     purchase_orders: { read: ['admin', 'prodaja', 'racunovodja'], write: ['admin', 'prodaja'] },
     activity: { read: ['admin', 'prodaja', 'racunovodja', 'monter'], write: [] },
+    settings: { read: ['admin', 'prodaja', 'racunovodja'], write: ['admin'] },
   };
   const NARROW = {
   // monter zalogo popravi, strukture materiala ne ureja
@@ -2080,6 +2098,47 @@ body.touch-big .day-outbox { font-size: 15px; padding: 14px 16px; }
       b.created_by = existing ? existing.created_by : USER.name;
     }
     return '';
+  }
+
+  // v3.41: nastavitve v demu (brez strežnika) — shranjene v telefonu, enaka polja
+  const SETTINGS_LS = 'roksal-nastavitve-v1';
+  DB.settings = DB.settings || {};
+  (function loadSettingsDemo() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(SETTINGS_LS) || 'null');
+      if (saved && typeof saved === 'object') DB.settings = saved;
+    } catch (e) {}
+  })();
+  function saveSettingsDemo() { try { localStorage.setItem(SETTINGS_LS, JSON.stringify(DB.settings)); } catch (e) {} }
+  function settingsDefsList() {
+    const m = (typeof window !== 'undefined' && window.ROKSAL_SETTINGS_DEFS) || {};
+    return m.DEFS || [];
+  }
+  function settingsValues() {
+    const out = {};
+    settingsDefsList().forEach((d) => {
+      const v = DB.settings[d.k];
+      out[d.k] = (v === undefined || v === null || String(v).trim() === '') ? d.def : v;
+    });
+    return out;
+  }
+  function settingsSources() {
+    const out = {};
+    settingsDefsList().forEach((d) => {
+      const v = DB.settings[d.k];
+      out[d.k] = (v === undefined || v === null || String(v).trim() === '') ? 'privzeto' : 'nastavitve';
+    });
+    return out;
+  }
+  function applyFinanceCompany() {
+    const v = settingsValues();
+    FINANCE_COMPANY.name = v['company.name'];
+    FINANCE_COMPANY.address = v['company.street'] + ', ' + v['company.city'];
+    FINANCE_COMPANY.phone = v['company.phone'];
+    FINANCE_COMPANY.email = v['company.email'];
+    FINANCE_COMPANY.bank = v['company.bank'];
+    FINANCE_COMPANY.iban = v['company.iban'];
+    return FINANCE_COMPANY;
   }
 
   // kode za »shrani in nadaljuj« preživijo osvežitev strani (demo brez strežnika)
@@ -2512,8 +2571,47 @@ body.touch-big .day-outbox { font-size: 15px; padding: 14px 16px; }
       log('označi račun ' + inv.number + ' kot plačan');
       return [200, { ...inv, lateDays: Math.max(0, demoDueDays(inv)) }];
     }
+    if (parts[0] === 'settings' && !parts[1]) {
+      const READ = ['admin', 'prodaja', 'racunovodja'];
+      if (READ.indexOf(USER.role) < 0) return [403, { error: 'Za to vlogo ni dovoljenja.' }];
+      if (method === 'GET') {
+        const m = (typeof window !== 'undefined' && window.ROKSAL_SETTINGS_DEFS) || {};
+        return [200, {
+          values: settingsValues(), sources: settingsSources(),
+          meta: settingsDefsList().map((d) => ({ k: d.k, g: d.g, label: d.label, type: d.type, min: d.min, max: d.max, env: d.env || '', def: d.def, used: d.used || '' })),
+          demoIban: m.DEMO_IBAN || '', ibanIsTest: !DB.settings['company.iban'],
+          updated: { at: DB.settings.__updated_at || '', by: DB.settings.__updated_by || '' },
+        }];
+      }
+      if (method === 'PUT') {
+        if (USER.role !== 'admin') return [403, { error: 'Nastavitve lahko spreminja le administrator — podatki gredo na vsak dokument.' }];
+        const m = (typeof window !== 'undefined' && window.ROKSAL_SETTINGS_DEFS) || {};
+        const vals = (b && b.values) || b || {};
+        const errs = [];
+        settingsDefsList().forEach((d) => {
+          if (!(d.k in vals)) return;
+          const msg = (typeof m.checkValue === 'function') ? m.checkValue(d, vals[d.k]) : '';
+          if (msg) errs.push(d.label + ': ' + msg);
+        });
+        if (errs.length) return [400, { error: errs.join(' '), errors: errs }];
+        const before = settingsValues();
+        settingsDefsList().forEach((d) => {
+          if (!(d.k in vals)) return;
+          const v = String(vals[d.k] == null ? '' : vals[d.k]).trim();
+          if (v === '') delete DB.settings[d.k]; else DB.settings[d.k] = v;
+        });
+        DB.settings.__updated_at = now();
+        DB.settings.__updated_by = USER.name || '';
+        saveSettingsDemo();
+        const after = settingsValues();
+        const changed = settingsDefsList().filter((d) => (d.k in vals) && String(before[d.k]) !== String(after[d.k]))
+          .map((d) => ({ key: d.k, label: d.label, from: before[d.k], to: after[d.k] }));
+        if (changed.length) log('spremeni nastavitve: ' + changed.map((c) => c.label).join(', '));
+        return [200, { ok: true, changed, values: after, updated: { at: DB.settings.__updated_at, by: DB.settings.__updated_by } }];
+      }
+    }
     if (parts[0] === 'finance' && parts[1] === 'config') {
-      return [200, { review_url: '', company: FINANCE_COMPANY,
+      return [200, { review_url: '', company: applyFinanceCompany(),
         dunning: [{ level: 1, offset: -3, label: 'prijazen opomnik pred zapadlostjo' },
           { level: 2, offset: 3, label: 'prvi opomnik po zapadlosti' },
           { level: 3, offset: 14, label: 'drugo opozorilo' }] }];
@@ -13137,6 +13235,291 @@ function pkDownload(pages, project) {
 
   </script>
   <script>
+// ─── Roksal · opisi nastavitev (v3.41) ──────────────────────────────────────
+// Ena sama definicija za strežnik in brskalnik — da se zaslon v Nastavitvah ne
+// more razhajati s tem, kar strežnik preverja. Datoteka deluje v obeh svetovih:
+//   node:      const DEFS = require('./public/settings-defs')
+//   brskalnik: window.ROKSAL_SETTINGS_DEFS
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.ROKSAL_SETTINGS_DEFS = factory();
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  // Preizkusni IBAN iz v3.39 — prestane kontrolno številko, ni pa pravi račun.
+  const DEMO_IBAN = 'SI52 2633 0001 2345 678';
+
+  const DEFS = [
+    // podjetje in banka
+    { k: 'company.name', g: 'company', label: 'Naziv podjetja', type: 'text', max: 60, def: 'Roksal d.o.o.', used: 'glave ponudb, računov, opominov in garancij' },
+    { k: 'company.street', g: 'company', label: 'Ulica in hišna številka', type: 'text', max: 60, env: 'COMPANY_STREET', def: 'Ljubljanska cesta 24', used: 'naslovi dokumentov in polje 18 v UPN QR' },
+    { k: 'company.city', g: 'company', label: 'Poštna številka in kraj', type: 'text', max: 40, env: 'COMPANY_CITY', def: '4000 Kranj', used: 'naslovi dokumentov in polje 19 v UPN QR' },
+    { k: 'company.phone', g: 'company', label: 'Telefon', type: 'text', max: 30, def: '04 201 55 20', used: 'noga dokumentov in SMS opomnik' },
+    { k: 'company.email', g: 'company', label: 'E-pošta', type: 'email', max: 80, def: 'info@roksal.si', used: 'noga dokumentov' },
+    { k: 'company.iban', g: 'company', label: 'IBAN', type: 'iban', max: 34, env: 'COMPANY_IBAN', def: DEMO_IBAN, used: 'UPN QR koda in besedilo plačila' },
+    { k: 'company.bank', g: 'company', label: 'Banka', type: 'text', max: 40, env: 'COMPANY_BANK', def: 'A Banka d.d.', used: 'besedilo plačila' },
+    { k: 'company.purpose_code', g: 'company', label: 'Koda namena', type: 'code4', max: 4, env: 'COMPANY_PURPOSE_CODE', def: 'GDSV', used: 'polje 12 v UPN QR (GDSV = dobava blaga)' },
+
+    // številčenje dokumentov
+    { k: 'numbering.quote_prefix', g: 'numbering', label: 'Predpona ponudb', type: 'prefix', max: 8, def: 'PON', used: 'predlagana številka nove ponudbe' },
+    { k: 'numbering.invoice_prefix', g: 'numbering', label: 'Predpona računov', type: 'prefix', max: 8, def: 'RAČ', used: 'predlagana številka novega računa' },
+    { k: 'numbering.pad', g: 'numbering', label: 'Cifer v zaporedni številki', type: 'int', min: 1, max: 6, def: 3, used: 'PON-2026-007 (3) proti PON-2026-0007 (4)' },
+    { k: 'numbering.yearly', g: 'numbering', label: 'Števec se z novim letom začne znova', type: 'bool', def: 1, used: 'ali se nadaljuje iz prejšnjega leta' },
+
+    // prag donosnosti (P3)
+    { k: 'money.min_order_eur', g: 'money', label: 'Najnižja vrednost naročila (€)', type: 'num', min: 0, max: 100000, def: 0, used: 'opozorilo pri ponudbi; 0 = izklopljeno' },
+    { k: 'money.travel_cost_eur', g: 'money', label: 'Ocena priprave in poti na naročilo (€)', type: 'num', min: 0, max: 10000, def: 0, used: 'zapiše se v opozorilo pod pragom' },
+  ];
+
+  const cleanIban = (v) => String(v || '').replace(/\s+/g, '').toUpperCase();
+  function ibanOk(raw) {
+    const s = cleanIban(raw);
+    if (!/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/.test(s)) return false;
+    const r = s.slice(4) + s.slice(0, 4);
+    let rest = 0;
+    for (const ch of r) {
+      const v = /\d/.test(ch) ? Number(ch) : ch.charCodeAt(0) - 55;
+      rest = (rest * (v > 9 ? 100 : 10) + v) % 97;
+    }
+    return rest === 1;
+  }
+  const isDemoIban = (v) => cleanIban(v) === cleanIban(DEMO_IBAN);
+
+  // vrne '' (v redu) ali povedek, zakaj vnos ne gre skozi
+  function checkValue(d, raw) {
+    const v = String(raw == null ? '' : raw).trim();
+    if (v === '') return '';
+    switch (d.type) {
+      case 'iban':
+        return ibanOk(v) ? '' : 'IBAN ne prestane kontrolne številke (mod 97) — prepišite ga s polnega obrazca banke.';
+      case 'email':
+        return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v) ? '' : 'E-pošta ni v pravilni obliki (npr. info@roksal.si).';
+      case 'code4':
+        return /^[A-Z]{4}$/.test(v.toUpperCase()) ? '' : 'Koda namena so štiri velike črke (npr. GDSV).';
+      case 'prefix':
+        if (v.length > (d.max || 8)) return 'Predpona je predolga (največ ' + (d.max || 8) + ' znakov).';
+        return /^[A-Za-zČŠŽčšž0-9-]+$/.test(v) ? '' : 'Predpona dovoli le črke, številke in vezaj.';
+      case 'int':
+        if (!Number.isInteger(Number(v))) return 'Vnesite celo število.';
+        return (Number(v) >= d.min && Number(v) <= d.max) ? '' : 'Vrednost mora biti med ' + d.min + ' in ' + d.max + '.';
+      case 'num':
+        if (!Number.isFinite(Number(v))) return 'Vnesite številko.';
+        if (Number(v) < d.min || Number(v) > d.max) return 'Vrednost mora biti med ' + d.min + ' in ' + d.max + '.';
+        return Math.round(Number(v) * 100) === Number(v) * 100 ? '' : 'Največ dve decimalki.';
+      default:
+        return v.length > (d.max || 200) ? 'Največ ' + (d.max || 200) + ' znakov.' : '';
+    }
+  }
+
+  return { DEMO_IBAN, DEFS, cleanIban, ibanOk, isDemoIban, checkValue };
+});
+
+/* ─── Roksal · Nastavitve (v3.41) ───────────────────────────────────────────
+   En zaslon za tisto, kar je bilo prej v kodi in okolju: podatki podjetja in
+   banke (gredo na vsak dokument in v UPN QR), številčenje dokumentov, prag
+   donosnosti naročila. Piše lahko le administrator; vsaka sprememba gre v
+   dejavnost. Kar še ni nastavljivo, je na dnu strani povedano — ne skrito.  */
+
+const SETTINGS_GROUPS = [
+  { g: 'company', title: 'Podjetje in banka', sub: 'Ti podatki so na ponudbah, računih, opominih, garancijah in v UPN QR kodi.' },
+  { g: 'numbering', title: 'Številčenje dokumentov', sub: 'Predlog številke, ki ga aplikacija ponudi pri novem dokumentu.' },
+  { g: 'money', title: 'Prag donosnosti naročila', sub: 'Opozorilo pri ponudbi, ne blokada: majhno naročilo nosi enako pripravo in pot kot veliko.' },
+];
+
+function settingsDefs() {
+  const d = (typeof window !== 'undefined' && window.ROKSAL_SETTINGS_DEFS) || {};
+  return d.DEFS || [];
+}
+function settingsMeta() {
+  const d = (typeof window !== 'undefined' && window.ROKSAL_SETTINGS_DEFS) || {};
+  return d;
+}
+function setVal(k, fallback) {
+  const v = (S.settings || {})[k];
+  return v === undefined || v === null || v === '' ? (fallback === undefined ? '' : fallback) : v;
+}
+function setNum(k) { return Number(String(setVal(k, '0')).replace(',', '.')) || 0; }
+
+// ── branje nastavitev (enkrat na sejo; prisiljeno ob vstopu na zaslon) ──────
+async function loadSettingsClient(force) {
+  if (S.settingsLoaded && !force) return S.settings || {};
+  try {
+    const r = await api('/settings');
+    S.settings = r.values || {};
+    S.settingsSources = r.sources || {};
+    S.settingsUpdated = r.updated || {};
+    S.ibanIsTest = !!r.ibanIsTest;
+    S.settingsLoaded = true;
+  } catch (e) {
+    // monter in okolja brez pravic: uporabi privzete vrednosti, brez motenja
+    if (!S.settings) {
+      S.settings = {};
+      settingsDefs().forEach((d) => { S.settings[d.k] = d.def; });
+    }
+  }
+  return S.settings || {};
+}
+
+// ── prag donosnosti: opozorilo, ki ga uporablja urejevalnik ponudbe ────────
+function minOrderEur() { return setNum('money.min_order_eur'); }
+function travelCostEur() { return setNum('money.travel_cost_eur'); }
+function minOrderBelow(total) {
+  const min = minOrderEur();
+  return min > 0 && Number(total || 0) > 0 && Number(total) < min;
+}
+// HTML opozorila pod seštevkom postavk (prazno = v redu ali izklopljeno)
+function minOrderWarningHtml(total) {
+  const min = minOrderEur();
+  if (!min || !(Number(total) > 0) || Number(total) >= min) return '';
+  const travel = travelCostEur();
+  const manjka = min - Number(total);
+  return `<div class="min-warn" role="status">
+    <b>Pod pragom ${money2(min)}:</b>
+    ${travel > 0
+      ? `priprava in pot (ocena ${money2(travel)}) pobereta ves dobiček tega posla — do praga manjka ${money2(manjka)}.`
+      : `naročilo ne pokrije priprave in poti — do praga manjka ${money2(manjka)}.`}
+    Dvigni ceno ali združi z drugim delom. <span class="sub">Prag je v Nastavitvah; to je opozorilo, ne blokada.</span>
+  </div>`;
+}
+
+// ── predlog številke z vrednostmi iz obrazca (pred shranjevanjem) ──────────
+function settingsPreviewNumber(kind, vals) {
+  const v = vals || S.settings || {};
+  const prefix = (kind === 'invoices' ? v['numbering.invoice_prefix'] : v['numbering.quote_prefix']) || (kind === 'invoices' ? 'RAČ' : 'PON');
+  const pad = Math.max(1, Math.min(6, Number(v['numbering.pad']) || 3));
+  const year = new Date().getFullYear();
+  const rows = S.data[kind] || [];
+  const nums = rows.map((r) => String(r.number || '').match(/(\d+)$/)).filter(Boolean).map((m) => Number(m[1]));
+  const next = (nums.length ? Math.max(...nums) : 0) + 1;
+  return `${prefix}-${year}-${String(next).padStart(pad, '0')}`;
+}
+
+// ── zaslon ────────────────────────────────────────────────────────────────
+async function renderNastavitve() {
+  const view = document.getElementById('view');
+  view.innerHTML = '<div class="card" style="padding:22px"><p class="sub">Berem nastavitve …</p></div>';
+  // predogled številčenja potrebuje obstoječe številke dokumentov
+  await Promise.all([loadResource('quotes').catch(() => {}), loadResource('invoices').catch(() => {})]);
+  const r = await api('/settings').catch((e) => ({ error: e.message }));
+  if (r.error) {
+    view.innerHTML = `<div class="card"><div class="empty" style="padding:30px">
+      <div class="ico-wrap">${icon('lock', 24)}</div>
+      <h4>Nastavitve niso na voljo</h4><p>${esc(r.error)}</p></div></div>`;
+    return;
+  }
+  S.settings = r.values || {};
+  S.settingsSources = r.sources || {};
+  S.settingsUpdated = r.updated || {};
+  S.settingsLoaded = true;
+  const meta = r.meta || settingsDefs();
+  const sources = r.sources || {};
+  const canWrite = can('settings', 'write');
+
+  const fieldHTML = (d) => {
+    const v = r.values[d.k] == null ? '' : String(r.values[d.k]);
+    const src = sources[d.k] || 'privzeto';
+    const srcBadge = src === 'nastavitve' ? ''
+      : `<span class="set-src" title="${src === 'okolje' ? 'vrednost iz spremenljivke okolja' : 'privzeta vrednost v kodi'}">${src === 'okolje' ? 'iz okolja' : 'privzeto'}</span>`;
+    if (d.type === 'bool') {
+      const on = String(v) === '1' || String(v) === 'true';
+      return `<label class="set-row"><span class="set-lab">${esc(d.label)} ${srcBadge}</span>
+        <input type="checkbox" data-set="${esc(d.k)}" ${on ? 'checked' : ''} ${canWrite ? '' : 'disabled'} />
+        <span class="sub">${esc(d.used || '')}</span></label>`;
+    }
+    const type = d.type === 'num' || d.type === 'int' ? 'number' : 'text';
+    const step = d.type === 'num' ? ' step="0.01"' : '';
+    const extra = d.type === 'int' ? ' min="' + d.min + '" max="' + d.max + '"' : '';
+    return `<div class="field">
+      <label for="set-${esc(d.k)}">${esc(d.label)} ${srcBadge}</label>
+      <input class="input" id="set-${esc(d.k)}" data-set="${esc(d.k)}" type="${type}"${step}${extra}
+        value="${esc(v)}" ${canWrite ? '' : 'disabled'} />
+      <div class="hint">${esc(d.used || '')}${d.env ? ` · okolje: <code>${esc(d.env)}</code>` : ''}</div>
+    </div>`;
+  };
+
+  const sections = SETTINGS_GROUPS.map((g) => {
+    const fields = meta.filter((d) => d.g === g.g);
+    if (!fields.length) return '';
+    const inner = fields.map(fieldHTML).join('');
+    return `<div class="card" style="margin-bottom:14px">
+      <div class="card-head" style="padding:16px 18px 0"><div><h3>${esc(g.title)}</h3><p class="sub">${esc(g.sub)}</p></div></div>
+      <div class="card-body set-grid">${inner}</div>
+    </div>`;
+  }).join('');
+
+  const upd = r.updated && r.updated.at
+    ? `Nazadnje spremenjeno ${esc(String(r.updated.at).replace('T', ' ').slice(0, 16))}${r.updated.by ? ' (' + esc(r.updated.by) + ')' : ''}.`
+    : 'Od v3.41 naprej so te vrednosti v bazi; prej so bile v kodi in okolju.';
+
+  view.innerHTML = `
+    <div class="page-head">
+      <div><h2>Nastavitve</h2>
+        <p>Podatki, ki gredo na vsak dokument, številčenje in prag donosnosti. ${canWrite ? '' : 'Spreminja jih lahko le administrator.'}</p></div>
+      <div class="actions">
+        ${canWrite ? `<button class="btn btn-primary" id="set-save">${icon('check', 15)} Shrani nastavitve</button>` : ''}
+      </div>
+    </div>
+    ${r.ibanIsTest ? `<div class="notice" style="border-color:#f3d6a8;background:#fff8ec;color:#8a5a00;margin-bottom:14px">
+      <div><b>Preizkusni IBAN.</b> Dokler v polju IBAN ni pravega računa, dokumenti in UPN QR koda nosijo opozorilo
+      »Preizkusni IBAN — koda ni za pravo plačilo.« Vnesite IBAN iz pogodbe z banko (preveri se kontrolna številka).</div></div>` : ''}
+    ${sections}
+    <div class="card" style="margin-bottom:14px">
+      <div class="card-head" style="padding:16px 18px 0"><div><h3>Predogled številčenja</h3>
+        <p class="sub">Kaj bo aplikacija predlagala pri naslednjem dokumentu — s trenutnimi vrednostmi v obrazcu.</p></div></div>
+      <div class="card-body"><div class="set-prev">
+        <div><span class="sub">Naslednja ponudba</span><b id="set-prev-q">${esc(settingsPreviewNumber('quotes'))}</b></div>
+        <div><span class="sub">Naslednji račun</span><b id="set-prev-i">${esc(settingsPreviewNumber('invoices'))}</b></div>
+      </div></div>
+    </div>
+    <div class="card">
+      <div class="card-head" style="padding:16px 18px 0"><div><h3>Kaj še ni nastavljivo</h3>
+        <p class="sub">Povedano zato, da ne bi kdo iskal po nastavitvah — te stvari so še vedno v kodi.</p></div></div>
+      <div class="card-body">
+        <ul class="set-list">
+          <li><b>Plačilni rok</b> se vpiše na vsakem računu posebej; <b>tri stopnje opomnikov</b> (−3, +3, +14 dni) so del postopka in se ne spreminjajo po dokumentu.</li>
+          <li><b>Standardna besedila</b> na ponudbi in računu so v kodi (<code>server.js</code>); urejanje besedil je predvideno v naslednji različici.</li>
+          <li><b>Urne postavke ekip</b> se urejajo tam, kjer se uporabljajo — v <a href="#/margins">Čas in marža → Urne postavke</a>.</li>
+          <li><b>Cene materiala</b> so v <a href="#/materials">Skladišču</a>, ne v nastavitvah.</li>
+        </ul>
+        <p class="sub" style="margin-top:10px">${upd}</p>
+      </div>
+    </div>`;
+
+  if (!canWrite) return;
+  const readDraft = () => {
+    const out = {};
+    view.querySelectorAll('[data-set]').forEach((el) => {
+      out[el.dataset.set] = el.type === 'checkbox' ? (el.checked ? '1' : '0') : el.value;
+    });
+    return out;
+  };
+  const refreshPreview = () => {
+    const v = readDraft();
+    const q = document.getElementById('set-prev-q');
+    const i = document.getElementById('set-prev-i');
+    if (q) q.textContent = settingsPreviewNumber('quotes', v);
+    if (i) i.textContent = settingsPreviewNumber('invoices', v);
+  };
+  view.querySelectorAll('[data-set]').forEach((el) => el.addEventListener('input', refreshPreview));
+  const saveBtn = document.getElementById('set-save');
+  saveBtn.addEventListener('click', async () => {
+    saveBtn.disabled = true;
+    saveBtn.textContent = 'Shranjujem …';
+    try {
+      const res = await api('/settings', { method: 'PUT', body: { values: readDraft() } });
+      S.settings = res.values || S.settings;
+      S.settingsSources = null;
+      await loadSettingsClient(true);
+      toast(res.changed && res.changed.length
+        ? `Nastavitve shranjene (${res.changed.length} ${res.changed.length === 1 ? 'sprememba' : res.changed.length === 2 ? 'spremembi' : 'spremembe'}).`
+        : 'Nastavitve so shranjene — vrednosti se niso spremenile.');
+      await renderNastavitve();
+    } catch (e) {
+      toast(e.message, 'err');
+      saveBtn.disabled = false;
+      saveBtn.textContent = 'Shrani nastavitve';
+    }
+  });
+}
+
 /* ─── Roksal · aplikacija (vanilla JS SPA) ────────────────────────────────── */
 'use strict';
 
@@ -13151,7 +13534,7 @@ const store = {
 };
 
 // ── stanje ───────────────────────────────────────────────────────────────────
-const APP_VERSION = 'v3.40.0';
+const APP_VERSION = 'v3.41.0';
 
 const S = {
   token: store.get('roksal_token') || null,
@@ -13192,6 +13575,7 @@ const STATUS = {
 
 // ── ikone ────────────────────────────────────────────────────────────────────
 const ICONS = {
+  gear: '<circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.6 8.6a1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
   grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/>',
   folder: '<path d="M4 7a2 2 0 0 1 2-2h3l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/>',
   users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
@@ -13878,6 +14262,7 @@ const POLICY = {
   suppliers: { read: ['admin', 'prodaja', 'racunovodja'], write: ['admin', 'prodaja'] },
   purchase_orders: { read: ['admin', 'prodaja', 'racunovodja'], write: ['admin', 'prodaja'] },
   activity: { read: ['admin', 'prodaja', 'racunovodja', 'monter'], write: [] },
+  settings: { read: ['admin', 'prodaja', 'racunovodja'], write: ['admin'] },
 };
 // monter zalogo popravi (PATCH /adjust), materiala pa ne ustvari, uredi ali izbriše
 const NARROW = {
@@ -13927,10 +14312,11 @@ const NAV = [
   { key: 'orders', label: 'Naročilnice', icon: 'cart' },
   { key: 'invoices', label: 'Računi', icon: 'receipt' },
   { key: 'obvestila', label: 'Obvestila', icon: 'bell' },
+  { key: 'nastavitve', label: 'Nastavitve', icon: 'gear' },
 ];
 const NAV_ROLE = {
   monter: ['dan', 'monter', 'capture', 'sketch', 'forms', 'montaza', 'garancija', 'garancije', 'schedule', 'planer', 'materials', 'dashboard'],
-  racunovodja: ['dashboard', 'projects', 'clients', 'quotes', 'schedule', 'planer', 'margins', 'materials', 'orders', 'invoices'],
+  racunovodja: ['dashboard', 'projects', 'clients', 'quotes', 'schedule', 'planer', 'margins', 'materials', 'orders', 'invoices', 'nastavitve'],
 };
 function navForRole() {
   const role = (S.user && S.user.role) || 'prodaja';
@@ -14521,6 +14907,7 @@ const ROUTE_VIEWS = {
   orders: () => (typeof renderOrders === 'function' ? renderOrders() : missingModule('orders.js')),
   invoices: async () => { await renderListPage(INVOICE_CFG); if (typeof addAccountingButton === 'function') addAccountingButton(); },
   obvestila: () => (typeof renderObvestila === 'function' ? renderObvestila() : missingModule('obvestila.js')),
+  nastavitve: () => (typeof renderNastavitve === 'function' ? renderNastavitve() : missingModule('settings.js')),
 };
 const CRUMBS = {
   dan: 'Moj dan — kaj me čaka na terenu',
@@ -14534,6 +14921,7 @@ const CRUMBS = {
   garancija: 'Garancijski list in navodila za vzdrževanje — za stranko',
   garancije: 'Garancijske prijave strank — GL- številka, fotografije, rešitev',
   obvestila: 'Obvestila — kaj je stranka prejela in kaj je treba poslati znova',
+  nastavitve: 'Nastavitve — podjetje in banka, številčenje, prag donosnosti',
 };
 
 function currentRoute() {
@@ -14590,6 +14978,7 @@ async function boot() {
     S.user = await api('/auth/me');
   }
   buildShell();
+  if (typeof loadSettingsClient === 'function') loadSettingsClient().catch(() => {});
   loadResource('clients').catch(() => {});
   loadResource('projects').catch(() => {});
   if (!location.hash || location.hash === '#/login') {
@@ -14891,14 +15280,22 @@ function emptyState(ic, title, text, btn, id = '') {
 }
 
 // ── konfiguracije ────────────────────────────────────────────────────────────
+// v3.41: predpona in širina številke sta nastavljivi (Nastavitve → Številčenje).
+// Brez nastavitev ostane staro vedenje: PON-2026-017.
 function nextNumber(endpoint, prefix) {
   const year = new Date().getFullYear();
-  const nums = (S.data[endpoint] || [])
+  const st = S.settings || {};
+  const isInv = endpoint === 'invoices';
+  const pre = (isInv ? st['numbering.invoice_prefix'] : st['numbering.quote_prefix']) || prefix;
+  const pad = Math.max(1, Math.min(6, Number(st['numbering.pad']) || 3));
+  const yearly = String(st['numbering.yearly'] == null ? '1' : st['numbering.yearly']) !== '0';
+  const rows = (S.data[endpoint] || []).filter((r) => !yearly || String(r.number || '').includes('-' + year + '-'));
+  const nums = rows
     .map((r) => String(r.number || '').match(/(\d+)$/))
     .filter(Boolean)
     .map((m) => Number(m[1]));
   const next = (nums.length ? Math.max(...nums) : 0) + 1;
-  return `${prefix}-${year}-${String(next).padStart(3, '0')}`;
+  return `${pre}-${year}-${String(next).padStart(pad, '0')}`;
 }
 
 const clientOptions = () => (S.data.clients || []).map((c) => ({ value: c.id, label: c.name }));
@@ -15009,7 +15406,10 @@ const QUOTE_CFG = {
          <div class="sub">${esc((r.accepted_by || '').slice(0, 22))}</div>`
       : r.status === 'sprejeto' ? '<span class="muted" title="potrjeno brez spletne sledi">po dogovoru</span>'
       : (r.viewed_at ? '<span class="muted">odprta</span>' : '<span class="muted">—</span>') },
-    { label: 'Znesek', cls: 'num', render: (r) => `<div class="strong">${money2(r.total)}</div>` },
+    { label: 'Znesek', cls: 'num', render: (r) => {
+      const below = typeof minOrderBelow === 'function' && minOrderBelow(r.total);
+      return `<div class="strong">${money2(r.total)}</div>${below ? `<div class="sub" style="color:#b45309">pod pragom ${money2(minOrderEur())}</div>` : ''}`;
+    } },
   ],
 };
 
@@ -16009,6 +16409,7 @@ function fieldHTML(f, row, prefill) {
         <div class="items-head"><span>Opis</span><span>Kol.</span><span>Enota</span><span style="text-align:right">Cena</span><span></span></div>
         <div id="items-rows"></div>
         <div class="items-total"><span>Skupaj</span><b id="items-total">0,00 €</b></div>
+        <div id="items-warn"></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button type="button" class="add-item" id="add-item">${icon('plus', 14)} Dodaj postavko</button>
           <button type="button" class="add-item" id="add-section">${icon('layers', 14)} Dodaj razdelek</button>
@@ -16116,6 +16517,9 @@ function initItemsEditor(root, items) {
       r.querySelector('.amt').textContent = money2(amt);
     });
     totalEl.textContent = money2(t);
+    // v3.41: prag donosnosti — opozorilo, ne blokada (nastavitev v Nastavitvah)
+    const warnEl = root.querySelector('#items-warn');
+    if (warnEl) warnEl.innerHTML = (typeof minOrderWarningHtml === 'function') ? minOrderWarningHtml(t) : '';
   };
 
   const addRow = (item = {}) => {
@@ -16984,6 +17388,10 @@ async function openDigestSend() {
         '<td><div class="strong">' + esc(p.title) + '</div><div class="sub">' + esc(cname) +
           ' · ' + esc(r.source) + (r.running ? ' · <span class="mg-run">● v teku</span>' : '') +
           (!r.materialOnQuote ? ' · <span class="muted" title="Naročilo še nima ponudbe z nabavnimi cenami — material ni zajet v izračunu">brez nabavnih cen</span>' : '') +
+          // v3.41: ista meja kot pri ponudbi — po opravljenem delu se vidi, ali je bila pod pragom
+          (typeof minOrderBelow === 'function' && minOrderBelow(r.revenue)
+            ? ' · <span class="mg-low" title="Vrednost naročila je pod pragom donosnosti iz Nastavitev">pod pragom ' + money2(minOrderEur()) + '</span>'
+            : '') +
           '</div></td>' +
         '<td class="num">' + money2(r.revenue) + '</td>' +
         '<td class="num">' + (r.materialOnQuote ? money2(r.material) : '<span class="muted">—</span>') + '</td>' +

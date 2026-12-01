@@ -328,6 +328,14 @@ CREATE TABLE IF NOT EXISTS time_entries (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- v3.41: nastavitve (podatki podjetja, številčenje dokumentov, prag donosnosti)
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL DEFAULT '',
+  updated_by TEXT NOT NULL DEFAULT ''
+);
+
 CREATE TABLE IF NOT EXISTS crew_rates (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL UNIQUE,
@@ -1264,6 +1272,16 @@ function seedReturns() {
     console.log('✓ Demo vračilo materiala (čaka na knjiženje)');
   } catch (e) { console.warn('demo vračilo materiala:', e.message); }
 }
+
+// migracija v3.41: nastavitve (starejše baze tabele še nimajo)
+try {
+  db.exec(`CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL DEFAULT '',
+    updated_by TEXT NOT NULL DEFAULT ''
+  )`);
+} catch (e) { console.error('migracija v3.41:', e.message); }
 
 // migracija v3.40: nespremenljiv posnetek izračuna ob izdaji (izvoz za delavnico
 // bere posnetek, ne živih podatkov — cene se medtem lahko spremenijo)

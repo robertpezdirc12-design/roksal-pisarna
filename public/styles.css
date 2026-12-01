@@ -1757,3 +1757,20 @@ body.touch-big .day-outbox { font-size: 15px; padding: 14px 16px; }
 .tbl th { font-size:10.5px; text-transform:uppercase; letter-spacing:.05em; color:var(--mut); }
 .tbl td.num, .tbl th.num { text-align:right; font-variant-numeric:tabular-nums; }
 @media (max-width: 640px) { .stmt-kpi { grid-template-columns:1fr 1fr; } }
+
+/* v3.41: prag donosnosti (opozorilo pod seštevkom postavk) in zaslon Nastavitve */
+.min-warn { margin: 10px 0 4px; padding: 10px 12px; border-radius: 9px; font-size: 12.5px; line-height: 1.5;
+  background: #fff8ec; border: 1px solid #f0dcb4; color: #7c4a03; }
+.min-warn b { color: #92400e; }
+.min-warn .sub { color: #a16207; }
+.set-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px 18px; padding: 16px 18px 18px; }
+.set-grid .field { margin: 0; }
+.set-src { font-size: 10.5px; text-transform: uppercase; letter-spacing: .04em; color: #a8a29a;
+  border: 1px solid var(--line); border-radius: 999px; padding: 1px 6px; margin-left: 4px; font-weight: 600; }
+.set-row { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; }
+.set-row .set-lab { font-size: 12.5px; font-weight: 600; color: var(--ink); }
+.set-row .sub { grid-column: 1 / -1; }
+.set-prev { display: flex; gap: 34px; flex-wrap: wrap; padding: 4px 2px; }
+.set-prev b { display: block; font-size: 17px; letter-spacing: -.3px; font-variant-numeric: tabular-nums; }
+.set-list { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.65; color: var(--ink-2); }
+.set-list li { margin-bottom: 4px; }

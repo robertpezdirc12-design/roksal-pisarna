@@ -12,7 +12,7 @@ const store = {
 };
 
 // ── stanje ───────────────────────────────────────────────────────────────────
-const APP_VERSION = 'v3.40.0';
+const APP_VERSION = 'v3.41.0';
 
 const S = {
   token: store.get('roksal_token') || null,
@@ -53,6 +53,7 @@ const STATUS = {
 
 // ── ikone ────────────────────────────────────────────────────────────────────
 const ICONS = {
+  gear: '<circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.6 8.6a1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
   grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/>',
   folder: '<path d="M4 7a2 2 0 0 1 2-2h3l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/>',
   users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
@@ -739,6 +740,7 @@ const POLICY = {
   suppliers: { read: ['admin', 'prodaja', 'racunovodja'], write: ['admin', 'prodaja'] },
   purchase_orders: { read: ['admin', 'prodaja', 'racunovodja'], write: ['admin', 'prodaja'] },
   activity: { read: ['admin', 'prodaja', 'racunovodja', 'monter'], write: [] },
+  settings: { read: ['admin', 'prodaja', 'racunovodja'], write: ['admin'] },
 };
 // monter zalogo popravi (PATCH /adjust), materiala pa ne ustvari, uredi ali izbriše
 const NARROW = {
@@ -788,10 +790,11 @@ const NAV = [
   { key: 'orders', label: 'Naročilnice', icon: 'cart' },
   { key: 'invoices', label: 'Računi', icon: 'receipt' },
   { key: 'obvestila', label: 'Obvestila', icon: 'bell' },
+  { key: 'nastavitve', label: 'Nastavitve', icon: 'gear' },
 ];
 const NAV_ROLE = {
   monter: ['dan', 'monter', 'capture', 'sketch', 'forms', 'montaza', 'garancija', 'garancije', 'schedule', 'planer', 'materials', 'dashboard'],
-  racunovodja: ['dashboard', 'projects', 'clients', 'quotes', 'schedule', 'planer', 'margins', 'materials', 'orders', 'invoices'],
+  racunovodja: ['dashboard', 'projects', 'clients', 'quotes', 'schedule', 'planer', 'margins', 'materials', 'orders', 'invoices', 'nastavitve'],
 };
 function navForRole() {
   const role = (S.user && S.user.role) || 'prodaja';
@@ -1382,6 +1385,7 @@ const ROUTE_VIEWS = {
   orders: () => (typeof renderOrders === 'function' ? renderOrders() : missingModule('orders.js')),
   invoices: async () => { await renderListPage(INVOICE_CFG); if (typeof addAccountingButton === 'function') addAccountingButton(); },
   obvestila: () => (typeof renderObvestila === 'function' ? renderObvestila() : missingModule('obvestila.js')),
+  nastavitve: () => (typeof renderNastavitve === 'function' ? renderNastavitve() : missingModule('settings.js')),
 };
 const CRUMBS = {
   dan: 'Moj dan — kaj me čaka na terenu',
@@ -1395,6 +1399,7 @@ const CRUMBS = {
   garancija: 'Garancijski list in navodila za vzdrževanje — za stranko',
   garancije: 'Garancijske prijave strank — GL- številka, fotografije, rešitev',
   obvestila: 'Obvestila — kaj je stranka prejela in kaj je treba poslati znova',
+  nastavitve: 'Nastavitve — podjetje in banka, številčenje, prag donosnosti',
 };
 
 function currentRoute() {
@@ -1451,6 +1456,7 @@ async function boot() {
     S.user = await api('/auth/me');
   }
   buildShell();
+  if (typeof loadSettingsClient === 'function') loadSettingsClient().catch(() => {});
   loadResource('clients').catch(() => {});
   loadResource('projects').catch(() => {});
   if (!location.hash || location.hash === '#/login') {
@@ -1752,14 +1758,22 @@ function emptyState(ic, title, text, btn, id = '') {
 }
 
 // ── konfiguracije ────────────────────────────────────────────────────────────
+// v3.41: predpona in širina številke sta nastavljivi (Nastavitve → Številčenje).
+// Brez nastavitev ostane staro vedenje: PON-2026-017.
 function nextNumber(endpoint, prefix) {
   const year = new Date().getFullYear();
-  const nums = (S.data[endpoint] || [])
+  const st = S.settings || {};
+  const isInv = endpoint === 'invoices';
+  const pre = (isInv ? st['numbering.invoice_prefix'] : st['numbering.quote_prefix']) || prefix;
+  const pad = Math.max(1, Math.min(6, Number(st['numbering.pad']) || 3));
+  const yearly = String(st['numbering.yearly'] == null ? '1' : st['numbering.yearly']) !== '0';
+  const rows = (S.data[endpoint] || []).filter((r) => !yearly || String(r.number || '').includes('-' + year + '-'));
+  const nums = rows
     .map((r) => String(r.number || '').match(/(\d+)$/))
     .filter(Boolean)
     .map((m) => Number(m[1]));
   const next = (nums.length ? Math.max(...nums) : 0) + 1;
-  return `${prefix}-${year}-${String(next).padStart(3, '0')}`;
+  return `${pre}-${year}-${String(next).padStart(pad, '0')}`;
 }
 
 const clientOptions = () => (S.data.clients || []).map((c) => ({ value: c.id, label: c.name }));
@@ -1870,7 +1884,10 @@ const QUOTE_CFG = {
          <div class="sub">${esc((r.accepted_by || '').slice(0, 22))}</div>`
       : r.status === 'sprejeto' ? '<span class="muted" title="potrjeno brez spletne sledi">po dogovoru</span>'
       : (r.viewed_at ? '<span class="muted">odprta</span>' : '<span class="muted">—</span>') },
-    { label: 'Znesek', cls: 'num', render: (r) => `<div class="strong">${money2(r.total)}</div>` },
+    { label: 'Znesek', cls: 'num', render: (r) => {
+      const below = typeof minOrderBelow === 'function' && minOrderBelow(r.total);
+      return `<div class="strong">${money2(r.total)}</div>${below ? `<div class="sub" style="color:#b45309">pod pragom ${money2(minOrderEur())}</div>` : ''}`;
+    } },
   ],
 };
 
@@ -2870,6 +2887,7 @@ function fieldHTML(f, row, prefill) {
         <div class="items-head"><span>Opis</span><span>Kol.</span><span>Enota</span><span style="text-align:right">Cena</span><span></span></div>
         <div id="items-rows"></div>
         <div class="items-total"><span>Skupaj</span><b id="items-total">0,00 €</b></div>
+        <div id="items-warn"></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button type="button" class="add-item" id="add-item">${icon('plus', 14)} Dodaj postavko</button>
           <button type="button" class="add-item" id="add-section">${icon('layers', 14)} Dodaj razdelek</button>
@@ -2977,6 +2995,9 @@ function initItemsEditor(root, items) {
       r.querySelector('.amt').textContent = money2(amt);
     });
     totalEl.textContent = money2(t);
+    // v3.41: prag donosnosti — opozorilo, ne blokada (nastavitev v Nastavitvah)
+    const warnEl = root.querySelector('#items-warn');
+    if (warnEl) warnEl.innerHTML = (typeof minOrderWarningHtml === 'function') ? minOrderWarningHtml(t) : '';
   };
 
   const addRow = (item = {}) => {

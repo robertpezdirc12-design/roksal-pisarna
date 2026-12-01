@@ -123,6 +123,10 @@
         '<td><div class="strong">' + esc(p.title) + '</div><div class="sub">' + esc(cname) +
           ' · ' + esc(r.source) + (r.running ? ' · <span class="mg-run">● v teku</span>' : '') +
           (!r.materialOnQuote ? ' · <span class="muted" title="Naročilo še nima ponudbe z nabavnimi cenami — material ni zajet v izračunu">brez nabavnih cen</span>' : '') +
+          // v3.41: ista meja kot pri ponudbi — po opravljenem delu se vidi, ali je bila pod pragom
+          (typeof minOrderBelow === 'function' && minOrderBelow(r.revenue)
+            ? ' · <span class="mg-low" title="Vrednost naročila je pod pragom donosnosti iz Nastavitev">pod pragom ' + money2(minOrderEur()) + '</span>'
+            : '') +
           '</div></td>' +
         '<td class="num">' + money2(r.revenue) + '</td>' +
         '<td class="num">' + (r.materialOnQuote ? money2(r.material) : '<span class="muted">—</span>') + '</td>' +

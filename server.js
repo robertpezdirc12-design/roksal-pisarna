@@ -5,6 +5,7 @@ const bcrypt = require('bcryptjs');
 const path = require('path');
 const crypto = require('crypto');
 const db = require('./store');
+const settings = require('./settings');
 
 // ── dostop do baze (počaka — deluje enako s SQLite in s PostgreSQL/Neon) ────
 const dbq = {
@@ -71,7 +72,10 @@ async function logActivity(user, text) {
   await dbq.run('INSERT INTO activity (user_name, text, created_at) VALUES (?,?,?)', user?.name || '', text, now);
 }
 
-function auth(req, res, next) {
+async function auth(req, res, next) {
+  // v3.41: dokumenti (račun, opomin, UPN QR) berejo COMPANY sinhrono — zato
+  // poskrbimo, da so nastavitve prebrane, preden prva zahteva pride do njih
+  try { await settings.ready(); applyCompany(); } catch (e) { /* privzete vrednosti */ }
   const h = req.headers.authorization || '';
   // Prijavni žetoni ne sodijo v URL-je ali telo zahtevkov.
   const token = h.startsWith('Bearer ') ? h.slice(7) : null;
@@ -461,22 +465,31 @@ app.get('/api/search', auth, async (req, res) => {
 
 // ── generični CRUD ───────────────────────────────────────────────────────────
 // ── v3.37: podatki podjetja, lestvica opomnikov in prošnja za oceno ─────────
+// v3.41: podatki podjetja pridejo iz zaslona Nastavitve (tabela settings), še prej
+// pa iz okolja (COMPANY_*) in nazadnje iz privzetih vrednosti v settings.js.
+// Objekt ostane na istem mestu, ker ga brskalnik dokumentov bere sinhrono.
 const COMPANY = {
   name: 'Roksal d.o.o.',
   address: 'Ljubljanska cesta 24, Kranj',
-  // v3.39: UPN QR potrebuje ulico in kraj ločeno (polji 18 in 19)
-  street: process.env.COMPANY_STREET || 'Ljubljanska cesta 24',
-  city: process.env.COMPANY_CITY || '4000 Kranj',
-  phone: '04 201 55 20',
-  email: 'info@roksal.si',
-  bank: process.env.COMPANY_BANK || 'A Banka d.d.',
-  // Preizkusni IBAN, ki prestane kontrolno številko (mod 97), da je UPN QR v demu
-  // berljiv. Ni pravi račun — zato ga dokument tudi označi. V produkciji ga zamenja
-  // COMPANY_IBAN v okolju.
-  iban: process.env.COMPANY_IBAN || 'SI52 2633 0001 2345 678',
-  ibanIsTest: !process.env.COMPANY_IBAN,
-  purposeCode: process.env.COMPANY_PURPOSE_CODE || 'GDSV',
+  street: '', city: '', phone: '', email: '', bank: '', iban: '', purposeCode: '',
+  ibanIsTest: true,
 };
+function applyCompany() {
+  const v = settings.values();
+  COMPANY.name = v['company.name'];
+  COMPANY.street = v['company.street'];
+  COMPANY.city = v['company.city'];
+  COMPANY.address = `${v['company.street']}, ${v['company.city']}`;
+  COMPANY.phone = v['company.phone'];
+  COMPANY.email = v['company.email'];
+  COMPANY.bank = v['company.bank'];
+  COMPANY.iban = v['company.iban'];
+  COMPANY.purposeCode = String(v['company.purpose_code'] || '').toUpperCase();
+  COMPANY.ibanIsTest = settings.isDemoIban(v['company.iban']);
+  return COMPANY;
+}
+applyCompany();            // privzete vrednosti, da je objekt uporaben takoj
+settings.ready().then(applyCompany);   // in prave, ko so prebrane iz baze
 const REVIEW_URL = () => String(process.env.GOOGLE_REVIEW_URL || '').trim();
 // Tri stopnje opomnikov: 3 dni pred rokom, 3 dni po roku, 14 dni po roku.
 // Vsaka stopnja se pošlje enkrat; plačilo ustavi vse nadaljnje.
@@ -2580,7 +2593,43 @@ app.post('/api/invoices/:id/pay', auth, guard('invoices', 'write'), async (req, 
 
 // ── v3.37: opomnik za račun po lestvici (P1-3) ───────────────────────────────
 app.get('/api/finance/config', auth, async (req, res) => {
-  res.json({ review_url: REVIEW_URL(), company: COMPANY, dunning: INVOICE_DUNNING });
+  res.json({ review_url: REVIEW_URL(), company: COMPANY, dunning: INVOICE_DUNNING, ibanIsTest: COMPANY.ibanIsTest });
+});
+
+// ─── v3.41: nastavitve (podjetje, bančni podatki, številčenje, prag donosnosti) ─
+// Berejo jih pisarna in računovodstvo; piše jih le administrator (podatki gredo
+// na vsak dokument, zato ne smejo biti predmet vsakdanjega klikanja).
+const SETTINGS_READ = ['admin', 'prodaja', 'racunovodja'];
+app.get('/api/settings', auth, async (req, res) => {
+  if (!SETTINGS_READ.includes(req.user.role)) return res.status(403).json({ error: 'Za to vlogo ni dovoljenja.' });
+  await settings.refresh();
+  applyCompany();
+  res.json({
+    values: settings.values(),
+    sources: settings.sources(),
+    meta: settings.DEFS.map((d) => ({ k: d.k, g: d.g, label: d.label, type: d.type, min: d.min, max: d.max, env: d.env || '', def: d.def, used: d.used || '' })),
+    demoIban: settings.DEMO_IBAN,
+    ibanIsTest: COMPANY.ibanIsTest,
+    updated: settings.updated(),
+  });
+});
+app.put('/api/settings', auth, async (req, res) => {
+  if (req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Nastavitve lahko spreminja le administrator — podatki gredo na vsak dokument.' });
+  }
+  const body = (req.body && req.body.values) || req.body || {};
+  try {
+    const r = await settings.save(body, req.user);
+    applyCompany();
+    if (r.changed.length) {
+      const list = r.changed.map((c) => `${c.label} (${String(c.from) || '—'} → ${String(c.to) || '—'})`).join(', ');
+      await logActivity(req.user, `spremeni nastavitve: ${list}`);
+    }
+    res.json({ ok: true, changed: r.changed, values: settings.values(), updated: r.updated });
+  } catch (e) {
+    if (e && e.status === 400) return res.status(400).json({ error: e.message, errors: e.errors || [] });
+    throw e;
+  }
 });
 
 app.post('/api/invoices/:id/remind', auth, guard('invoices', 'write'), async (req, res) => {

@@ -120,6 +120,10 @@ const STATEMENTS = [
   `ALTER TABLE drawings ADD COLUMN IF NOT EXISTS issued_at text DEFAULT ''`,
   `ALTER TABLE drawings ADD COLUMN IF NOT EXISTS ready text DEFAULT ''`,
   `ALTER TABLE drawings ADD COLUMN IF NOT EXISTS snapshot text DEFAULT ''`,
+  // v3.41 — en zaslon nastavitev (podjetje/banka, številčenje, prag donosnosti)
+  `CREATE TABLE IF NOT EXISTS settings (
+    key text PRIMARY KEY, value text NOT NULL DEFAULT '',
+    updated_at text NOT NULL DEFAULT '', updated_by text NOT NULL DEFAULT '')`,
 ];
 
 (async () => {

@@ -233,6 +233,25 @@ const login = async (email) => (await call('/auth/login', { method: 'POST', body
   ok(qrAcc.status === 409, 'za sprejeto ponudbo opomnika ni (409)');
   await call('/quotes/' + spread.data.id, { method: 'DELETE', token: rok });
 
+  // v3.41: nastavitve (podjetje/banka, številčenje, prag donosnosti)
+  const st0 = await call('/settings', { token: rok });
+  ok(st0.status === 200 && st0.data.values && st0.data.meta.length >= 14, 'nastavitve: bere jih pisarna (' + st0.data.meta.length + ' polj)');
+  ok(st0.data.values['company.iban'] && st0.data.sources && 'company.iban' in st0.data.sources, 'nastavitve: pri vsakem polju piše, od kod je');
+  const stM = await call('/settings', { token: igor });
+  ok(stM.status === 403, 'nastavitve: monter jih ne bere (' + stM.status + ')');
+  const stP = await call('/settings', { method: 'PUT', token: petra, body: { values: { 'company.street': 'Testna 1' } } });
+  ok(stP.status === 403, 'nastavitve: pisanje je omejeno na administratorja (' + stP.status + ')');
+  const stBad = await call('/settings', { method: 'PUT', token: rok, body: { values: { 'company.iban': 'SI00 1111 2222' } } });
+  ok(stBad.status === 400 && /mod 97/.test(stBad.data.error || ''), 'nastavitve: IBAN se preveri (mod 97)');
+  const stPut = await call('/settings', { method: 'PUT', token: rok, body: { values: {
+    'company.street': 'Savska cesta 7', 'money.min_order_eur': '350', 'money.travel_cost_eur': '60' } } });
+  ok(stPut.status === 200 && stPut.data.changed.length === 3, 'nastavitve: sprememba se shrani (' + (stPut.data.changed || []).length + ')');
+  const fin2 = await call('/finance/config', { token: rok });
+  ok(fin2.data.company.street === 'Savska cesta 7', 'nastavitve: nov naslov gre na dokumente');
+  const stBack = await call('/settings', { method: 'PUT', token: rok, body: { values: {
+    'company.street': '', 'money.min_order_eur': '', 'money.travel_cost_eur': '' } } });
+  ok(stBack.status === 200, 'nastavitve: prazno polje vrne vrednost iz okolja/privzeto');
+
   // v3.39: pripravljenost za izdelavo + finance config (UPN QR)
   const fin = await call('/finance/config', { token: rok });
   ok(fin.status === 200 && !!fin.data.company && !!fin.data.company.iban, 'finance: podatki prejemnika za UPN QR');

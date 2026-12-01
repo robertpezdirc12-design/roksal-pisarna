@@ -228,6 +228,7 @@
     suppliers: { read: ['admin', 'prodaja', 'racunovodja'], write: ['admin', 'prodaja'] },
     purchase_orders: { read: ['admin', 'prodaja', 'racunovodja'], write: ['admin', 'prodaja'] },
     activity: { read: ['admin', 'prodaja', 'racunovodja', 'monter'], write: [] },
+    settings: { read: ['admin', 'prodaja', 'racunovodja'], write: ['admin'] },
   };
   const NARROW = {
   // monter zalogo popravi, strukture materiala ne ureja
@@ -306,6 +307,47 @@
       b.created_by = existing ? existing.created_by : USER.name;
     }
     return '';
+  }
+
+  // v3.41: nastavitve v demu (brez strežnika) — shranjene v telefonu, enaka polja
+  const SETTINGS_LS = 'roksal-nastavitve-v1';
+  DB.settings = DB.settings || {};
+  (function loadSettingsDemo() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(SETTINGS_LS) || 'null');
+      if (saved && typeof saved === 'object') DB.settings = saved;
+    } catch (e) {}
+  })();
+  function saveSettingsDemo() { try { localStorage.setItem(SETTINGS_LS, JSON.stringify(DB.settings)); } catch (e) {} }
+  function settingsDefsList() {
+    const m = (typeof window !== 'undefined' && window.ROKSAL_SETTINGS_DEFS) || {};
+    return m.DEFS || [];
+  }
+  function settingsValues() {
+    const out = {};
+    settingsDefsList().forEach((d) => {
+      const v = DB.settings[d.k];
+      out[d.k] = (v === undefined || v === null || String(v).trim() === '') ? d.def : v;
+    });
+    return out;
+  }
+  function settingsSources() {
+    const out = {};
+    settingsDefsList().forEach((d) => {
+      const v = DB.settings[d.k];
+      out[d.k] = (v === undefined || v === null || String(v).trim() === '') ? 'privzeto' : 'nastavitve';
+    });
+    return out;
+  }
+  function applyFinanceCompany() {
+    const v = settingsValues();
+    FINANCE_COMPANY.name = v['company.name'];
+    FINANCE_COMPANY.address = v['company.street'] + ', ' + v['company.city'];
+    FINANCE_COMPANY.phone = v['company.phone'];
+    FINANCE_COMPANY.email = v['company.email'];
+    FINANCE_COMPANY.bank = v['company.bank'];
+    FINANCE_COMPANY.iban = v['company.iban'];
+    return FINANCE_COMPANY;
   }
 
   // kode za »shrani in nadaljuj« preživijo osvežitev strani (demo brez strežnika)
@@ -738,8 +780,47 @@
       log('označi račun ' + inv.number + ' kot plačan');
       return [200, { ...inv, lateDays: Math.max(0, demoDueDays(inv)) }];
     }
+    if (parts[0] === 'settings' && !parts[1]) {
+      const READ = ['admin', 'prodaja', 'racunovodja'];
+      if (READ.indexOf(USER.role) < 0) return [403, { error: 'Za to vlogo ni dovoljenja.' }];
+      if (method === 'GET') {
+        const m = (typeof window !== 'undefined' && window.ROKSAL_SETTINGS_DEFS) || {};
+        return [200, {
+          values: settingsValues(), sources: settingsSources(),
+          meta: settingsDefsList().map((d) => ({ k: d.k, g: d.g, label: d.label, type: d.type, min: d.min, max: d.max, env: d.env || '', def: d.def, used: d.used || '' })),
+          demoIban: m.DEMO_IBAN || '', ibanIsTest: !DB.settings['company.iban'],
+          updated: { at: DB.settings.__updated_at || '', by: DB.settings.__updated_by || '' },
+        }];
+      }
+      if (method === 'PUT') {
+        if (USER.role !== 'admin') return [403, { error: 'Nastavitve lahko spreminja le administrator — podatki gredo na vsak dokument.' }];
+        const m = (typeof window !== 'undefined' && window.ROKSAL_SETTINGS_DEFS) || {};
+        const vals = (b && b.values) || b || {};
+        const errs = [];
+        settingsDefsList().forEach((d) => {
+          if (!(d.k in vals)) return;
+          const msg = (typeof m.checkValue === 'function') ? m.checkValue(d, vals[d.k]) : '';
+          if (msg) errs.push(d.label + ': ' + msg);
+        });
+        if (errs.length) return [400, { error: errs.join(' '), errors: errs }];
+        const before = settingsValues();
+        settingsDefsList().forEach((d) => {
+          if (!(d.k in vals)) return;
+          const v = String(vals[d.k] == null ? '' : vals[d.k]).trim();
+          if (v === '') delete DB.settings[d.k]; else DB.settings[d.k] = v;
+        });
+        DB.settings.__updated_at = now();
+        DB.settings.__updated_by = USER.name || '';
+        saveSettingsDemo();
+        const after = settingsValues();
+        const changed = settingsDefsList().filter((d) => (d.k in vals) && String(before[d.k]) !== String(after[d.k]))
+          .map((d) => ({ key: d.k, label: d.label, from: before[d.k], to: after[d.k] }));
+        if (changed.length) log('spremeni nastavitve: ' + changed.map((c) => c.label).join(', '));
+        return [200, { ok: true, changed, values: after, updated: { at: DB.settings.__updated_at, by: DB.settings.__updated_by } }];
+      }
+    }
     if (parts[0] === 'finance' && parts[1] === 'config') {
-      return [200, { review_url: '', company: FINANCE_COMPANY,
+      return [200, { review_url: '', company: applyFinanceCompany(),
         dunning: [{ level: 1, offset: -3, label: 'prijazen opomnik pred zapadlostjo' },
           { level: 2, offset: 3, label: 'prvi opomnik po zapadlosti' },
           { level: 3, offset: 14, label: 'drugo opozorilo' }] }];

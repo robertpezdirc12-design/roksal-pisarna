@@ -123,7 +123,11 @@ const prepare = (sql) => ({
   async run(...args) {
     let statement = sql;
     const isInsert = /^\s*insert\s/i.test(statement);
-    if (isInsert && !/returning/i.test(statement)) statement = statement + ' RETURNING id';
+    // RETURNING id doda le, kadar ga klicatelj ne določi sam IN tabela ni brez id
+    // (INSERT … ON CONFLICT je tipično za tabele s poslovnim ključem, npr. settings)
+    if (isInsert && !/returning/i.test(statement) && !/on\s+conflict/i.test(statement)) {
+      statement = statement + ' RETURNING id';
+    }
     const res = await query(statement, args);
     return {
       changes: res.rowCount || 0,

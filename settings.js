@@ -103,14 +103,18 @@ async function save(patch, user) {
       // prazno polje = vrni se na vrednost iz okolja oz. privzeto
       await dbq.run('DELETE FROM settings WHERE key=?', k);
     } else if (process.env.DATABASE_URL) {
+      // RETURNING key je tu zato, ker sloj PostgreSQL sicer sam doda »RETURNING id« —
+      // tabela settings pa stolpca id nima (v3.41, ulovljeno s pg-smoke na Neonu)
       await dbq.run(
         `INSERT INTO settings (key, value, updated_at, updated_by) VALUES (?,?,?,?)
-         ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=EXCLUDED.updated_at, updated_by=EXCLUDED.updated_by`,
+         ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=EXCLUDED.updated_at, updated_by=EXCLUDED.updated_by
+         RETURNING key`,
         k, clean[k], now, who);
     } else {
       await dbq.run(
         `INSERT INTO settings (key, value, updated_at, updated_by) VALUES (?,?,?,?)
-         ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at, updated_by=excluded.updated_by`,
+         ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at, updated_by=excluded.updated_by
+         RETURNING key`,
         k, clean[k], now, who);
     }
   }

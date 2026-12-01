@@ -75,7 +75,9 @@ function capDims() {
     height_cm: Number(CAP.height_cm) || S_.def.height,
     post_spacing: Number(CAP.post_spacing) || S_.def.post,
     board_w: Number(CAP.board_w) || 140,
-    board_gap: Number(CAP.board_gap) || 0,
+    // v3.55: prazno polje ni »reža 0« — vzame se privzetek za vrsto, sicer se
+    // model (in s tem razrez) tiho razlikuje od privzetka, ki ga kaže obrazec
+    board_gap: CAP.board_gap === '' || CAP.board_gap == null ? S_.def.gap : (Number(CAP.board_gap) || 0),
     board_dir: CAP.board_dir || 'vzdolz',
     post_size: CAP.system === 'ograja' ? 68 : 40,
   };

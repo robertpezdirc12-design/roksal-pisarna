@@ -5,6 +5,21 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.55.0 — 29. 11. 2026
+**Meritve: izračun se mora ujemati z risbo, razrezom in modelom — zdaj se tudi res.**
+
+Popravki so v istem vrstnem redu, kot jih človek na terenu sreča:
+
+- **Notranji koti (prej napačni).** Stranica je kazala *smer* (0°/90°/180°/270°), zato je pravokotnik imel kote 180/90/0/270, L-obris pa 180/0/270. Zdaj se računa **notranji kot pri oglišču**: pravokotnik `90 · 90 · 90 · 90°`, L-obris `90 · 90 · 90 · 270 · 90 · 90°` (vdolbina = 270°). Koti so tudi **vidni** — v urejevalniku pri vsaki stranici in na merilnem listu v vrstici »Obseg«.
+- **Pogled od strani ni več obseg.** Oris 18,0 × 1,1 m je pogled od strani; obseg je višino štel dvakrat in iz 18 m naredil **38,2 m ter 33 stebrov**. Nov `looksLikeElevation` tak oris prepozna in šteje **dolžino: 18 m, 16 stebrov** — enako kot model Delavnice (`wsCompute`). Tloris 18 × 10 m ostane obseg (56 m), ker se 1000 cm ne ujema z višino 110 cm. **Izrecna izbira uporabnika ima prednost** pred samodejno presojo (novi meritveni listi zato hranijo prazno izbiro `''`, ne vsiljenega `'obseg'`).
+- **Sklenjen obris ni več štel vogala dvakrat.** Ograja okoli terase 18 × 10 m ima **48 stebrov**, ne 49 — vogal pripada dvema stranicama in se šteje enkrat.
+- **Nosilci pri terasi = model.** Meritev je štela nosilce po globini (9 × 4 m = 36 m), model pa prečno na deske (**11 × 3 m = 33 m**) — kosovnica in list se nista ujemala. Zdaj se število in metrina nosilcev bereta iz istega modela, v opisu pa piše `11 × 3,00 m prečno`.
+- **Višina iz orisa.** Če višina ni vnesena, se za opis postavke vzame izmerjena višina orisa — `WPC ograja DP57, 110 cm`, ne več privzetih 100 cm.
+- **Merilni list A4 je usklajen sam s seboj.** Vrstica »Osnova količin« je kazala `obseg 38,20 m`, količine pa so bile izračunane po 18 m — zdaj piše `najdaljša stranica (18 m)`. Pri pogledu od strani se vrstica »Obseg« preimenuje v **»Dolžina × višina«** (18 m × 1,1 m). Pri lomljeni ograji risba označi, da prikazuje **stranico A**, in zraven napiše celotno ograjo (`po odsekih 8 m · 10 stebrov`), da se 4 stebri na risbi ne berejo kot 4 v ponudbi.
+- **List se prilega na A4.** Naslovni blok se je s 180 px visoko fotografijo in 9 vrsticami iztegnil **pod rob lista** (zadnja vrstica in noga sta bili odrezani); zdaj se višina bloka izračuna iz razpoložljivega prostora, noga lista pa je pod levim stolpcem.
+- **Zajem s terena:** prazno polje za režo med deskami ni več tiho »reža 0« — vzame se privzetek za vrsto (5 mm terasa, 8 mm ograja), ki ga obrazec tudi kaže.
+- **Preverjeno:** `tests/v355.test.js` (koti pravokotnik/L-obris, pogled od strani 18 m in 16 stebrov = model, izrecna izbira obsega, tloris 48 stebrov, nosilci 33 m = model, koti na listu, višina iz orisa, površine = `wsCompute` za 4 vrste, zajem = `wsCompute`), `pg-smoke` **152 ✔ / 0 ✘**. **Nobena risba se ne spremeni** — vseh 3 konstrukcij ima pred in po spremembi **enak SHA-256** scene (`e0cebe02…`, `72fb0e33…`, `d82a7520…`), `stale: false`.
+
 ## v3.54.0 — 29. 11. 2026
 **3D iz modela tudi tam, kjer ga stranka in pisarna res vidita: na strani za potrditev in v A4 ponudbi.**
 

@@ -2157,7 +2157,7 @@ app.get('/api/public/drawing/:token', async (req, res) => {
     project_title: proj ? proj.title : '',
     project_address: proj ? proj.address || '' : '',
     client_name: cli ? cli.name : '',
-    measurement: mm ? { title: mm.title, accuracy_pct: Number(mm.accuracy_pct) || 0, checked_at: mm.checked_at || '', length_basis: mm.length_basis || 'obseg' } : null,
+    measurement: mm ? { title: mm.title, accuracy_pct: Number(mm.accuracy_pct) || 0, checked_at: mm.checked_at || '', length_basis: mm.length_basis || '' } : null,
     valid: LOCKED.includes(String(d.status)) && !!d.issued_at,
   });
 });

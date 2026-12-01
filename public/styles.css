@@ -1421,6 +1421,9 @@ body.touch-big .day-outbox { font-size: 15px; padding: 14px 16px; }
 .basis-opts label.on { border-color: #c2740f; background: #fffaf1; box-shadow: inset 0 0 0 1px #f3c98b; }
 .basis-opts label b { font-variant-numeric: tabular-nums; }
 .basis-note, .check-empty { font-size: 12px; color: var(--muted); }
+/* v3.55: pojasnilo, kadar je oris prepoznan kot pogled od strani */
+.basis-auto { font-size: 12px; line-height: 1.45; color: #92400e; background: #fffaf1;
+  border: 1px solid #f3c98b; border-radius: 9px; padding: 7px 10px; }
 .check-chip { border: 1px dashed var(--line); background: #fff; border-radius: 999px; padding: 4px 10px;
   font-size: 12.5px; cursor: pointer; }
 .check-chip.on { border-style: solid; border-color: #c2740f; background: #fff7ea; color: #92400e; font-weight: 600; }

@@ -369,6 +369,32 @@ const login = async (email) => (await call('/auth/login', { method: 'POST', body
     ok(profMonter.status === 403, 'monter profilov in cen ne vidi (403)');
   }
 
+  // ── v3.47 (F3a): orodja nad modelom ───────────────────────────────────────
+  // Predogled, kosovnica in zgodovina so branje; uporabo preizkusimo le z
+  // neveljavnim vnosom, da na produkciji ne spremenimo nobene risbe.
+  if (first) {
+    const prev = await call('/cad/' + first.id + '/preview', { method: 'POST', token: rok, body: { tool: 'set_parameter', args: { field: 'length_cm', value: 99999 } } });
+    if (prev.status === 404) {
+      console.log('  · orodja nad modelom: te različice strežnik še nima (preskočeno)');
+    } else {
+      ok(prev.status === 200 && prev.data.valid === false, 'predogled zavrne nesmiselno mero');
+      ok((prev.data.errors || []).length > 0, 'zavrnitev pove razlog (' + (prev.data.errors ? prev.data.errors[0] : '—') + ')');
+      const prevOk = await call('/cad/' + first.id + '/preview', { method: 'POST', token: rok, body: { tool: 'set_parameter', args: { field: 'height_cm', value: 120 } } });
+      ok(prevOk.status === 200 && typeof prevOk.data.valid === 'boolean' && Array.isArray(prevOk.data.diff),
+        'predogled vrne razliko, nič ne zapiše');
+      const bom = await call('/cad/' + first.id + '/bom', { token: rok });
+      ok(bom.status === 200 && Array.isArray(bom.data.rows) && bom.data.rows.length > 0,
+        'kosovnica iz modela (' + (bom.data.rows ? bom.data.rows.length : 0) + ' vrstic · ' + (bom.data.total_eur || 0) + ' €)');
+      const hist = await call('/cad/' + first.id + '/tools', { token: rok });
+      ok(hist.status === 200 && Array.isArray(hist.data.items), 'zgodovina orodij je na voljo (' + (hist.data.items ? hist.data.items.length : 0) + ')');
+      const tMonter = await call('/cad/' + first.id + '/apply', { method: 'POST', token: igor, body: { tool: 'set_parameter', args: { field: 'height_cm', value: 120 } } });
+      ok(tMonter.status === 403, 'monter orodij ne uporablja (403)');
+      const after = await call('/cad/' + first.id, { token: rok });
+      ok(after.data.construction && bom.data.rev === after.data.construction.rev,
+        'predogled in kosovnica sta na reviziji modela (R' + (after.data.construction ? after.data.construction.rev : '?') + ')');
+    }
+  }
+
   console.log(`\n${fail ? '✘' : '✅'} ${pass} uspešnih, ${fail} neuspešnih`);
   process.exit(fail ? 1 : 0);
 })();

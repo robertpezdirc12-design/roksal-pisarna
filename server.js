@@ -1227,6 +1227,186 @@ app.get('/api/cad/:id/scene', auth, async (req, res) => {
 });
 
 // ponovna izgradnja modela iz risbe (za popravke po spremembi načrta)
+// ── v3.47 (F3a): orodja nad modelom ───────────────────────────────────────
+// Predogled / uporaba / razveljavitev. Vsa tri gredo skozi risbo (vir resnice),
+// nato se model zgradi znova — orodje ne piše neposredno v model, ker bi se
+// model in risba razšla.
+const cadTools = require('./cad/tools');
+
+const canCadWrite = (req, res) => ((req.user.role === 'admin' || req.user.role === 'prodaja')
+  ? true
+  : (res.status(403).json({ error: 'Za to vlogo ni dovoljenja.' }), false));
+
+async function profileMap() {
+  const rows = await dbq.all('SELECT * FROM profiles');
+  const map = {};
+  rows.forEach((r) => {
+    map[r.key] = {
+      code: r.code, name: r.name, family: r.family,
+      eur_m: r.eur_m == null ? null : Number(r.eur_m),
+      eur_kos: r.eur_kos == null ? null : Number(r.eur_kos),
+      stock_len_mm: r.stock_len_mm == null ? null : Number(r.stock_len_mm),
+      pack: r.pack == null ? null : Number(r.pack),
+    };
+  });
+  return map;
+}
+
+async function cadBuildModel(c) {
+  const drawing = await dbq.get('SELECT * FROM drawings WHERE id=?', c.drawing_id);
+  const built = canon.build(drawing);
+  const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
+  await dbq.run('UPDATE constructions SET hash=?, params_json=?, rev=?, status=?, updated_at=? WHERE id=?',
+    built.construction.hash, built.construction.params_json, built.construction.rev,
+    built.construction.status, now, c.id);
+  await dbq.run('DELETE FROM runs WHERE construction_id=?', c.id);
+  for (const r of built.runs) {
+    await dbq.run(
+      `INSERT INTO runs (construction_id, seq, label, length_mm, height_mm, angle_from_prev_deg, posts_count, step_mm, clear_panel_mm)
+       VALUES (?,?,?,?,?,?,?,?,?)`,
+      c.id, r.seq, r.label, r.length_mm, r.height_mm, r.angle_from_prev_deg, r.posts_count, r.step_mm, r.clear_panel_mm);
+  }
+  await dbq.run('DELETE FROM parts WHERE construction_id=?', c.id);
+  for (const p of built.parts) {
+    await dbq.run(
+      `INSERT INTO parts (construction_id, part_id, kind, profile_key, len_mm, qty, pos_json, origin, locked)
+       VALUES (?,?,?,?,?,?,?,?,?)`,
+      c.id, p.part_id, p.kind, p.profile_key, p.len_mm, p.qty, JSON.stringify(p.pos_json), p.origin, p.locked);
+  }
+  await dbq.run("UPDATE derived SET rev=?, hash=?, status='fresh', generated_at=? WHERE construction_id=? AND kind='drawing'",
+    built.construction.rev, built.construction.hash, now, c.id);
+  return built;
+}
+
+// orodje piše v risbo: nova revizija, razlog, razveljavitev potrditve izdelave
+async function writeDrawingFromTool(drawing, patch, note) {
+  const rev = (Number(drawing.rev) || 1) + 1;
+  const fields = ['system', 'length_cm', 'height_cm', 'post_spacing', 'post_size', 'board_w', 'board_gap', 'board_dir', 'segments'];
+  const sets = [];
+  const vals = [];
+  fields.forEach((f) => {
+    if (patch[f] !== undefined) { sets.push(`${f}=?`); vals.push(patch[f]); }
+  });
+  sets.push('rev=?', 'rev_note=?', "ready=''", "snapshot=''", "issued_at=''", 'updated_at=?');
+  vals.push(rev, note, new Date().toISOString().slice(0, 19).replace('T', ' '));
+  await dbq.run(`UPDATE drawings SET ${sets.join(', ')} WHERE id=?`, ...vals, drawing.id);
+  return dbq.get('SELECT * FROM drawings WHERE id=?', drawing.id);
+}
+
+app.post('/api/cad/:id/preview', auth, async (req, res) => {
+  if (!canCad(req, res)) return;
+  try {
+    const c = await dbq.get('SELECT * FROM constructions WHERE id=?', Number(req.params.id));
+    if (!c || !c.drawing_id) return res.status(404).json({ error: 'Te konstrukcije ni.' });
+    const drawing = await dbq.get('SELECT * FROM drawings WHERE id=?', c.drawing_id);
+    const out = cadTools.preview(drawing, String(req.body.tool || ''), req.body.args || {}, await profileMap());
+    res.json({ construction_id: c.id, drawing_id: drawing.id, base_rev: Number(drawing.rev) || 1, ...out });
+  } catch (e) {
+    res.status(500).json({ error: 'Predogleda ni bilo mogoče sestaviti: ' + e.message });
+  }
+});
+
+app.get('/api/cad/:id/bom', auth, async (req, res) => {
+  if (!canCad(req, res)) return;
+  try {
+    const c = await dbq.get('SELECT * FROM constructions WHERE id=?', Number(req.params.id));
+    if (!c) return res.status(404).json({ error: 'Te konstrukcije ni.' });
+    const parts = await dbq.all('SELECT part_id, kind, profile_key, len_mm, qty, pos_json FROM parts WHERE construction_id=?', c.id);
+    const bom = cadTools.bomOf(parts.map((p) => ({ ...p, pos: JSON.parse(p.pos_json || '{}') })), await profileMap());
+    res.json({ construction_id: c.id, rev: Number(c.rev), ...bom, generated_at: new Date().toISOString() });
+  } catch (e) {
+    res.status(500).json({ error: 'Kosovnice ni bilo mogoče sestaviti: ' + e.message });
+  }
+});
+
+app.post('/api/cad/:id/apply', auth, async (req, res) => {
+  if (!canCadWrite(req, res)) return;
+  try {
+    const c = await dbq.get('SELECT * FROM constructions WHERE id=?', Number(req.params.id));
+    if (!c || !c.drawing_id) return res.status(404).json({ error: 'Te konstrukcije ni.' });
+    const drawing = await dbq.get('SELECT * FROM drawings WHERE id=?', c.drawing_id);
+    if (req.body.base_rev !== undefined && Number(req.body.base_rev) !== (Number(drawing.rev) || 1)) {
+      return res.status(409).json({
+        error: `Risba se je medtem spremenila (R${drawing.rev}). Odprite predogled znova.`,
+        rev: Number(drawing.rev) || 1,
+      });
+    }
+    const tool = String(req.body.tool || '');
+    const args = req.body.args || {};
+    const applied = cadTools.applyToDrawing(drawing, tool, args);
+    if (applied.errors.length) return res.status(400).json({ errors: applied.errors, tool });
+    const before = { system: drawing.system, length_cm: drawing.length_cm, height_cm: drawing.height_cm,
+      post_spacing: drawing.post_spacing, post_size: drawing.post_size, board_w: drawing.board_w,
+      board_gap: drawing.board_gap, board_dir: drawing.board_dir, segments: drawing.segments };
+    const prev = cadTools.preview(drawing, tool, args, await profileMap());
+    const note = String(req.body.note || '').trim();
+    const after = await writeDrawingFromTool(drawing, applied.drawing, `orodje ${cadTools.TOOLS[tool].label}: ${note || applied.note}`);
+    const built = await cadBuildModel(c);
+    const ins = await dbq.run(
+      `INSERT INTO tool_runs (construction_id, drawing_id, tool, args_json, before_json, after_json, diff_json, status, origin, created_by)
+       VALUES (?,?,?,?,?,?,?,'applied',?,?)`,
+      c.id, drawing.id, tool, JSON.stringify(args), JSON.stringify(before), JSON.stringify(prev.after || {}),
+      JSON.stringify(prev.diff || []), String(req.body.origin || 'clovek'), req.user.name || req.user.email || '');
+    await logActivity(req.user, `orodje ${cadTools.TOOLS[tool].label} na načrtu »${drawing.title}«: ${applied.note}`);
+    res.json({
+      ok: true, tool, rev: Number(after.rev), drawing_id: drawing.id,
+      run_id: ins.lastInsertRowid == null ? null : Number(ins.lastInsertRowid),
+      diff: prev.diff, model: { parts: built.parts.length, hash: built.construction.hash },
+      note: applied.note,
+    });
+  } catch (e) {
+    res.status(500).json({ error: 'Orodja ni bilo mogoče uporabiti: ' + e.message });
+  }
+});
+
+app.post('/api/cad/:id/tool/:runId/undo', auth, async (req, res) => {
+  if (!canCadWrite(req, res)) return;
+  try {
+    const c = await dbq.get('SELECT * FROM constructions WHERE id=?', Number(req.params.id));
+    if (!c || !c.drawing_id) return res.status(404).json({ error: 'Te konstrukcije ni.' });
+    const run = await dbq.get('SELECT * FROM tool_runs WHERE id=? AND construction_id=?', Number(req.params.runId), c.id);
+    if (!run) return res.status(404).json({ error: 'Te uporabe orodja ni.' });
+    if (run.status !== 'applied') return res.status(409).json({ error: 'Ta korak je že razveljavljen.' });
+    const drawing = await dbq.get('SELECT * FROM drawings WHERE id=?', c.drawing_id);
+    const before = JSON.parse(run.before_json || '{}');
+    const patch = {};
+    ['system', 'length_cm', 'height_cm', 'post_spacing', 'post_size', 'board_w', 'board_gap', 'board_dir', 'segments']
+      .forEach((f) => { if (before[f] !== undefined) patch[f] = before[f]; });
+    const after = await writeDrawingFromTool(drawing, patch, `razveljavitev orodja ${run.tool} (korak ${run.id})`);
+    const built = await cadBuildModel(c);
+    const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
+    await dbq.run("UPDATE tool_runs SET status='undone', undone_at=? WHERE id=?", now, run.id);
+    await dbq.run(
+      `INSERT INTO tool_runs (construction_id, drawing_id, tool, args_json, before_json, after_json, diff_json, status, origin, created_by, undo_of)
+       VALUES (?,?,?,?,?,?,?,'applied',?,?,?)`,
+      c.id, drawing.id, 'undo', JSON.stringify({ run: run.id }), JSON.stringify(patch), JSON.stringify({ rev: after.rev }),
+      JSON.stringify([]), String(req.body.origin || 'clovek'), req.user.name || req.user.email || '', run.id);
+    await logActivity(req.user, `razveljavitev orodja ${run.tool} na načrtu »${drawing.title}«`);
+    res.json({ ok: true, undone: run.id, rev: Number(after.rev), model: { parts: built.parts.length, hash: built.construction.hash } });
+  } catch (e) {
+    res.status(500).json({ error: 'Razveljavitev ni uspela: ' + e.message });
+  }
+});
+
+app.get('/api/cad/:id/tools', auth, async (req, res) => {
+  if (!canCad(req, res)) return;
+  try {
+    const c = await dbq.get('SELECT id FROM constructions WHERE id=?', Number(req.params.id));
+    if (!c) return res.status(404).json({ error: 'Te konstrukcije ni.' });
+    const runs = await dbq.all('SELECT * FROM tool_runs WHERE construction_id=? ORDER BY id DESC LIMIT 50', c.id);
+    res.json({
+      items: runs.map((r) => ({
+        id: Number(r.id), tool: r.tool, status: r.status, origin: r.origin,
+        created_at: r.created_at, created_by: r.created_by, undone_at: r.undone_at,
+        undo_of: r.undo_of == null ? null : Number(r.undo_of),
+        diff: JSON.parse(r.diff_json || '[]'), args: JSON.parse(r.args_json || '{}'),
+      })),
+    });
+  } catch (e) {
+    res.status(500).json({ error: 'Zgodovine orodij ni bilo mogoče prebrati: ' + e.message });
+  }
+});
+
 app.post('/api/cad/:id/rebuild', auth, async (req, res) => {
   if (req.user.role !== 'admin' && req.user.role !== 'prodaja') {
     return res.status(403).json({ error: 'Za to vlogo ni dovoljenja.' });
@@ -1234,28 +1414,8 @@ app.post('/api/cad/:id/rebuild', auth, async (req, res) => {
   try {
     const c = await dbq.get('SELECT * FROM constructions WHERE id=?', Number(req.params.id));
     if (!c || !c.drawing_id) return res.status(404).json({ error: 'Te konstrukcije ni.' });
-    const drawing = await dbq.get('SELECT * FROM drawings WHERE id=?', c.drawing_id);
-    const built = canon.build(drawing);
-    const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
-    await dbq.run('UPDATE constructions SET hash=?, params_json=?, rev=?, status=?, updated_at=? WHERE id=?',
-      built.construction.hash, built.construction.params_json, built.construction.rev,
-      built.construction.status, now, c.id);
-    await dbq.run('DELETE FROM runs WHERE construction_id=?', c.id);
-    for (const r of built.runs) {
-      await dbq.run(
-        `INSERT INTO runs (construction_id, seq, label, length_mm, height_mm, angle_from_prev_deg, posts_count, step_mm, clear_panel_mm)
-         VALUES (?,?,?,?,?,?,?,?,?)`,
-        c.id, r.seq, r.label, r.length_mm, r.height_mm, r.angle_from_prev_deg, r.posts_count, r.step_mm, r.clear_panel_mm);
-    }
-    await dbq.run('DELETE FROM parts WHERE construction_id=?', c.id);
-    for (const p of built.parts) {
-      await dbq.run(
-        `INSERT INTO parts (construction_id, part_id, kind, profile_key, len_mm, qty, pos_json, origin, locked)
-         VALUES (?,?,?,?,?,?,?,?,?)`,
-        c.id, p.part_id, p.kind, p.profile_key, p.len_mm, p.qty, JSON.stringify(p.pos_json), p.origin, p.locked);
-    }
-    await dbq.run("UPDATE derived SET rev=?, hash=?, status='fresh', generated_at=? WHERE construction_id=? AND kind='drawing'",
-      built.construction.rev, built.construction.hash, now, c.id);
+    // ista pot kot pri orodjih — ena izgradnja modela, ne dve
+    const built = await cadBuildModel(c);
     await logActivity(req.user, `ponovno zgradi model konstrukcije »${c.title}« (${built.parts.length} elementov)`);
     res.json({ ok: true, rev: built.construction.rev, hash: built.construction.hash, parts: built.parts.length });
   } catch (e) {

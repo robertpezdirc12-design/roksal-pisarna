@@ -201,6 +201,22 @@ Risba ostane, kakršna je; ob njej nastane model, iz katerega bodo računani 3D,
   Zastareli model ne kaže novih mer.
 * Preizkus: `node tests/v344.test.js` (primerja model z generatorjem v brskalniku), `scripts/pg-smoke.js` (+8 preizkusov).
 
+### v3.47 — orodja nad modelom (F3a)
+
+Vsaka sprememba modela gre skozi tri korake: **predogled → uporaba → razveljavitev**. Vse tri dela strežnik,
+risba pa ostane vir resnice.
+
+* **`POST /api/cad/:id/preview`** — razlika po poljih, število elementov in kosov ter cena pred/po; nič ne
+  zapiše. **`POST /api/cad/:id/apply`** — nova revizija z razlogom, `base_rev` varuje pred tujo spremembo,
+  model se zgradi znova. **`POST /api/cad/:id/tool/:runId/undo`** — povrne prejšnje mere kot novo revizijo.
+* **`GET /api/cad/:id/bom`** — kosovnica iz modela: dolžine iz razreza, palice iz oznake palice, cene iz
+  profilov, pritrdila prek tabele `WS_FXL`.
+* **Nova tabela `tool_runs`** (predlog, prej, potem, kdo, kdaj, razveljavljeno); vsak korak gre tudi v dnevnik.
+* **Brez klica na jezikovni model** — F3a je deterministična; AI bo v F3b le predlagal klic teh orodij, meje in
+  zapis ostanejo v `cad/tools.js`. Brez proračuna (F4) ni samodejnih klicev.
+* Uporabniškega vmesnika še ni (načrt R9); orodja so dostopna prek API-ja, monterju 403.
+* Preizkus: `node tests/v347.test.js`, `scripts/pg-smoke.js` (+7 preizkusov, brez pisanja v podatke).
+
 ### v3.46 — 3D iz modela (F2)
 
 3D predogled ni več svoja geometrija: scena pride iz modela, torej iz iste revizije kot 2D risba.

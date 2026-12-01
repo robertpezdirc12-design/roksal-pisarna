@@ -1457,6 +1457,27 @@ CREATE TABLE IF NOT EXISTS derived (
   generated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS derived_u ON derived(construction_id, kind);
+
+-- v3.47 (F3a): orodja nad modelom. Vsak klic, ki je spremenil risbo, pusti
+-- zapis: kaj je bilo predlog, kaj je bilo prej in kaj potem. Razveljavitev ne
+-- briše zapisa, ampak doda novega — revizijska sled se ne prepisuje.
+CREATE TABLE IF NOT EXISTS tool_runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  construction_id INTEGER NOT NULL REFERENCES constructions(id) ON DELETE CASCADE,
+  drawing_id INTEGER,
+  tool TEXT NOT NULL,
+  args_json TEXT NOT NULL DEFAULT '{}',
+  before_json TEXT NOT NULL DEFAULT '{}',
+  after_json TEXT NOT NULL DEFAULT '{}',
+  diff_json TEXT NOT NULL DEFAULT '[]',
+  status TEXT NOT NULL DEFAULT 'applied',
+  origin TEXT NOT NULL DEFAULT 'clovek',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  created_by TEXT NOT NULL DEFAULT '',
+  undone_at TEXT NOT NULL DEFAULT '',
+  undo_of INTEGER
+);
+CREATE INDEX IF NOT EXISTS tool_runs_c ON tool_runs(construction_id, id);
 `);
 try { db.prepare('SELECT 1 FROM constructions LIMIT 1').get(); } catch (e) { console.warn('migracija constructions:', e.message); }
 

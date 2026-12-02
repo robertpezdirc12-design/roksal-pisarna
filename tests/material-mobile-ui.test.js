@@ -48,7 +48,9 @@ async function openView(p, hash, selector, label) {
     await p.waitForSelector('#sidebar');
     await openView(p, '#/materials', '.material-mobile-card', 'Skladišče (' + role + ')');
 
-    let card = p.locator('.material-mobile-card').first();
+    // po popravku zaloge se seznam izriše znova; v CI se je zgodilo, da je
+    // `.first()` pobral še skrito kartico prejšnjega izrisa — zato samo vidne
+    let card = p.locator('.material-mobile-card:visible').first();
     assert(await card.isVisible());
     assert(!(await p.locator('.material-desktop-table').isVisible()));
     assert.match(await card.innerText(), /Zaloga/);

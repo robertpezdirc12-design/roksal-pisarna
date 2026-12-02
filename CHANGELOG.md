@@ -5,6 +5,21 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.71.0 — 29. 11. 2026
+**Vsaka koda iz razrezne liste ima material, dobavitelja in ceno — in naročilnica se s pakiranji ujame z Delavnico.**
+
+- **Napaka:** `SKU_MAP` je pokrival le `V50`, `SP`, `PK`, `DS` in `OB`. Za ostale kode je `needFromDrawing()` sestavil `koda + '-BAR'`, ki v registru ne obstaja — v naročilnici so bile to vrstice v skupini **»Brez dobavitelja«**, z zalogo `—` in ceno `0,00 €`: **D150** (deske), **P40** (podložne letve), **Z45** (zaključna letev), **ML46** (morala), **V39** (kniping vijak), **V42** (vijak 4,2×25), **SV32/SV42/SV50/SV60** (svedri), **T67** (turbo vijak), **LK** (L-kotnik) in **KL** (fasadni klip). Za napušč L 500×250 je bila tako naročilnica vredna **267,32 €**, medtem ko kosovnica material oceni na 1 188 €.
+- **Register materiala:** dodanih **21 blagovnih vrst** (`MAT_371` v `db.js`): 12 palic (`D150-BAR`, `D90-BAR`, `Z45-BAR`, `ML46-BAR`, `P40-BAR`, `AC20-BAR`, `RM67-BAR`, `PL128-BAR`, `PL100-BAR`, `PL57-BAR`, `KB80-BAR`, `R92-BAR`) in 9 drobnih (`V39-KOS`, `V42-KOS`, `T67-KOS`, `SV32-KOS`, `SV42-KOS`, `SV50-KOS`, `SV60-KOS`, `LK-KOS`, `KL-KOS`). Nabavna cena je izpeljana iz cenika Delavnice (**prodajna ÷ 1,62**), zato se cena v naročilnici in v ponudbi ne razhajata; zaloga je 0, dokler je ne prevzamemo. Idempotentna migracija `v3.71` jih doda tudi v obstoječe baze. Register ima zdaj **44 materialov** (prej 24).
+- **Svedri gredo v naročilo:** Delavnica jih je že pisala v naročilo materiala (1 sveder ≈ 70 vrtin), naročilnica pa jih ni poznala. Zdaj jih bere iz `model.drills` in zanje naroči svoj kos.
+- **Ena pakiranja v obeh dokumentih:** naročilnica uporablja **`WS_PACK` iz Delavnice** (`wsPacks`), zato so količine do kosa enake:
+  - material v enoti **paket** → naroča se v paketih (`OB`: 45 kos = **1 paket (50 kos)**, 210,00 €),
+  - material po **kosih** → naroča se v kosih, zaokroženih na pakiranje (`V39`: 234 kos → **1 × 200 + 1 × 100 (300 kos)**, 0,15 €/kos = **45,00 €**).
+  - `WS_PACK.vijak50` usklajen z registrom (`V50-100` je paket 100, ne 200) — Delavnica zdaj za 804 vijake piše `9 × 100 (900 kos)`, enako kot naročilnica. Isto vrednost ima tabela profilov (`profiles-seed.js`, `pack 100 / pack_half 100`), da `tests/v345.test.js` ostane veljaven.
+  - `scripts/profiles-seed.js` po novem **uskladi svoje vrstice** (`updated_by='seme'`), kadar se pakiranje v kodi spremeni; lastnikovih prilagoditev ne dotakne. Ob tem je bil v profile dodan manjkajoči `obesalo` (paket 50/25), tako da je pakiranje obešal urejljivo tudi v tabeli profilov.
+- **Naročilnica za napušč (pred → po):** skupina »Brez dobavitelja« z `—`/`0,00 €` → vsaka vrstica ima dobavitelja, zalogo in ceno; skupaj po izbiri **267,32 € → 1 341,22 €** (deske 811,92 €, letve 159,98 €, obešala 210,00 €, vijaki 45,00 €, svedri 11,32 €, spone 72,00 €, distančniki 30,00 €).
+- **Preverjeno:** nov `tests/v371.test.js` (vseh 19 kod ima material z dobaviteljem in ceno; nobene skupine »Brez dobavitelja« na napušču, terasi, ograji in fasadi; deske 24 × 33,83 € = 811,92 €, letve 19 × 8,42 € = 159,98 €, obešala 1 paket = 210,00 €, vijaki 300 kos = 45,00 €, svedra 5,92 € + 6,40 €, skupaj 1 341,22 €; ujemanje z `wsOrder` do kosa: OB 50, V39 300, SP 300, DS 50, svedri 4 + 4), vsi izdajni testi v338–v371 ✔, rollback ponudbe ✔, `pg-smoke` 152 ✔ / 0 ✘.
+- **Cena ponudbe se ne spremeni:** obešala ostajajo v postavki `Nosilci in obešala (m²)`, kosovnica napušča ostaja `material 1 188 €` / `total 1 466 €`.
+
 ## v3.70.0 — 29. 11. 2026
 **Obešala za napušč so naročljiva pri dobavitelju — z materialom, zalogo in ceno, ne več kot slepi `OB-BAR`.**
 

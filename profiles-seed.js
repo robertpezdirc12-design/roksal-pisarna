@@ -201,7 +201,9 @@ module.exports = [
     stock_len_mm: null,
     w_mm: null,
     kgm: 0,
-    pack: 200,
+    // v3.71: skladišče vodi vijak kot paket 100 (V50-100), zato tudi Delavnica
+    // računa pakete po 100 in ne nudi polovičk — količine se ujemajo z naročilnico
+    pack: 100,
     pack_half: 100
   },
   {
@@ -227,6 +229,20 @@ module.exports = [
     stock_len_mm: null,
     w_mm: null,
     kgm: 0,
+    pack: 50,
+    pack_half: 25
+  },
+  {
+    key: "obesalo",
+    code: "OB",
+    name: "Obešalo za napušč (nastavljivo)",
+    family: "drobni",
+    eur_m: null,
+    eur_kos: 0,
+    stock_len_mm: null,
+    w_mm: null,
+    kgm: 0,
+    // v3.70: kupljeno v paketu 50 kosov († dogovor z dobaviteljem)
     pack: 50,
     pack_half: 25
   },

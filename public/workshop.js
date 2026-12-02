@@ -265,7 +265,10 @@ const WS_PACK = {
   spona:     { pack: 200, half: 100 },
   vijak39:   { pack: 200, half: 100 },
   vijak42:   { pack: 200, half: 100 },
-  vijak50:   { pack: 200, half: 100 },
+  // v3.71: vijak 5,0×50 je v registru materiala pakiran po 100 (V50-100), zato
+  // Delavnica ne sme več računati paketov po 200 in ne nudi polovičk — iste
+  // številke kot v naročilnici (804 kos → 9 × 100)
+  vijak50:   { pack: 100, half: 100 },
   vijak60:   { pack: 50,  half: 25 },
   kotnik:    { pack: 50,  half: 25 },
   distancnik:{ pack: 50,  half: 25 },

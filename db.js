@@ -1066,6 +1066,33 @@ function seedTimeAndCosts() {
   } catch (e) { console.warn('demo čas/stroški niso bili dodani:', e.message); }
 }
 
+// v3.71: materiali za kode iz razrezne liste, ki jih register še ni imel.
+// Nabavna cena je izpeljana iz cenika Delavnice (prodajna ÷ 1,62), zato se
+// cena v naročilnici in v ponudbi ne razhajata. Zaloga je 0 — vnese se s prevzemom.
+const MAT_371 = [
+  ['Deska WoodCore 150×25 – palica 4 m', 'D150-BAR', 'Deske', 0, 'kos', 33.83, 0, 'WoodCore'],
+  ['Deska WoodCore 90×25 – palica 3 m', 'D90-BAR', 'Deske', 0, 'kos', 17.41, 0, 'WoodCore'],
+  ['Zaključna letev 45×55 – palica 4 m', 'Z45-BAR', 'Profili', 0, 'kos', 20.99, 0, 'WoodCore'],
+  ['Macesnova morala 40×60 – palica 4 m', 'ML46-BAR', 'Profili', 0, 'kos', 12.84, 0, 'WoodCore'],
+  ['Podložna letev 40×30 – palica 2,2 m', 'P40-BAR', 'Podkonstrukcija', 0, 'kos', 8.42, 0, 'AluTrade'],
+  ['Alu cev 20×60×2 – palica 6 m', 'AC20-BAR', 'Podkonstrukcija', 0, 'kos', 34.81, 0, 'AluTrade'],
+  ['Deska ROMB 67×26 – palica 5,8 m', 'RM67-BAR', 'Deske', 0, 'kos', 39.38, 0, 'WoodCore'],
+  ['Polna deska 128×16,5 – palica 2,2 m', 'PL128-BAR', 'Deske', 0, 'kos', 16.98, 0, 'WoodCore'],
+  ['Polna deska 100×12 – palica 5,8 m', 'PL100-BAR', 'Deske', 0, 'kos', 32.94, 0, 'WoodCore'],
+  ['Polna deska 57×32 – palica 5,8 m', 'PL57-BAR', 'Deske', 0, 'kos', 37.23, 0, 'WoodCore'],
+  ['Deska KUBO 80×42 – palica 5,8 m', 'KB80-BAR', 'Deske', 0, 'kos', 46.54, 0, 'WoodCore'],
+  ['Ročaj WoodCore 92×45 – palica 5,8 m', 'R92-BAR', 'Deske', 0, 'kos', 50.84, 0, 'WoodCore'],
+  ['Kniping vijak inox 3,9×32 (kos)', 'V39-KOS', 'Pribor', 0, 'kos', 0.15, 200, 'Inox'],
+  ['Vijak inox 4,2×25 (kos)', 'V42-KOS', 'Pribor', 0, 'kos', 0.1, 100, 'Inox'],
+  ['Turbo vijak za beton 6,7×80 (kos)', 'T67-KOS', 'Pribor', 0, 'kos', 0.34, 100, 'Inox'],
+  ['Sveder 3,2 mm (kos)', 'SV32-KOS', 'Pribor', 0, 'kos', 1.48, 4, 'Inox'],
+  ['Sveder 4,2 mm (kos)', 'SV42-KOS', 'Pribor', 0, 'kos', 1.6, 4, 'Inox'],
+  ['Sveder 5,0 mm (kos)', 'SV50-KOS', 'Pribor', 0, 'kos', 1.73, 2, 'Inox'],
+  ['Sveder 6,0 mm (kos)', 'SV60-KOS', 'Pribor', 0, 'kos', 1.91, 2, 'Inox'],
+  ['L-kotnik inox (kos)', 'LK-KOS', 'Pribor', 0, 'kos', 1.17, 100, 'Inox'],
+  ['Fasadni klip (kos)', 'KL-KOS', 'Pribor', 0, 'kos', 0.37, 500, 'Pribor'],
+];
+
 // ─── demo: dobavitelji, nabavni material in naročilnice (v2.7) ────────────
 function seedSupply() {
   try {
@@ -1098,14 +1125,17 @@ function seedSupply() {
       // Enota materiala je »paket« — tako so zaloga, naročanje in prevzem v isti
       // enoti kot pri V50-100 (10 % marža ostane v postavki »Nosilci in obešala (m²)«).
       ['Obešalo za napušč – nastavljivo (paket 50 kosov)', 'OB-PAK', 'Pribor', 0, 'paket', 210, 0, 'Inox'],
-    ];
+      // v3.71: vse ostale kode iz razrezne liste (palice + drobni material), da
+      // nobena vrstica naročilnice ne pade več na »-BAR« brez dobavitelja in cene
+    ].concat(MAT_371);
     const insMat = db.prepare(`INSERT INTO materials (name, sku, category, stock, unit, price, min_stock, supplier_id, cost, bar_mm)
       VALUES (?,?,?,?,?,?,?,?,?,?)`);
     let added = 0;
     mats.forEach(([name, sku, cat, stock, unit, cost, minStock, supplier]) => {
       if (db.prepare('SELECT id FROM materials WHERE sku=?').get(sku)) return;
       const sell = Math.round(cost * 1.62 * 100) / 100;
-      const bar = /BAR$/.test(sku) ? (Number(String(name).match(/(\d) m$/)?.[1] || 3) * 1000) : 0;
+      const barM = String(name).match(/(\d+(?:,\d+)?) m$/);
+      const bar = /BAR$/.test(sku) ? Math.round(Number(barM ? barM[1].replace(',', '.') : 3) * 1000) : 0;
       insMat.run(name, sku, cat, stock, unit, sell, minStock || 0, sup(supplier), cost, bar);
       added++;
     });
@@ -1313,6 +1343,22 @@ try {
   db.prepare(`DELETE FROM materials WHERE sku='OB-KOS'
     AND id NOT IN (SELECT material_id FROM purchase_order_items WHERE material_id IS NOT NULL)`).run();
 } catch (e) { console.error('migracija v3.70:', e.message); }
+
+// migracija v3.71: material za vse kode iz razrezne liste — brez njih je
+// naročilnica zanje pisala »-BAR« brez dobavitelja, zaloge in cene
+try {
+  const supOf = (needle) => (db.prepare('SELECT id FROM suppliers WHERE name LIKE ? LIMIT 1').get('%' + needle + '%') || {}).id;
+  const insM = db.prepare(`INSERT INTO materials (name, sku, category, stock, unit, price, min_stock, supplier_id, cost, bar_mm)
+    VALUES (?,?,?,?,?,?,?,?,?,?)`);
+  // prazna baza: dobaviteljev še ni — vrstice doda seme (seedSupply)
+  if (db.prepare('SELECT COUNT(*) c FROM suppliers').get().c) {
+    MAT_371.forEach(([name, sku, category, stock, unit, cost, minStock, supplier]) => {
+      if (db.prepare('SELECT id FROM materials WHERE sku=?').get(sku)) return;
+      const bar = /-BAR$/.test(sku) ? Math.round(Number(String(name).match(/(\d+(?:,\d+)?) m$/) ? String(String(name).match(/(\d+(?:,\d+)?) m$/)[1]).replace(',', '.') : 0) * 1000) : 0;
+      insM.run(name, sku, category, stock, unit, Math.round(cost * 1.62 * 100) / 100, minStock || 0, supOf(supplier) || null, cost, bar);
+    });
+  }
+} catch (e) { console.error('migracija v3.71:', e.message); }
 
 // migracija v3.66: nagib napušča (%) — padec stran od hiše gre z izmere v načrt,
 // v 3D in na terenski paket; 0 pomeni ravno (terasa)

@@ -32,7 +32,20 @@ const now = () => new Date().toISOString().slice(0, 19).replace('T', ' ');
       p.pack, p.pack_half, 1, '', '', now(), 'seme');
     if (res && res.changes) added++; else kept++;
   }
+  // v3.71: seme popravi SVOJE vrstice, kadar se pakiranje v kodi spremeni
+  // (npr. vijak 5,0×50: 200/100 → 100/100, ker je v skladišču paket 100).
+  // Lastnikovih prilagoditev ne dotaknemo — te ostanejo resnica.
+  let fixed = 0;
+  for (const p of SEED) {
+    const row = await dbq.get('SELECT pack, pack_half, updated_by FROM profiles WHERE key=?', p.key);
+    if (!row || row.updated_by !== 'seme') continue;
+    const same = (a, b) => (a === null || a === undefined ? null : Number(a)) === (b === null || b === undefined ? null : Number(b));
+    if (same(row.pack, p.pack) && same(row.pack_half, p.pack_half)) continue;
+    await dbq.run("UPDATE profiles SET pack=?, pack_half=?, updated_at=?, updated_by='seme' WHERE key=?",
+      p.pack, p.pack_half, now(), p.key);
+    fixed++;
+  }
   const total = await dbq.get('SELECT COUNT(*) AS n FROM profiles');
-  console.log(`✓ profili: dodanih ${added}, obstoječih ${kept} (nespremenjeni) · v bazi ${total.n}`);
+  console.log(`✓ profili: dodanih ${added}, obstoječih ${kept} (nespremenjeni), usklajenih ${fixed} · v bazi ${total.n}`);
   process.exit(0);
 })().catch((e) => { console.error('polnjenje profilov ni uspelo:', e.message); process.exit(1); });

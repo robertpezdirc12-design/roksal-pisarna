@@ -17,8 +17,18 @@
   var OPEN = ['osnutek', 'poslano', 'delno_prejeto'];
   // koda iz razrezne liste → SKU v skladišču (pack = kosov v enem paketu)
   var SKU_MAP = {
+    // pack = kosov v paketu; uporablja se le, kadar je material v registru voden
+    // po paketih (enota »paket«). Sicer število kosov zaokroži pakiranje iz
+    // WS_PACK v Delavnici — oba dokumenta tako pokažeta iste številke.
     V50: { sku: 'V50-100', pack: 100 },
     SP: { sku: 'SP-KOS' }, PK: { sku: 'PK-KOS' }, DS: { sku: 'DS-KOS' },
+    // v3.71: kniping vijak 3,9×32 in vijak 4,2×25 — doslej brez materiala
+    // (padla sta na V39-BAR / V42-BAR: brez dobavitelja, zaloge in cene)
+    V39: { sku: 'V39-KOS' }, V42: { sku: 'V42-KOS' },
+    // v3.71: svedri so potrošni material (1 sveder ≈ 70 vrtin) in jih Delavnica
+    // že piše v naročilo — naročilnica jih mora znati naročiti
+    SV32: { sku: 'SV32-KOS' }, SV42: { sku: 'SV42-KOS' },
+    T67: { sku: 'T67-KOS' }, LK: { sku: 'LK-KOS' }, KL: { sku: 'KL-KOS' },
     // v3.70: obešala za napušč — kupljen kos, ne palica; pakiranje 50 kosov je
     // PREDPOSTAVKA (†), enako kot pri drugih pakiranjih, in jo potrdi dobavitelj
     // enota materiala je paket (50 kosov), zato sta zaloga in naročanje v istih enotah
@@ -59,6 +69,9 @@
   }
 
   // ── potreba iz razrezne liste ─────────────────────────────────────────────
+  // En vir pakiranj: WS_PACK iz Delavnice. Material v enoti »paket« se naroča v
+  // paketih, material po kosih pa v kosih, zaokroženih na pakiranje — zato se
+  // količine v naročilnici ujemajo s tistimi na papirju za monterja.
   function needFromDrawing(d) {
     if (typeof wsCompute !== 'function') return [];
     var m;
@@ -68,23 +81,62 @@
       var prof = b.profile || {};
       var map = SKU_MAP[prof.code];
       var sku = map ? map.sku : (prof.code ? prof.code + '-BAR' : '');
-      var pack = map && map.pack ? map.pack : 1;
       var mat = (S.data.materials || []).find(function (x) { return String(x.sku) === sku; }) ||
         (S.data.materials || []).find(function (x) { return String(x.name).toLowerCase().indexOf(String(prof.name || '').toLowerCase().slice(0, 14)) === 0; }) || null;
-      var need = b.minor ? Math.ceil(num(b.totalPieces) / pack) : num(b.barsCount);
-      var unit = b.minor ? (pack > 1 ? 'paket' : 'kos') : 'palica';
+      var pieces = b.minor ? num(b.totalPieces) : num(b.barsCount);
+      var byPackage = !!(mat && String(mat.unit) === 'paket');
+      var pack = byPackage ? (map && map.pack ? map.pack : 1) : 1;
       var stock = mat ? num(mat.stock) : 0;
       var onOrder = mat ? onOrderQty(mat.id) : 0;
+      var need, order, packText = '';
+      if (byPackage) {
+        // paketi: potreba in naročilo sta v paketih, kos je le pojasnilo
+        need = Math.ceil(pieces / pack);
+        order = Math.max(0, need - stock - onOrder);
+        if (order) packText = order + ' × ' + pack + ' (' + order * pack + ' kos)';
+      } else {
+        // kosi: potreba je v kosih, naročilo zaokroži pakiranje iz Delavnice
+        need = pieces;
+        var missing = Math.max(0, need - stock - onOrder);
+        var rounded = (typeof wsPacks === 'function') ? wsPacks(missing, key) : { order: missing, text: '' };
+        order = rounded.order;
+        packText = order ? rounded.text : '';
+      }
       return {
         key: key, code: prof.code || key, name: prof.name || key,
-        need: need, unit: unit, material: mat, pack: pack,
+        need: need, unit: byPackage ? 'paket' : (b.minor ? 'kos' : 'palica'),
+        material: mat, pack: byPackage ? pack : 0, packText: packText,
         stock: stock, onOrder: onOrder,
-        toOrder: Math.max(0, need - stock - onOrder),
+        toOrder: order,
         price: mat ? num(mat.cost || mat.price) : 0,
         supplier: mat ? supplierOf(mat) : null,
-        bars: b.barsCount || 0, pieces: b.totalPieces || 0, waste: Math.round(b.wastePct || 0),
+        bars: b.barsCount || 0, pieces: pieces, waste: Math.round(b.wastePct || 0),
       };
-    }).filter(function (x) { return x.need > 0; });
+    }).concat(drillLines(m)).filter(function (x) { return x.need > 0; });
+  }
+
+  // Svedri (v3.17): Delavnica jih šteje po vrtinah in jih že piše v naročilo
+  // materiala — tu dobijo svoj material, dobavitelja in ceno, da se dokumenta ujemata.
+  function drillLines(m) {
+    return (m.drills || []).map(function (d) {
+      var def = (typeof WS_P !== 'undefined' && WS_P[d.key]) ? WS_P[d.key] : {};
+      var code = def.code || String(d.key || '').toUpperCase();
+      var map = SKU_MAP[code];
+      var sku = map ? map.sku : code + '-KOS';
+      var mat = (S.data.materials || []).find(function (x) { return String(x.sku) === sku; }) || null;
+      var pieces = num(d.qty);
+      var stock = mat ? num(mat.stock) : 0;
+      var onOrder = mat ? onOrderQty(mat.id) : 0;
+      var missing = Math.max(0, pieces - stock - onOrder);
+      return {
+        key: d.key, code: code, name: def.name || d.name || code,
+        need: pieces, unit: 'kos', material: mat, pack: 0, packText: missing ? missing + ' kos' : '',
+        stock: stock, onOrder: onOrder, toOrder: missing,
+        price: mat ? num(mat.cost || mat.price) : 0,
+        supplier: mat ? supplierOf(mat) : null,
+        bars: 0, pieces: pieces, waste: 0, drill: true,
+      };
+    });
   }
 
   // Skupina je lahko delno uspešna. Ključe in posamezne rezultate shranimo
@@ -323,14 +375,15 @@
             '<th class="num">Naročiti</th><th class="num">Cena</th><th class="num">Skupaj</th></tr></thead><tbody>' +
           g.rows.map(function (r) {
             return '<tr><td><div class="strong">' + esc(r.code) + '</div><div class="sub">' + esc(r.name) + '</div></td>' +
-              // potreba je v enoti materiala (paket), zato pri pakiranju > 1 pokažemo
-              // še kose iz razrezne liste — iste številke kot v Delavnici (45 kos = 1 paket)
+              // potreba je vedno v kosih iz razrezne liste; pri paketih je zraven
+              // še število paketov — iste številke kot v Delavnici (45 kos = 1 paket)
               '<td class="num">' + (r.pack > 1
                 ? fmtQty(r.pieces) + ' <span class="sub">kos · ' + fmtQty(r.need) + ' ' + esc(unitLabel(r.unit, r.need)) + '</span>'
                 : fmtQty(r.need) + ' <span class="sub">' + esc(unitLabel(r.unit, r.need)) + '</span>') + '</td>' +
               '<td class="num">' + (r.material ? fmtQty(r.stock) : '<span class="muted">—</span>') + '</td>' +
               '<td class="num">' + (r.onOrder ? fmtQty(r.onOrder) : '<span class="muted">—</span>') + '</td>' +
-              '<td class="num"><input class="input po-qty" data-idx="' + r.idx + '" type="number" min="0" step="1" value="' + r.toOrder + '" /></td>' +
+              '<td class="num"><input class="input po-qty" data-idx="' + r.idx + '" type="number" min="0" step="1" value="' + r.toOrder + '" />' +
+                (r.packText ? '<div class="sub po-pack">' + esc(r.packText) + '</div>' : '') + '</td>' +
               '<td class="num"><input class="input po-price" data-idx="' + r.idx + '" type="number" min="0" step="0.01" value="' + r.price + '" /></td>' +
               '<td class="num po-line-sum" data-idx="' + r.idx + '">' + money2((r.toOrder || 0) * r.price) + '</td></tr>';
           }).join('') + '</tbody></table></div></div>';

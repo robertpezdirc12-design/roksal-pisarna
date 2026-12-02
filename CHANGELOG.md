@@ -5,6 +5,16 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.82.0 — 29. 11. 2026
+**Krog se sklene: mreža, ki jo vrne SOMA, se primerja z Roksalovim sestavom — ujemanje tiho, razhajanje z opozorilom.**
+
+- **Izhodišče:** priloga se je znala shraniti in izrisati (v3.79–v3.81), ni pa povedala, ali je model res istega obsega kot načrt.
+- **Zdaj:** ob pogledu na prilogo je podatkovni blok **Primerjava z Roksalom**: dolžina, globina in višina (mreža / Roksal, razlika v mm), **prostornina v m³** (iz mreže po izreku divergence, iz sestava iz škatel) in dvažka: **»gabarit se ujema / razhaja«** ter **»prostornina ± x %«**.
+- **Meje so zapisane:** toleranca je **2 % ali 50 mm** pri gabaritu in **10 %** pri prostornini. Ko je presežena, stran pove, da gre za večjo razliko, naj se preveri revizija ali obseg, in da **Roksal ostane vir resnice** — priloga je zapis, ne nova resnica.
+- **Česa ne primerjamo:** trikotnikov **ne** primerjamo s kosi. To je izrecno napisano, da številke ne bi zavajale.
+- **Primer iz testa:** isti model → `Dolžina 18088 / 18088 mm`, prostornina **+0 %**, »gabarit se ujema«. Pomanjšan na 0,6× → `10852,8 / 18088 mm (−7235,2)`, prostornina **−78,4 %**, »gabarit se razhaja« in opozorilo o toleranci.
+- **Preverjeno:** nov `tests/v382.test.js` — ujemanje pripravljenega STL, razhajanje pri pomanjšanem, opozorilo in meje, čiščenje prilog, Delavnica dela, brez napak v konzoli. `v377`–`v381` ostajajo ✔.
+
 ## v3.81.0 — 29. 11. 2026
 **Priloga, ki jo vrne namizna SOMA, se izriše: STL in 3MF kot mreža, STEP kot gabariti — vidiš točno, kaj je prišlo nazaj.**
 

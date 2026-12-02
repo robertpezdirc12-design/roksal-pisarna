@@ -885,6 +885,54 @@
     return { w: b.x1 - b.x0, d: b.y1 - b.y0, h: b.z1 - b.z0, box: b };
   }
 
+  // prostornina mreže (izrek divergence) — v mm³
+  function meshVolume(tris) {
+    let v = 0;
+    tris.forEach((t) => {
+      const [ax, ay, az] = t.a, [bx, by, bz] = t.b, [cx, cy, cz] = t.c;
+      v += (ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx)) / 6;
+    });
+    return Math.abs(v);
+  }
+
+  function boxesVolume(boxes) {
+    return (boxes || []).reduce((s, b) => s + b.w * b.d * b.h * 1e9, 0); // m³ → mm³
+  }
+
+  // Primerjava: kaj je prišlo iz SOMA proti temu, kar računa Roksal.
+  // Gabarit je trd dokaz; prostornina pove, ali je model res istega obsega.
+  // Števila trikotnikov NI mogoče primerjati s kosi — to tudi povemo.
+  function compareMesh(scene, tris) {
+    const boxes = (scene && scene.boxes) || [];
+    const mine = meshStats((boxes || []).map((b) => ({
+      a: [b.x * 1000, b.y * 1000, b.z * 1000],
+      b: [(b.x + b.w) * 1000, (b.y + b.d) * 1000, (b.z + b.h) * 1000],
+      c: [(b.x + b.w) * 1000, b.y * 1000, b.z * 1000],
+    })));
+    const theirs = meshStats(tris);
+    if (!mine || !theirs) return null;
+    const rows = [
+      { key: 'w', label: 'Dolžina', ours: mine.w, theirs: theirs.w },
+      { key: 'd', label: 'Globina', ours: mine.d, theirs: theirs.d },
+      { key: 'h', label: 'Višina', ours: mine.h, theirs: theirs.h },
+    ].map((r) => {
+      const tol = Math.max(50, r.ours * 0.02);           // 2 % ali 50 mm
+      const diff = r.theirs - r.ours;
+      return { ...r, diff, ok: Math.abs(diff) <= tol, pct: r.ours ? (diff / r.ours) * 100 : 0 };
+    });
+    const volOurs = boxesVolume(boxes);
+    const volTheirs = meshVolume(tris);
+    const volDiff = volOurs ? ((volTheirs - volOurs) / volOurs) * 100 : 0;
+    const volOk = Math.abs(volDiff) <= 10;
+    return {
+      rows,
+      ok: rows.every((r) => r.ok),
+      volume: { ours: volOurs, theirs: volTheirs, pct: volDiff, ok: volOk },
+      parts: boxes.length,
+      tris: tris.length,
+    };
+  }
+
   // izris mreže (trikotniki, slikarjev algoritem) — brez knjižnic
   function mountMesh(canvas, tris, opts) {
     const ctx = canvas.getContext('2d');
@@ -1609,10 +1657,10 @@
       if (MESH && MESH.destroy) MESH.destroy();
       MESH = null;
       const last = W.lastMesh;
-      if (last) showMesh(last.name, last.tris, last.format, last.note);
+      if (last) showMesh(last.name, last.tris, last.format, last.note, (W.cache && W.cache.scene) || null);
     });
 
-    function showMesh(name, tris, format, note) {
+    function showMesh(name, tris, format, note, sceneForCmp) {
       if (!meshCard || !meshCanvas) return;
       if (MESH && MESH.destroy) MESH.destroy();
       MESH = null;
@@ -1621,6 +1669,8 @@
       const st = meshStats(tris);
       MESH = mountMesh(meshCanvas, tris);
       const f = (v) => (Math.round(Number(v) * 10) / 10).toString().replace('.', ',');
+      const cmp = sceneForCmp ? compareMesh(sceneForCmp, tris) : null;
+      W.lastCmp = cmp ? { name, tris, format, note, scene: sceneForCmp } : null;
       meshInfo.innerHTML = `
         <div class="sub">Kaj je v prilogi</div>
         <div style="margin-top:8px">
@@ -1629,6 +1679,26 @@
               <span class="sub">${e(r[0])}</span><b style="text-align:right;overflow-wrap:anywhere">${e(r[1])}</b></div>`).join('')}
         </div>
         ${note ? `<p class="sub" style="margin-top:10px">${note}</p>` : ''}
+        ${cmp ? `
+        <div class="sub" style="margin-top:14px;border-top:1px solid var(--line);padding-top:10px">Primerjava z Roksalom</div>
+        <div style="margin-top:4px">
+          <span class="badge ${cmp.ok ? 'b-green' : 'b-amber'}">${cmp.ok ? 'gabarit se ujema' : 'gabarit se razhaja'}</span>
+          <span class="badge ${cmp.volume.ok ? 'b-green' : 'b-amber'}" style="margin-left:6px">prostornina ${cmp.volume.pct > 0 ? '+' : ''}${f(cmp.volume.pct)} %</span>
+        </div>
+        <div style="margin-top:8px">
+          ${cmp.rows.map((r) => `<div style="display:flex;gap:8px;justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--line)">
+            <span class="sub">${r.label}</span>
+            <span style="text-align:right"><b>${f(r.theirs)}</b> <span class="sub">/ ${f(r.ours)} mm</span>
+              <span class="badge ${r.ok ? 'b-green' : 'b-amber'}" style="margin-left:6px">${r.diff > 0 ? '+' : ''}${f(r.diff)}</span></span>
+          </div>`).join('')}
+          <div style="display:flex;gap:8px;justify-content:space-between;padding:6px 0">
+            <span class="sub">Prostornina</span>
+            <span style="text-align:right"><b>${f(cmp.volume.theirs / 1e9)}</b> <span class="sub">/ ${f(cmp.volume.ours / 1e9)} m³</span></span>
+          </div>
+        </div>
+        ${cmp.ok && cmp.volume.ok ? '' : `<p class="sub" style="margin-top:8px;color:#92400e">Razlika je večja od tolerance (2 % ali 50 mm; prostornina 10 %).
+        Preveri, ali je SOMA modelirala drugo revizijo ali drugačen obseg — priloga je zapis, Roksal ostane vir resnice.</p>`}
+        <p class="sub" style="margin-top:8px">Trikotnikov <b>${n(cmp.tris)}</b> ne primerjamo s kosi (<b>${n(cmp.parts)}</b> delov v sestavu) — mreža in razrez nista ista mera.</p>` : ''}
         <p class="sub" style="margin-top:10px">To je <b>mreža iz priloge</b>, ne Roksalov sestav — vidiš natanko to, kar je vrnila SOMA.
         Zapisi se ne prepišejo v risbo.</p>`;
       meshCard.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -1645,14 +1715,14 @@
           const p = parseStl(new Uint8Array(buf));
           if (!p.tris.length) throw new Error('v STL ni trikotnikov');
           W.lastMesh = { name, tris: p.tris, format: p.format, note: '' };
-          showMesh(name, p.tris, p.format, '');
+          showMesh(name, p.tris, p.format, '', (W.cache && W.cache.scene) || null);
           return ok('Pogled: ' + n(p.tris.length) + ' trikotnikov iz priloge.');
         }
         if (kind === '3mf') {
           const p = await parse3mf(buf);
           if (!p.tris.length) throw new Error('v 3MF ni mreže');
           W.lastMesh = { name, tris: p.tris, format: p.format, note: '' };
-          showMesh(name, p.tris, p.format, '');
+          showMesh(name, p.tris, p.format, '', (W.cache && W.cache.scene) || null);
           return ok('Pogled: ' + n(p.tris.length) + ' trikotnikov iz 3MF.');
         }
         // STEP: teles ne izrisujemo, povemo pa gabarite iz točk

@@ -15,6 +15,7 @@ const qrjs = read('vendor-qr.js');
 const measurejs = read('measure.js');
 const fieldpack = read('fieldpack.js');
 const workshop = read('workshop.js');
+const tehnikajs = read('tehnika.js');
 const soma = read('soma.js');
 const cadtools = read('cadtools.js');
 const paketjs = read('paket.js');
@@ -68,6 +69,7 @@ ${fieldpack}
 ${workshop}
   </script>
   <script>
+${tehnikajs}
 ${soma}
   </script>
   <script>

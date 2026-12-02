@@ -273,6 +273,35 @@
     return out;
   }
 
+  // tehnični list za paket: izračun + predpostavke (brez skritih številk)
+  function tehnikaSheet(d, over) {
+    let m = {};
+    try { m = (typeof wsCompute === 'function') ? wsCompute(d) : {}; } catch (e) { m = {}; }
+    const sec = (typeof sectionsOf === 'function') ? sectionsOf(m) : {};
+    const sections = {
+      post: sec.post ? { w: sec.post.w, h: sec.post.h } : null,
+      rail: sec.rail ? { w: sec.rail.w, h: sec.rail.h } : null,
+    };
+    if (typeof TEHNIKA === 'undefined') return { schema: 'roksal.tehnika/1', error: 'modul tehnike ni naložen' };
+    const out = TEHNIKA.compute(d, m, sections, over);
+    return {
+      schema: 'roksal.tehnika/1',
+      note: 'Ocena z zapisanimi predpostavkami. Ni statični izračun; za gradbeno dovoljenje je potreben pooblaščen statik.',
+      drawing_id: Number(d && d.id) || null,
+      revision: Number(d && d.rev) || 1,
+      wind_pressure_pa: out.q,
+      geometry: out.geometry,
+      assumptions: Object.assign({}, out.opts),
+      checks: out.rows.map((r) => ({
+        key: r.key, label: r.label, value: r.value, unit: r.unit,
+        limit: r.limit, utilization_pct: r.pct, ok: r.ok, formula: r.formula,
+      })),
+      applicable: out.applicable,
+      applicable_note: out.why || '',
+      verdict: { ok: out.ok, worst: out.worst },
+    };
+  }
+
   function packageFiles(d) {
     const handoff = buildHandoff(d);
     return {
@@ -292,6 +321,8 @@
         { name: 'NOTES.md', content: notesMd(d, handoff) },
         { name: 'AGENTS.md', content: AGENTS_MD },
         { name: 'parts.csv', content: partsCsv(d) },
+        // v3.88: tehnični pregled gre s paketom — namizna SOMA vidi iste predpostavke
+        { name: 'inputs/tehnika.json', content: JSON.stringify(tehnikaSheet(d), null, 2) },
         { name: '.gitignore', content: 'output/\nexports/\n*.step\n*.stl\n.soma/env/\n' },
       ],
     };
@@ -1608,6 +1639,12 @@
         </div>
       </div>
 
+      <div class="card" id="soma-tehnika">
+        <div class="card-head"><h3>Tehnični pregled</h3>
+          <span class="sub">veter · upogib · poves · steber · sidra — ocena z zapisanimi predpostavkami</span></div>
+        <div id="soma-tehnika-body"><p class="sub">Računam …</p></div>
+      </div>
+
       <div class="card">
         <div class="card-head"><h3>3 · Priloge načrta</h3><span class="sub">STEP · DXF · PDF · JSON — hrani se revizija, pri kateri je datoteka nastala</span></div>
         <div id="soma-files"><p class="sub">Nalagam …</p></div>
@@ -1802,7 +1839,8 @@
         W.drawingId = Number(selDraw.value);
         W.overrides = {}; W.focus = null;
         paint(true);
-        loadFiles();   // priloge so vezane na risbo, ne na stran
+        renderTehnika();   // tehnični pregled je vezan na risbo
+        loadFiles();       // priloge so vezane na risbo, ne na stran
       });
     }
 
@@ -1961,6 +1999,73 @@
       if (!b2) return '0 kB';
       if (b2 < 1024) return b2 + ' B';
       return n(Math.round(b2 / 1024)) + ' kB';
+    }
+
+    // ── Tehnični pregled (v3.88) ───────────────────────────────────────────
+    // Ocena z zapisanimi predpostavkami: veter, upogib in poves letve, napetost
+    // stebra, sila na sidro. Ni statični izračun — vrednosti ne gredo v ceno.
+    const elTeh = view.querySelector('#soma-tehnika-body');
+    let TEH = { vRef: 25, sigmaDov: 12, eModul: 9000 };
+
+    function tehnikaData() {
+      const d0 = currentDrawing();
+      const d = effDrawing(d0);
+      let m = {};
+      try { m = (typeof wsCompute === 'function') ? wsCompute(d) : {}; } catch (e) { m = {}; }
+      const sec = (typeof sectionsOf === 'function') ? sectionsOf(m) : {};
+      const sections = {
+        post: sec.post ? { w: sec.post.w, h: sec.post.h } : null,
+        rail: sec.rail ? { w: sec.rail.w, h: sec.rail.h } : null,
+      };
+      const out = (typeof TEHNIKA !== 'undefined') ? TEHNIKA.compute(d, m, sections, TEH) : null;
+      return { d, m, out };
+    }
+
+    function renderTehnika() {
+      if (!elTeh) return;
+      const { out } = tehnikaData();
+      if (!out) { elTeh.innerHTML = '<p class="sub">Tehničnega pregleda ni mogoče izračunati.</p>'; return; }
+      const f = (v) => (Math.round(Number(v) * 10) / 10).toString().replace('.', ',');
+      elTeh.innerHTML = `
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px">
+          ${[['vRef', 'Veter', 'm/s'], ['sigmaDov', 'Dovoljeno σ', 'MPa'], ['eModul', 'E', 'MPa']]
+            .map(([k, label, unit]) => `<label class="sub" style="display:flex;flex-direction:column;gap:2px">${e(label)} †
+              <span style="display:flex;align-items:center;gap:4px">
+                <input class="input" data-teh="${k}" value="${TEH[k]}" style="width:78px;padding:4px 6px" />
+                <span class="sub">${e(unit)}</span></span></label>`).join('')}
+          <span class="badge ${!out.applicable ? 'b-gray' : out.ok ? 'b-green' : 'b-amber'}">${!out.applicable
+            ? 'ni merodajno za ta sistem'
+            : out.ok ? 'v mejah predpostavk' : 'presega predpostavke (' + e(out.worst.label) + ' ' + out.worst.pct + ' %)'}</span>
+          <span class="sub">vetrni tlak <b>${n(out.q)} Pa</b> · razmik ${f(out.geometry.spacing)} m · višina ${f(out.geometry.height)} m</span>
+        </div>
+        ${out.applicable ? '' : `<div class="notice" style="margin-bottom:10px;border-left:3px solid #b45309"><div><b>Ta ocena za izbrani sistem ni merodajna.</b>
+          ${e(out.why)} Številke spodaj so prikazane le kot <b>informacija</b>, ne kot sodba o varnosti.</div></div>`}
+        <table class="tbl" style="${out.applicable ? '' : 'opacity:.62'}">
+          <thead><tr><th>Kaj</th><th class="num">Izračun</th><th class="num">Meja</th><th class="num">Izkoristek</th></tr></thead>
+          <tbody>${out.rows.map((r) => `<tr>
+            <td><b>${e(r.label)}</b><div class="sub">${e(r.formula)}</div></td>
+            <td class="num"><b>${f(r.value)}</b> ${e(r.unit)}</td>
+            <td class="num sub">${f(r.limit)} ${e(r.unit)}</td>
+            <td class="num"><span class="badge ${r.ok ? 'b-green' : 'b-amber'}">${r.pct} %</span></td>
+          </tr>`).join('')}</tbody>
+        </table>
+        <details style="margin-top:10px"><summary class="sub" style="cursor:pointer">Predpostavke († — potrdi pri dobavitelju / statiku)</summary>
+          <div class="sub" style="margin-top:6px">${(typeof TEHNIKA !== 'undefined' ? TEHNIKA.assumptions(out.opts) : []).map(([k, v]) => `${e(k)}: <b>${e(v)}</b>`).join(' · ')}</div>
+        </details>
+        <p class="sub" style="margin-top:10px"><b>To ni statični izračun.</b> Koeficienti so predpostavke in so vidni; ocena pove, kje je rezerva in kje meja.
+        Za gradbeno dovoljenje ali sporno podlago je potreben <b>pooblaščen statik</b>. Vrednosti ne vplivajo na ceno, razrez ali risbo —
+        Roksal ostane vir resnice o količinah.</p>`;
+    }
+
+    if (elTeh) {
+      elTeh.addEventListener('input', (ev) => {
+        const el = ev.target.closest('[data-teh]');
+        if (!el) return;
+        const v = Number(el.value);
+        if (!(v > 0)) return;
+        TEH[el.dataset.teh] = v;
+        renderTehnika();
+      });
     }
 
     async function loadFiles() {
@@ -2243,6 +2348,7 @@
       }
     });
 
+    renderTehnika();
     loadFiles();
 
     const fileInput = view.querySelector('#soma-file');
@@ -2285,6 +2391,6 @@
   window.SOMA = {
     HANDOFF_SCHEMA, buildHandoff, packageFiles, zip, readSomaJson, compareWithModel, srcInfo,
     somaScene, dxfOf, stlOf, GROUPS, groupOf, meshIslands, clusterBoxes, volumeProfile, shellInfo, polyAreaCentroid, parseStepWire,
-    handoffSignature, fnv8,
+    handoffSignature, fnv8, tehnikaSheet,
   };
 })();

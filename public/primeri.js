@@ -2,7 +2,7 @@
    Vir: node scripts/primeri.js (model v Delavnici, demo načrti).
    Preveri: node tests/primeri.test.js  */
 window.ROKSAL_PRIMERI = {
-  "version": "v3.87.0",
+  "version": "v3.88.0",
   "source": "demo načrti v aplikaciji · izračun wsCompute",
   "note": "Številke so izračunane v aplikaciji iz demo načrtov; ob vsaki izdaji jih test primerja z modelom.",
   "cases": [

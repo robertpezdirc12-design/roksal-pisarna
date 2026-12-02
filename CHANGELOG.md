@@ -5,6 +5,21 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.88.0 — 29. 11. 2026
+**Tehnični pregled v pisarni: veter, upogib in poves letve, napetost stebra, sila na sidro — z zapisanimi predpostavkami.**
+
+- **Izhodišče:** SOMA je znala statiko (FEM), Roksal pa le pravila montaže in količine. Za odločitev »ali ta razmik stebrov zdrži« je bilo treba v namizno aplikacijo.
+- **Zdaj:** nov modul `public/tehnika.js` (brez knjižnic) računa v brskalniku, pošteno in pregledno:
+  - **vetrni tlak** `q = 0,5·ρ·v²·k·c` → pri 25 m/s = **813 Pa**;
+  - **letva med stebroma**: `M = w·L²/8`, `σ = M/W` → **3,5 MPa** (30 %), poves `f = 5wL⁴/(384EI)` → **2,1 mm** (54 % od L/300);
+  - **steber** (vpeto v podnožje): `σ = M/W + N/A` → **11,3 MPa** (95 %);
+  - **sidro**: `T = M/(h/2)` → **8,7 kN** (145 % — kritično, in to pove).
+- **Predpostavke so vidne in spremenljive:** veter, σ_dov, E v vnosnih poljih; vse ostalo v razdelku »Predpostavke« z † (potrdi pri dobavitelju/statiku). Sprememba vetra 25 → 35 m/s da 1593 Pa in sidro 283 %.
+- **Kdaj ocena NI merodajna — tudi to pove:** fasada (pritrjena na objekt, veter prevzame objekt) in terasa (merodajna je pohodna obremenitev in razpon nosilcev, ki ga načrt ne poda) → značka »ni merodajno za ta sistem«, razlog, tabela oslabljena. Prej je ista formula za 4 m fasadni steber kazala 797 %.
+- **Poštena meja v UI in v paketu:** »To ni statični izračun … za gradbeno dovoljenje je potreben pooblaščen statik«, vrednosti ne vplivajo na ceno, razrez ali risbo. Tehnični list gre s paketom kot **`inputs/tehnika.json`** (`roksal.tehnika/1`: tlak, geometrija, predpostavke, preverbe, sodba, uporabnost).
+- **Podpis mer se ne spremeni:** tehnične predpostavke niso mere — podpis paketa ostane `RH-1-R2-e50572c3` (preverjeno v testu).
+- **Test `tests/v388.test.js`:** vse štiri preverbe z vrednostmi in mejami, predpostavke, opozorilo, preračun ob spremembi vetra, »ni merodajno« za teraso in fasado, `inputs/tehnika.json` v paketu, količine nespremenjene (44 palic · 116 kosov · 638 kg).
+
 ## v3.87.0 — 29. 11. 2026
 **Paket gre iz pisarne s podpisom — in model se vrne s podpisom. Roksal ve, iz katerega paketa je.**
 

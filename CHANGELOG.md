@@ -5,6 +5,15 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.72.0 — 29. 11. 2026
+**Naročilnica pred naročilom pokaže, koliko materiala je v ponudbi in koliko nabava nanese več.**
+
+- **Zakaj:** nabava kupuje **cele palice in cele pakete**, ponudba pa računa material po izmeri. Razlika je resnična (za napušč L 500×250: kosovnica **1 188,14 €**, nabava **1 341,22 €**), a je bila doslej nevidna — kupec jo je videl šele na računu.
+- **Novo v oknu naročilnice:** pod skupnim zneskom je vrstica `Material v ponudbi: 1.188,14 € · nabava +153,08 € (+12,9 %) nad planom — cele palice in pakiranja`. Plan se bere iz iste kosovnice kot ponudba (`wsCompute(d).material`), zato se številke ne morejo razhajati.
+- **Sproti:** ob vsaki spremembi količine ali cene se razlika preračuna; pri nižji nabavi piše `pod planom` (zeleno), pri višji `nad planom` (rdeče), pri enaki vrednosti `točno na planu`. Vrstica je desno poravnana pod skupnim zneskom in se v ozkem oknu prelomi, ne skrije. Ko ni izbrane nobene količine, piše `nič ni izbrano za naročilo`, da ni zavajajočih −100 %.
+- **Cena ponudbe se ne spremeni:** kosovnica ostaja **material 1 188,14 € / skupaj 1 465,64 €**, obešala ostajajo **0 €/kos** v postavki »Nosilci in obešala (m²)«.
+- **Preverjeno:** nov `tests/v372.test.js` (plan 1 188,14 € proti nabavi 1 341,22 € = **+153,08 € / +12,9 %**; plan se ujema z `wsCompute`.material; ničlanje količin → `nič ni izbrano za naročilo`; polovične cene → `pod planom`; terasa ima svoj plan 1 467,16 €; brez napak v brskalniku), vsi izdajni testi v338–v372 ✔, rollback ponudbe ✔, `pg-smoke` 152 ✔ / 0 ✘.
+
 ## v3.71.0 — 29. 11. 2026
 **Vsaka koda iz razrezne liste ima material, dobavitelja in ceno — in naročilnica se s pakiranji ujame z Delavnico.**
 

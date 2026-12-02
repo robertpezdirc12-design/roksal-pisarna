@@ -350,9 +350,21 @@
         'je v Delavnici pod <b>Pripravljeno za izdelavo</b>.</div></div>';
     }
 
+    // v3.72: koliko materiala je v ponudbi za to risbo (kosovnica iz Delavnice).
+    // Nabava kupuje cele palice in cele pakete, zato je lahko dražja od plana —
+    // kupec mora to videti pred naročilom, ne šele na računu.
+    function planMaterial(d) {
+      if (!d || typeof wsCompute !== 'function') return null;
+      try {
+        var plan = num(wsCompute(d).material);
+        return plan > 0 ? plan : null;
+      } catch (e) { return null; }
+    }
+
     function paint() {
       var d = drawings.find(function (x) { return Number(x.id) === Number(m.querySelector('#po-dr').value); });
       var lines = needFromDrawing(d);
+      var plan = planMaterial(d);
       var wrap = m.querySelector('#po-lines');
       if (!lines.length) { wrap.innerHTML = readyNotice(d) + '<p class="sub">Iz te risbe ni mogoče izračunati potrebe.</p>'; return; }
       // združi po dobavitelju
@@ -393,7 +405,8 @@
         '<p class="hint">Količine so v palicah (kos) oziroma kosih iz razrezne liste. ' +
         'Postavke z 0 ne bodo naročene. Naročilnice se ustvarijo ločeno za vsakega dobavitelja.</p>' +
         '<div class="po-total">Skupaj po izbiri: <b id="po-grand">' + money2(0) + '</b>' +
-        '<div class="sub" id="po-count">' + liveGroups + ' naročilnic bo ustvarjenih</div></div>';
+        '<div class="sub" id="po-count">' + liveGroups + ' naročilnic bo ustvarjenih</div>' +
+        '<div class="sub po-plan" id="po-plan" style="margin-top:8px;max-width:760px;margin-left:auto"></div></div>';
 
       wrap.__lines = lines;
       // preračun
@@ -409,7 +422,30 @@
           if (q > 0) used[lines[idx] && lines[idx].supplier ? lines[idx].supplier.id : 0] = 1;
         });
         wrap.querySelector('#po-grand').textContent = money2(grand);
-        var n = Object.keys(used).length;
+        var planEl = wrap.querySelector('#po-plan');
+        if (planEl) {
+          if (plan === null) {
+            planEl.textContent = '';
+          } else {
+            var diff = Math.round((grand - plan) * 100) / 100;
+            var pct = plan ? Math.round((diff / plan) * 1000) / 10 : 0;
+            var diffTxt = (diff > 0 ? '+' : diff < 0 ? '−' : '') + money2(Math.abs(diff)) +
+              (diff ? ' (' + (diff > 0 ? '+' : '−') + fmtQty(Math.abs(pct)) + ' %)' : '');
+            if (grand === 0) {
+              planEl.innerHTML = 'Material v ponudbi: <b id="po-plan-sum">' + money2(plan) +
+                '</b> · <span class="muted">nič ni izbrano za naročilo</span>';
+              return finish(0);
+            }
+            planEl.innerHTML = 'Material v ponudbi: <b id="po-plan-sum">' + money2(plan) + '</b> · nabava ' +
+              (diff > 0 ? '<b style="color:#b4441a">' + diffTxt + '</b> nad planom' :
+                diff < 0 ? '<b style="color:#2e6b3e">' + diffTxt + '</b> pod planom' :
+                  '<b>točno na planu</b>') +
+              (diff > 0 ? ' — cele palice in pakiranja' : '');
+          }
+        }
+        finish(Object.keys(used).length);
+      };
+      var finish = function (n) {
         wrap.querySelector('#po-count').textContent = n === 0 ? 'vnesite vsaj eno količino'
           : n === 1 ? '1 naročilnica bo ustvarjena' : n + ' naročilnice bodo ustvarjene';
       };

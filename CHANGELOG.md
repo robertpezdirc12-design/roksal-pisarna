@@ -5,6 +5,16 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.85.0 — 29. 11. 2026
+**STEP ni več samo okvir: iz oglišč in robov v datoteki se sestavi žični model.**
+
+- **Izhodišče:** v3.81 je za STEP pokazala le `CARTESIAN_POINT`-e in gabarit — ker B-rep ploskev brskalnik ne zna izrisati. A datoteka nosi tudi **`VERTEX_POINT` in `EDGE_CURVE`**, iz katerih je geometrija vidna.
+- **Zdaj:** nov prebirnik `parseStepWire` zbere entitete (`#id=TYPE(...)`), poveže `EDGE_CURVE` → `VERTEX_POINT` → `CARTESIAN_POINT` in iz robov nariše **žični model** (`mountWire`, vrtenje s povlekom, približevanje s kolescem, globinsko senčenje: bližje = temnejše).
+- **Poštena meja:** premice (`LINE`) so narisane **točno**; krivulje (`CIRCLE`, `B_SPLINE_CURVE`, …) so narisane kot **tetiva med oglišči** in to v UI tudi piše (»niso točna oblika«). Ploskve ostajajo neizrisane — kartica to pojasni, enako kot prej.
+- **Datoteka brez robov** (samo točke, kot v v3.81) ostane pri gabaritih: platno prazno, vrstice »Robov« ni. To preverja test, da se starejše vedenje ne izgubi.
+- **Info blok:** Točk · **Robov 12 (vse premice)** ali **(premice 8 · krivulje 4)** · Oglišč · Gabarit · Oblika.
+- **Test `tests/v385.test.js`:** STEP škatle 120 × 68 × 1100 mm → 12 robov, 8 oglišč, 2660 pikslov na platnu, vrtenje spremeni pogled; krivulje → 8 premic + 4 tetive z opozorilom; samo točke → gabariti, brez izrisa; izračun nespremenjen (44 palic · 116 kosov · 638 kg).
+
 ## v3.84.0 — 29. 11. 2026
 **SOMA pove, KJE se model in sestav razlikujeta — material po odsekih, ne le skupni gabarit.**
 

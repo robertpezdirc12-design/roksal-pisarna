@@ -874,6 +874,52 @@
     return { points: pts.length, bbox: meshStats(pts.map((p) => ({ a: p, b: p, c: p }))) };
   }
 
+  // ── STEP: žični model iz robov (v3.85) ──────────────────────────────────
+  // Brskalnik B-repa ne izriše, a STEP nosi oglišča (VERTEX_POINT) in robove
+  // (EDGE_CURVE). Iz njih sestavimo žični model: premice narišemo točno,
+  // krivulje (krožnice, B-splajne) kot tetivo med oglišči — in to tudi povemo.
+  function parseStepWire(buf) {
+    const text = new TextDecoder('utf-8').decode(new Uint8Array(buf));
+    const ent = new Map();
+    const re = /#(\d+)\s*=\s*([A-Z_0-9]+)\s*\(([\s\S]*?)\)\s*;/g;
+    let m;
+    while ((m = re.exec(text)) !== null) ent.set(Number(m[1]), { t: m[2], body: m[3] });
+    const pts = new Map();
+    ent.forEach((v, id) => {
+      if (v.t !== 'CARTESIAN_POINT') return;
+      const nums = (v.body.match(/-?\d+(?:\.\d*)?(?:[eE][+-]?\d+)?/g) || []).map(Number);
+      if (nums.length >= 3) pts.set(id, [nums[0], nums[1], nums[2]]);
+    });
+    const verts = new Map();
+    ent.forEach((v, id) => {
+      if (v.t !== 'VERTEX_POINT') return;
+      const r = v.body.match(/#(\d+)/);
+      if (r && pts.has(Number(r[1]))) verts.set(id, pts.get(Number(r[1])));
+    });
+    const segs = [];
+    const kinds = {};
+    ent.forEach((v) => {
+      if (v.t !== 'EDGE_CURVE') return;
+      const refs = [...v.body.matchAll(/#(\d+)/g)].map((x) => Number(x[1]));
+      const a = verts.get(refs[0]), b = verts.get(refs[1]);
+      const curve = refs[2] != null ? ent.get(refs[2]) : null;
+      const ck = curve ? curve.t : 'NEZNANO';
+      kinds[ck] = (kinds[ck] || 0) + 1;
+      if (a && b) segs.push({ a, b, straight: /^(LINE|POLYLINE)$/.test(ck) });
+    });
+    const straight = segs.filter((x) => x.straight).length;
+    return {
+      points: pts.size,
+      vertices: verts.size,
+      segs,
+      edges: segs.length,
+      straight,
+      curved: segs.length - straight,
+      kinds,
+      bbox: pts.size ? meshStats([...pts.values()].map((p) => ({ a: p, b: p, c: p }))) : null,
+    };
+  }
+
   function meshStats(tris) {
     const b = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity, z0: Infinity, z1: -Infinity };
     tris.forEach((t) => [t.a, t.b, t.c].forEach((p) => {
@@ -1230,6 +1276,100 @@
     resize();
     raf = requestAnimationFrame(loop);
     return { stats: st, tris: tris.length, destroy: () => { running = false; cancelAnimationFrame(raf); } };
+  }
+
+  // ── žični model (v3.85): robovi STEP datoteke, brez B-rep ploskev ────────
+  function mountWire(canvas, segs) {
+    const ctx = canvas.getContext('2d');
+    const pts = [];
+    segs.forEach((sg) => { pts.push(sg.a, sg.b); });
+    const st = meshStats(pts.map((p) => ({ a: p, b: p, c: p })));
+    if (!st) return null;
+    const cx = (st.box.x0 + st.box.x1) / 2, cy = (st.box.y0 + st.box.y1) / 2, cz = (st.box.z0 + st.box.z1) / 2;
+    const radius = Math.max(1, Math.hypot(st.w, st.d, st.h) / 2);
+    const cam = { yaw: -0.55, pitch: 0.32, zoom: 1 };
+    let fitScale = Math.min(canvas.clientWidth || 640, canvas.clientHeight || 320) * 0.42 / radius;
+    let size = { w: canvas.clientWidth || 640, h: canvas.clientHeight || 320 };
+    let drag = false, lx = 0, ly = 0, raf = 0, running = true, idle = 0;
+
+    function project(x, y, z) {
+      const x0 = x - cx, y0 = y - cy, z0 = z - cz;
+      const ca = Math.cos(cam.yaw), sa = Math.sin(cam.yaw);
+      const xr = x0 * ca - y0 * sa, yr = x0 * sa + y0 * ca;
+      const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+      const ys = z0 * cp - yr * sp;
+      const depth = yr * cp + z0 * sp;
+      const focal = radius * 3.2;
+      const f = focal / (focal + depth);
+      const s = fitScale * cam.zoom * f;
+      return { x: size.w / 2 + xr * s, y: size.h / 2 - ys * s, d: depth };
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, size.w, size.h);
+      const lines = segs.map((sg) => {
+        const p = project(sg.a[0], sg.a[1], sg.a[2]);
+        const q = project(sg.b[0], sg.b[1], sg.b[2]);
+        return { p, q, d: (p.d + q.d) / 2, straight: sg.straight !== false };
+      });
+      lines.sort((a, b) => b.d - a.d);
+      const dMin = Math.min(...lines.map((l) => l.d)), dMax = Math.max(...lines.map((l) => l.d));
+      const span = Math.max(1e-6, dMax - dMin);
+      lines.forEach((l) => {
+        const k = 1 - (l.d - dMin) / span;               // bližje = temnejše
+        ctx.beginPath();
+        ctx.moveTo(l.p.x, l.p.y);
+        ctx.lineTo(l.q.x, l.q.y);
+        ctx.strokeStyle = l.straight
+          ? 'rgb(' + Math.round(60 + 90 * (1 - k)) + ',' + Math.round(52 + 78 * (1 - k)) + ',' + Math.round(44 + 66 * (1 - k)) + ')'
+          : 'rgba(180,83,9,.85)';                        // krivulje (tetive) v jantarni
+        ctx.lineWidth = l.straight ? 1 : 1.3;
+        ctx.stroke();
+      });
+    }
+
+    function fitToBox() {
+      fitScale = Math.min(size.w, size.h) * 0.42 / radius;
+      const corners = [];
+      [st.box.x0, st.box.x1].forEach((x) => [st.box.y0, st.box.y1].forEach((y) => [st.box.z0, st.box.z1].forEach((z) => corners.push(project(x, y, z)))));
+      const xs = corners.map((c) => c.x), ys = corners.map((c) => c.y);
+      const extX = Math.max(1e-6, Math.max.apply(null, xs) - Math.min.apply(null, xs));
+      const extY = Math.max(1e-6, Math.max.apply(null, ys) - Math.min.apply(null, ys));
+      const base = Math.min(size.w, size.h) * 0.42 / radius;
+      fitScale = base * Math.max(0.05, Math.min(Math.min((size.w * 0.88) / extX, (size.h * 0.82) / extY), 14));
+    }
+
+    function resize() {
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      size = { w: canvas.clientWidth || 640, h: canvas.clientHeight || 320 };
+      canvas.width = Math.round(size.w * dpr);
+      canvas.height = Math.round(size.h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      fitToBox();
+      draw();
+    }
+
+    canvas.style.cursor = 'grab';
+    canvas.addEventListener('pointerdown', (e) => { drag = true; lx = e.clientX; ly = e.clientY; try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* brez zajema */ } canvas.style.cursor = 'grabbing'; });
+    canvas.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      cam.yaw += (e.clientX - lx) * 0.008;
+      cam.pitch = Math.max(0.05, Math.min(0.95, cam.pitch + (e.clientY - ly) * 0.005));
+      lx = e.clientX; ly = e.clientY; idle = performance.now(); draw();
+    });
+    const stop = () => { drag = false; canvas.style.cursor = 'grab'; idle = performance.now(); };
+    canvas.addEventListener('pointerup', stop);
+    canvas.addEventListener('pointercancel', stop);
+    canvas.addEventListener('wheel', (e) => { e.preventDefault(); cam.zoom = Math.max(0.5, Math.min(2.6, cam.zoom * (e.deltaY > 0 ? 0.92 : 1.08))); draw(); }, { passive: false });
+    function loop(t) {
+      if (!running) return;
+      if (canvas.isConnected === false) { running = false; return; }
+      if (!drag && t - idle > 1800) { cam.yaw += 0.003; draw(); }
+      raf = requestAnimationFrame(loop);
+    }
+    resize();
+    raf = requestAnimationFrame(loop);
+    return { stats: st, edges: segs.length, destroy: () => { running = false; cancelAnimationFrame(raf); } };
   }
 
   // ── stanje strani ────────────────────────────────────────────────────────
@@ -1941,25 +2081,39 @@
           showMesh(name, p.tris, p.format, '', (W.cache && W.cache.scene) || null);
           return ok('Pogled: ' + n(p.tris.length) + ' trikotnikov iz 3MF.');
         }
-        // STEP: teles ne izrisujemo, povemo pa gabarite iz točk
-        const sb = stepBbox(buf);
+        // STEP: ploskev ne izrišemo, a robove (EDGE_CURVE) lahko — žični model
+        const wire = parseStepWire(buf);
+        const sb = { points: wire.points, bbox: wire.bbox };
         const f = (v) => (Math.round(Number(v) * 10) / 10).toString().replace('.', ',');
         if (meshCard) {
           meshCard.style.display = '';
           if (MESH && MESH.destroy) { MESH.destroy(); MESH = null; }
           if (meshCanvas) { const c2 = meshCanvas.getContext('2d'); c2.clearRect(0, 0, meshCanvas.width, meshCanvas.height); }
           if (meshTitle) meshTitle.textContent = name + ' · STEP';
+          if (wire.segs.length && meshCanvas) {
+            MESH = mountWire(meshCanvas, wire.segs);
+            W.lastWire = { name, wire };
+          } else W.lastWire = null;
+          const rows = [['Točk v datoteki', n(sb.points)]];
+          if (wire.edges) rows.push(['Robov', n(wire.edges) + (wire.curved ? ' (premice ' + n(wire.straight) + ' · krivulje ' + n(wire.curved) + ')' : ' (vse premice)')]);
+          if (wire.vertices) rows.push(['Oglišč', n(wire.vertices)]);
+          rows.push(['Gabarit', sb.bbox ? f(sb.bbox.w) + ' × ' + f(sb.bbox.d) + ' × ' + f(sb.bbox.h) + ' mm' : '—']);
+          rows.push(['Oblika', 'STEP (B-rep)']);
           meshInfo.innerHTML = `
             <div class="sub">Kaj je v prilogi</div>
             <div style="margin-top:8px">
-              ${[['Točk v datoteki', n(sb.points)], ['Gabarit', sb.bbox ? f(sb.bbox.w) + ' × ' + f(sb.bbox.d) + ' × ' + f(sb.bbox.h) + ' mm' : '—'], ['Oblika', 'STEP (B-rep)']]
-                .map((r) => `<div style="display:flex;gap:8px;justify-content:space-between;align-items:baseline;padding:7px 0;border-bottom:1px solid var(--line)">
-                  <span class="sub">${e(r[0])}</span><b style="text-align:right;overflow-wrap:anywhere">${e(r[1])}</b></div>`).join('')}
+              ${rows.map((r) => `<div style="display:flex;gap:8px;justify-content:space-between;align-items:baseline;padding:7px 0;border-bottom:1px solid var(--line)">
+                <span class="sub">${e(r[0])}</span><b style="text-align:right;overflow-wrap:anywhere">${e(r[1])}</b></div>`).join('')}
             </div>
+            ${wire.segs.length ? `<p class="sub" style="margin-top:10px"><b>Žični model:</b> narisani so robovi iz datoteke.
+              ${wire.curved ? 'Krivulje (' + n(wire.curved) + ') so narisane kot <b>tetiva med oglišči</b> — niso točna oblika.' : 'Vsi robovi so premice in so narisani točno.'}
+              To je pomoč pri orientaciji, <b>ne B-rep geometrija</b> in ne vpliva na izračun.</p>` : ''}
             <p class="sub" style="margin-top:10px"><b>B-rep teles brskalnik ne izriše</b> — za trdno geometrijo je potrebno jedro
-            CadQuery/OpenCascade v namizni SOMA. Tu so prikazani le gabariti iz točk v datoteki.</p>`;
+            CadQuery/OpenCascade v namizni SOMA. ${wire.segs.length ? 'Tu so prikazani robovi in gabariti iz točk v datoteki.' : 'Tu so prikazani le gabariti iz točk v datoteki.'}</p>`;
           meshCard.scrollIntoView({ block: 'center', behavior: 'smooth' });
-          return ok('STEP: gabariti prebrani (' + n(sb.points) + ' točk); telesa se v pisarni ne izrisujejo.');
+          return ok(wire.segs.length
+            ? 'STEP: žični model (' + n(wire.edges) + ' robov, ' + n(sb.points) + ' točk); ploskve se v pisarni ne izrisujejo.'
+            : 'STEP: gabariti prebrani (' + n(sb.points) + ' točk); telesa se v pisarni ne izrisujejo.');
         }
       } catch (err) { ok('Pogleda ni bilo mogoče pripraviti: ' + err.message, 'err'); }
     }
@@ -2037,6 +2191,6 @@
   window.renderSoma = renderSoma;
   window.SOMA = {
     HANDOFF_SCHEMA, buildHandoff, packageFiles, zip, readSomaJson, compareWithModel, srcInfo,
-    somaScene, dxfOf, stlOf, GROUPS, groupOf, meshIslands, clusterBoxes, volumeProfile, shellInfo, polyAreaCentroid,
+    somaScene, dxfOf, stlOf, GROUPS, groupOf, meshIslands, clusterBoxes, volumeProfile, shellInfo, polyAreaCentroid, parseStepWire,
   };
 })();

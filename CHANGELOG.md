@@ -5,6 +5,14 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.83.0 — 29. 11. 2026
+**Dva dolgo rdeča testa sta zelena — brez popuščanja: ena resnična napaka v postavitvi dokumenta in ena zastarela predpostavka, ki je bila tiho napačna.**
+
+- **Specifikacija materiala (A4)** se je v tisku / PDF izpisala na **3 straneh**, čeprav je dokument označen kot dvostranski (»Stran 1 / 2«, »Stran 2 / 2«). Vsebina prve strani je od v3.27 zrasla (pritrdila, svedri, minimalne količine) in je presegla natisljivo višino za ~38 mm. Zdaj: ožje robove (`@page` 10/12/9 mm), manjši razmiki naslovov in gostejše vrstice tabele — **PDF je spet natanko 2 strani**, besedilo ostaja berljivo (tabele 9–9,2 pt). Vsebina dokumenta se ni spremenila.
+- **Pojasnilo definicije:** v opombi specifikacije zdaj izrecno piše, da se **odpadek meri od kupljenih palic** in se zato z izkoristkom ne sešteva v 100 % (izkoristek = kosi ÷ (kupljene palice + material s police)).
+- **Test izkoristka in etiket:** aritmetični blok (izkoristek + odpadek = 100 %, mm se izidejo) je od v3.74 meril napačen način — takrat so odrezki s police postali privzeti, zato je vhod postal »kupljene palice + polica«. Blok zdaj meri način **brez police** (kot izvirno, z `use_offcuts: false`), **dodan pa je nov blok za privzeti način**, ki preverja, da vhod = palice + polica, da se mm izidejo, da izkoristek ne preseže 100 % in da polica res zmanjša število palic. Izmerjeno: 41 → 27 palic, izkoristek 87,6 → 95,1 %, s police 21,0 m.
+- **Testi:** `v3*` **45 / 0** (sveža demo baza), CI-lista **46 / 46** v drugem teku (prvi tek je imel `offline-ownership` rdeč — nestabilen v seriji, samostojno zelen).
+
 ## v3.82.0 — 29. 11. 2026
 **Krog se sklene: mreža, ki jo vrne SOMA, se primerja z Roksalovim sestavom — ujemanje tiho, razhajanje z opozorilom.**
 

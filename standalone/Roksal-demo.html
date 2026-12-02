@@ -10086,25 +10086,25 @@ function wsSpecHtml(d, m, opt) {
 <html lang="sl"><head><meta charset="utf-8" />
 <title>${esc2(code)} — specifikacija materiala</title>
 <style>
-  @page { size: A4 portrait; margin: 14mm 13mm 12mm; }
+  @page { size: A4 portrait; margin: 10mm 12mm 9mm; }
   * { box-sizing: border-box; }
   body { margin: 0; font: 10.5pt/1.45 Inter, "Segoe UI", system-ui, -apple-system, sans-serif; color: #1c1917; background: #fff; }
   .sheet { max-width: 190mm; margin: 0 auto; padding: 0; }
-  header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #1f3d2b; padding-bottom: 6mm; }
+  header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #1f3d2b; padding-bottom: 4mm; }
   .brand b { display: block; font-size: 15pt; letter-spacing: .12em; color: #1f3d2b; }
   .brand span { font-size: 8.5pt; text-transform: uppercase; letter-spacing: .1em; color: #57534e; }
   .meta { text-align: right; font-size: 8.5pt; color: #57534e; line-height: 1.6; }
   .meta b { color: #1c1917; font-size: 10pt; letter-spacing: .04em; }
   h1 { font-size: 15pt; margin: 5mm 0 1mm; }
-  .sub { margin: 0 0 4mm; font-size: 9pt; color: #57534e; }
+  .sub { margin: 0 0 2.5mm; font-size: 9pt; color: #57534e; }
   h2 { font-size: 10pt; text-transform: uppercase; letter-spacing: .08em; color: #1f3d2b;
-       margin: 6mm 0 2mm; border-bottom: 1px solid #e7e3de; padding-bottom: 1.2mm; }
+       margin: 3.5mm 0 1.5mm; border-bottom: 1px solid #e7e3de; padding-bottom: 1.2mm; }
   .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 6mm; }
   table { width: 100%; border-collapse: collapse; }
-  .kv th, .kv td { text-align: left; padding: 1.1mm 0; font-size: 9.5pt; vertical-align: top; border-bottom: 1px solid #f2efeb; }
+  .kv th, .kv td { text-align: left; padding: .75mm 0; font-size: 9pt; line-height: 1.35; vertical-align: top; border-bottom: 1px solid #f2efeb; }
   .kv th { color: #57534e; font-weight: 500; width: 52%; }
   .kv td { font-weight: 600; text-align: right; }
-  .rules td { padding: 1.4mm 0; border-bottom: 1px solid #f2efeb; vertical-align: top; font-size: 9.5pt; }
+  .rules td { padding: .9mm 0; border-bottom: 1px solid #f2efeb; vertical-align: top; font-size: 9.2pt; line-height: 1.35; }
   .rules .mk { width: 7mm; font-size: 11pt; color: #16a34a; }
   .rules tr.bad .mk { color: #b45309; }
   .mut { color: #44403c; }
@@ -10200,7 +10200,8 @@ function wsSpecHtml(d, m, opt) {
     <b>Izkoristek</b> = dolžina vseh kosov ÷ (kupljene palice + material s police).
     <b>Uporabni ostanki</b> so
     odrezki ≥ ${num(400)} mm, ki gredo nazaj na polico in se porabijo prvi; <b>odpadek</b> je
-    tisto, kar ostane pod to mero (vključno z rezom ${num(3.2)} mm na vsak rez).<br />
+    tisto, kar ostane pod to mero (vključno z rezom ${num(3.2)} mm na vsak rez) in se meri
+    <b>od kupljenih palic</b> — zato se z izkoristkom ne sešteva v 100 %.<br />
     Pravila preverjajo objavljena navodila WoodCore — niso statični izračun in ne nadomeščajo odgovornega
     projektanta ali preverbe nosilnosti obstoječe konstrukcije.
   </p>
@@ -17233,7 +17234,7 @@ const store = {
 };
 
 // ── stanje ───────────────────────────────────────────────────────────────────
-const APP_VERSION = 'v3.82.0';
+const APP_VERSION = 'v3.83.0';
 
 const S = {
   token: store.get('roksal_token') || null,

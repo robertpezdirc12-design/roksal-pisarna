@@ -23,9 +23,11 @@ const BASE = process.env.BASE || 'http://127.0.0.1:3000';
   await page.waitForTimeout(2000);
 
   // ── 1) izkoristek, ostanki, odpadek — aritmetika se mora iziti
+  // v3.83: od v3.74 so odrezki s police privzeto vklopljeni, zato ta blok (kot v v3.29)
+  // meri način »brez police« — tam je vhod = kupljene palice in izkoristek + odpadek = 100 %.
   const y = await page.evaluate(() => {
     const d = { system: 'terasa', sirina_cm: 600, globina_cm: 400, visina_cm: 0, title: 'Test izkoristek' };
-    const m = wsCompute(d);
+    const m = wsCompute({ ...d, use_offcuts: false });
     return {
       yieldPct: m.yieldPct, wastePct: m.wastePct, scrapPct: m.scrapPct, remnantPct: m.remnantPct,
       barMm: m.barMm, usedMm: m.usedMm, kerfMm: m.kerfMm, remnantMm: m.remnantMm,
@@ -41,8 +43,28 @@ const BASE = process.env.BASE || 'http://127.0.0.1:3000';
   assert.strictEqual(y.offcutBars, 0, 'brez stikala se odrezki ne smejo uporabiti');
   console.log(`  ✓ izkoristek ${y.yieldPct.toFixed(1)} % · ostanki ${(y.remnantMm / 1000).toFixed(2)} m · odpadek ${y.scrapPct.toFixed(1)} % · ${y.barsCount} palic`);
 
+  // ── 1b) privzeti način (v3.74: odrezki s police vklopljeni) — ista aritmetika, drug vhod
+  // Izkoristek se meri od kupljenih palic + materiala s police, odpadek pa od kupljenih palic,
+  // zato se z izkoristkom ne sešteva v 100 % — ujemati se mora v mm.
+  const yOn = await page.evaluate(() => {
+    const d = { system: 'terasa', sirina_cm: 600, globina_cm: 400, visina_cm: 0 };
+    const m = wsCompute(d);                       // privzeto: use_offcuts brez podaje
+    return { yieldPct: m.yieldPct, wastePct: m.wastePct, wasteMm: m.wastePct / 100 * m.barMm,
+      usedMm: m.usedMm, kerfMm: m.kerfMm, inputMm: m.inputMm, barMm: m.barMm,
+      offcutMm: m.offcutMm, offcutBars: m.offcutBars, remnantMm: m.remnantMm, barsCount: m.barsCount };
+  });
+  assert.ok(yOn.offcutBars > 0, 'privzeto naj bi polica sodelovala, odrezkov: ' + yOn.offcutBars);
+  assert.ok(Math.abs(yOn.inputMm - (yOn.barMm + yOn.offcutMm)) < 1, 'vhod ≠ kupljene palice + polica');
+  assert.ok(Math.abs(yOn.usedMm + yOn.kerfMm + yOn.wasteMm - yOn.inputMm) < 1.5,
+    'mm se ne izidejo pri polici: ' + JSON.stringify({ used: yOn.usedMm, kerf: yOn.kerfMm, waste: yOn.wasteMm, input: yOn.inputMm }));
+  assert.ok(yOn.yieldPct <= 100.0001, 'izkoristek ne more biti nad 100 %: ' + yOn.yieldPct);
+  assert.ok(yOn.barsCount < y.barsCount, `s polico naj bi bilo manj palic (${y.barsCount} → ${yOn.barsCount})`);
+  console.log(`  ✓ s polico: ${y.barsCount} → ${yOn.barsCount} palic · izkoristek ${yOn.yieldPct.toFixed(1)} % · polica ${(yOn.offcutMm / 1000).toFixed(1)} m · odpadek ${yOn.wastePct.toFixed(1)} % (od kupljenih)`);
+
   // ── 2) odrezki s police: motor jih porabi pred novo palico
   const eng = await page.evaluate(() => {
+    // počisti register odrezkov (wsCompute ga nastavi) — ta blok meri motor brez police
+    wsCompute({ system: 'terasa', sirina_cm: 600, globina_cm: 400, visina_cm: 0, use_offcuts: false });
     const key = 'nosilec';
     const stock = (WS_P[key] && WS_P[key].stock) || 4000;
     const pieces = [{ key, len: stock - 600, qty: 2 }];

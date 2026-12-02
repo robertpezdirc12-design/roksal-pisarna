@@ -338,13 +338,142 @@
     return 'rails';
   }
 
+  // ── pravi prerezi (v3.79) ────────────────────────────────────────────────
+  // Prerez ni izmišljen: preberemo ga iz imena profila v Roksalovi knjižnici
+  // (»Deska WoodCore 150×25« → 150 × 25 mm), zato je v 3D res toliko, kolikor
+  // je na razrezu. Če profila ni, ostane mera iz risbe in to je vidno.
+  function parseSection(name) {
+    const mt = String(name || '').match(/(\d+(?:[.,]\d+)?)\s*[×x]\s*(\d+(?:[.,]\d+)?)/);
+    if (!mt) return null;
+    const a = Number(String(mt[1]).replace(',', '.'));
+    const b = Number(String(mt[2]).replace(',', '.'));
+    if (!(a > 0) || !(b > 0)) return null;
+    return { w: a, h: b };
+  }
+
+  function sectionsOf(m) {
+    const out = { post: null, board: null, rail: null, joist: null, source: {} };
+    Object.keys((m && m.bars) || {}).forEach((k) => {
+      const b = m.bars[k];
+      if (!b || b.minor || !b.profile) return;
+      const sec = parseSection(b.profile.name);
+      if (!sec) return;
+      let slot = null;
+      if (/^steber/.test(k)) slot = 'post';
+      else if (/^(deska|polna|romb|kubo|rocaj|morala)/.test(k)) slot = 'board';
+      else if (/^letva/.test(k)) slot = 'rail';
+      else if (/^(nosilec|aluProfil)/.test(k)) slot = 'joist';
+      if (slot && !out[slot]) { out[slot] = sec; out.source[slot] = b.profile.name; }
+    });
+    return out;
+  }
+
+  const mm = (v) => Math.max(0.004, Number(v) / 1000);
+
+  // Sestav za pregled: škatle s PRAVIM prerezom in skupino (brez hevristike).
+  function somaBuild(d, m) {
+    const sec = sectionsOf(m);
+    const system = d.system || 'ograja';
+    const L = Math.max(0.5, (Number(d.length_cm) || 100) / 100);
+    const H = Math.max(0.4, (Number(d.height_cm) || 110) / 100);
+    const spc = Math.max(0.2, (Number(d.post_spacing) || 120) / 100);
+    const post = sec.post || { w: Number(d.post_size) || 68, h: Number(d.post_size) || 68 };
+    const board = sec.board || { w: Number(d.board_w) || 140, h: 25 };
+    const rail = sec.rail || { w: 45, h: 55 };
+    const joist = sec.joist || { w: 20, h: 60 };
+    const gap = Math.max(0, (Number(d.board_gap) || 0) / 1000);
+    const vertical = d.board_dir === 'pokoncno';
+    const B = [];
+    const put = (x, y, z, w, dd, h, g) => B.push({ x, y, z, w, d: dd, h, g });
+    const bw = mm(board.w), bt = mm(board.h);
+    const pw = mm(post.w), pd = mm(post.h);
+    const railH = mm(Math.min(rail.w, rail.h)), railD = mm(Math.max(rail.w, rail.h));
+
+    if (system === 'ograja') {
+      const n = Math.max(1, Math.ceil(L / spc));
+      const step = L / n;
+      const clearH = Math.max(0.2, H - railD - railD);
+      for (let i = 0; i <= n; i++) {
+        const px = -L / 2 + i * step;
+        put(px - pw / 2, -pd / 2, 0, pw, pd, H, 'posts');
+        put(px - pw / 2 - 0.01, -pd / 2 - 0.01, H, pw + 0.02, pd + 0.02, 0.02, 'fix');
+      }
+      put(-L / 2, -railD / 2, H - railD, L, railD, railH, 'rails');
+      put(-L / 2, -railD / 2, railD, L, railD, railH, 'rails');
+      if (!vertical) {
+        const rows = Math.max(1, Math.floor((clearH + gap) / (bw + gap)));
+        for (let r = 0; r < rows; r++) {
+          const z = railH + railD + r * (bw + gap);
+          for (let f = 0; f < n; f++) {
+            const cx = -L / 2 + f * step + step / 2;
+            put(cx - Math.max(0.05, step - pw - 0.01) / 2, -bt / 2, z, Math.max(0.05, step - pw - 0.01), bt, bw, 'boards');
+          }
+        }
+      } else {
+        const cols = Math.max(1, Math.floor((L + gap) / (bw + gap)));
+        for (let c = 0; c < cols; c++) put(-L / 2 + c * (bw + gap), -bt / 2, railH + railD, bw, bt, clearH, 'boards');
+      }
+    } else if (system === 'terasa' || system === 'napusc') {
+      const depth = Math.max(0.6, H);
+      const jS = Math.max(0.2, spc);
+      const jCount = Math.max(2, Math.floor(depth / jS) + 1);
+      const deckZ = system === 'napusc' ? 2.45 : 0.32;
+      const jh = mm(Math.max(joist.w, joist.h)), jw = mm(Math.min(joist.w, joist.h));
+      for (let j = 0; j < jCount; j++) {
+        const jy = -depth / 2 + (j * depth) / (jCount - 1);
+        put(-L / 2, jy - jw / 2, deckZ - jh, L, jw, jh, 'rails');
+      }
+      put(-L / 2, -depth / 2 - jw / 2, deckZ - jh, jw, depth + jw, jh, 'rails');
+      put(L / 2 - jw, -depth / 2 - jw / 2, deckZ - jh, jw, depth + jw, jh, 'rails');
+      if (system !== 'napusc') {
+        [[-L / 2 + 0.06, -depth / 2 + 0.06], [L / 2 - 0.06, -depth / 2 + 0.06],
+         [-L / 2 + 0.06, depth / 2 - 0.06], [L / 2 - 0.06, depth / 2 - 0.06]].forEach((p) => {
+          put(p[0] - 0.05, p[1] - 0.05, 0, 0.1, 0.1, deckZ - jh, 'fix');
+        });
+      } else {
+        const nC = Math.max(2, Math.round(L / 3));
+        for (let k = 0; k < nC; k++) {
+          const nx = -L / 2 + (k * L) / (nC - 1);
+          put(nx - 0.06, depth / 2 - 0.12, 0, 0.12, 0.12, deckZ - jh, 'fix');
+        }
+      }
+      const rowsD = Math.max(1, Math.floor((depth + gap) / (bw + gap)));
+      for (let rr = 0; rr < rowsD; rr++) put(-L / 2, -depth / 2 + rr * (bw + gap), deckZ, L, bw, bt, 'boards');
+    } else {
+      const wallH = Math.max(0.5, H);
+      const profCount = Math.max(2, Math.ceil(L / Math.max(0.4, spc)) + 1);
+      for (let q = 0; q < profCount; q++) {
+        const ax = -L / 2 + (q * L) / (profCount - 1);
+        put(ax - pw / 2, -0.03, 0, pw, 0.05, wallH, 'posts');
+      }
+      put(-L / 2, -0.03, 0, L, 0.07, mm(Math.max(rail.w, rail.h)) * 0.8, 'rails');
+      put(-L / 2, -0.03, wallH - mm(Math.max(rail.w, rail.h)) * 0.8, L, 0.07, mm(Math.max(rail.w, rail.h)) * 0.8, 'rails');
+      if (vertical !== false) {
+        const colsW = Math.max(1, Math.floor((L + gap) / (bw + gap)));
+        for (let cw = 0; cw < colsW; cw++) put(-L / 2 + cw * (bw + gap), -0.03, 0.02, bw, bt * 0.9, wallH - 0.04, 'boards');
+      } else {
+        const rowsW = Math.max(1, Math.floor((wallH + gap) / (bw + gap)));
+        for (let rw = 0; rw < rowsW; rw++) put(-L / 2, -0.03, 0.02 + rw * (bw + gap), L, bt * 0.9, bw, 'boards');
+      }
+    }
+    return { boxes: B, sections: sec };
+  }
+
   function somaScene(d) {
-    if (typeof Quote3D === 'undefined' || !Quote3D.build) return { boxes: [], counts: {} };
-    const geo = Quote3D.build(d);
-    const boxes = (geo.boxes || []).map((b) => ({
-      x: b.x, y: b.y, z: b.z, w: b.w, d: b.d, h: b.h, mat: b.mat, g: groupOf(b),
-    }));
-    return { boxes, counts: geo.counts || {} };
+    let m = {};
+    try { m = (typeof wsCompute === 'function') ? wsCompute(d) : {}; } catch (err) { m = {}; }
+    const built = somaBuild(d, m);
+    return { boxes: built.boxes, sections: built.sections, counts: {} };
+  }
+
+  function sectionsText(scene) {
+    const s = (scene && scene.sections) || {};
+    const out = [];
+    if (s.post) out.push('Steber ' + s.post.w + '×' + s.post.h + ' mm');
+    if (s.board) out.push('Deska ' + s.board.w + '×' + s.board.h + ' mm');
+    if (s.rail) out.push('Letev ' + s.rail.w + '×' + s.rail.h + ' mm');
+    if (s.joist) out.push('Nosilec ' + s.joist.w + '×' + s.joist.h + ' mm');
+    return out.length ? out.join(' · ') : 'prereza ni v knjižnici profilov — mere iz risbe';
   }
 
   const DIM_FIELDS = [
@@ -511,9 +640,10 @@
     if (W.view && W.view.destroy) { try { W.view.destroy(); } catch (err) { /* prejšnji pogled je že končan */ } }
     // izbrana skupina obdrži barvo, ostalo je sivo — da je videti, kaj je izbrano
     const focus = W.focus;
+    const MAT_OF = { posts: 'alu', rails: 'steel', boards: 'wood', fix: 'dark' };
     let list = scene.boxes.map((b) => ({
       x: b.x, y: b.y, z: b.z, w: b.w, d: b.d, h: b.h,
-      mat: (!focus || b.g === focus) ? b.mat : 'steel',
+      mat: (!focus || b.g === focus) ? (b.mat || MAT_OF[b.g] || 'alu') : 'steel',
     }));
     let extent = 0;
     list.forEach((b) => { extent = Math.max(extent, b.w, b.d, b.h); });
@@ -567,6 +697,7 @@
             <div id="soma-ws-groups"></div>
             <div class="sub" style="margin:14px 0 6px">Mere <span id="soma-ws-chip"></span></div>
             <div id="soma-ws-dims"></div>
+            <div class="sub" id="soma-ws-sections" style="margin-top:10px;border-top:1px solid var(--line);padding-top:8px"></div>
           </div>
           <div style="position:relative;background:#faf9f7">
             <canvas id="soma-canvas" style="display:block;width:100%;height:430px;touch-action:none"></canvas>
@@ -579,6 +710,15 @@
       <div class="card">
         <div class="card-head"><h3>Kosovnica</h3><span class="sub">iz Roksalovega izračuna; SOMA jo uporabi za križno preverjanje</span></div>
         <div id="soma-ws-bom"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h3>3 · Priloge načrta</h3><span class="sub">STEP · DXF · PDF · JSON — hrani se revizija, pri kateri je datoteka nastala</span></div>
+        <div id="soma-files"><p class="sub">Nalagam …</p></div>
+        <div style="display:flex;gap:10px;align-items:center;margin-top:12px;flex-wrap:wrap">
+          <input class="input" type="file" id="soma-attach" accept=".step,.stp,.stl,.dxf,.pdf,.json,.png,.jpg,.jpeg" style="max-width:360px" />
+          <span class="sub">največ 6 MB · priloga ne spremeni risbe ne izračuna</span>
+        </div>
       </div>
 
       <div class="card">
@@ -667,6 +807,8 @@
         ? `<table class="tbl"><thead><tr><th>Postavka</th><th class="num">Količina</th><th class="num">Cena/enoto</th></tr></thead>
            <tbody>${bom.map((b) => `<tr><td>${e(b.desc)}</td><td class="num">${n(Math.round((Number(b.qty) || 0) * 100) / 100)} ${e(b.unit || '')}</td><td class="num">${Number(b.price) ? (typeof money === 'function' ? money(Number(b.price)) : Number(b.price).toFixed(2) + ' €') : '—'}</td></tr>`).join('')}</tbody></table>`
         : '<p class="sub">Kosovnice ni bilo mogoče sestaviti.</p>';
+      const elSec = document.getElementById('soma-ws-sections');
+      if (elSec) elSec.textContent = 'Prerez: ' + sectionsText(scene);
       mountView(canvas, scene);
       W.cache = { d0, d, base, now, scene };
     }
@@ -678,6 +820,7 @@
         W.drawingId = Number(selDraw.value);
         W.overrides = {}; W.focus = null;
         paint(true);
+        loadFiles();   // priloge so vezane na risbo, ne na stran
       });
     }
 
@@ -754,6 +897,102 @@
         } catch (err) { ok('Paketa ni bilo mogoče sestaviti: ' + err.message, 'err'); }
       });
     });
+
+    // ── priloge načrta (v3.79) ──────────────────────────────────────────
+    const elFiles = view.querySelector('#soma-files');
+    const attachInput = view.querySelector('#soma-attach');
+
+    function kb(n2) {
+      const b2 = Number(n2 || 0);
+      if (!b2) return '0 kB';
+      if (b2 < 1024) return b2 + ' B';
+      return n(Math.round(b2 / 1024)) + ' kB';
+    }
+
+    async function loadFiles() {
+      if (!elFiles) return;
+      elFiles.innerHTML = '<p class="sub">Nalagam …</p>';
+      let res;
+      try { res = await api('/drawings/' + Number(W.drawingId) + '/files'); } catch (err) {
+        elFiles.innerHTML = `<div class="notice">${icon('alert', 16)}<div>Prilog ni bilo mogoče prebrati: ${e(err.message)}</div></div>`;
+        return;
+      }
+      const list = (res && res.files) || [];
+      const cur = Number(res && res.rev) || 1;
+      if (!list.length) {
+        elFiles.innerHTML = '<p class="sub">K temu načrtu še ni prilog. Spodaj priloži STEP/DXF/PDF, ki ga izdela namizna SOMA.</p>';
+        return;
+      }
+      elFiles.innerHTML = `<table class="tbl">
+        <thead><tr><th>Datoteka</th><th>Vrsta</th><th>Revizija</th><th class="num">Velikost</th><th>Kdo · kdaj</th><th></th></tr></thead>
+        <tbody>${list.map((f) => {
+          const stale = Number(f.rev) !== cur;
+          return `<tr data-file="${f.id}">
+            <td><b>${e(f.name)}</b>${stale ? `<div class="sub" style="color:#92400e">nastalo pri R${Number(f.rev)} — načrt je zdaj R${cur}; preveri, ali se ujema</div>` : ''}</td>
+            <td><span class="badge b-gray">${e(String(f.kind || '').toUpperCase())}</span></td>
+            <td>R${Number(f.rev) || 1}</td>
+            <td class="num">${kb(f.size)}</td>
+            <td class="sub">${e(f.uploaded_by || '—')} · ${e(String(f.created_at || '').slice(0, 16))}</td>
+            <td class="right" style="white-space:nowrap">
+              <button class="btn btn-ghost btn-sm" data-file-get="${f.id}">${icon('file', 13)} Prenesi</button>
+              <button class="btn btn-ghost btn-sm" data-file-del="${f.id}" title="odstrani prilogo">${icon('trash', 13)}</button>
+            </td>
+          </tr>`;
+        }).join('')}</tbody></table>`;
+    }
+
+    async function uploadFile(file) {
+      if (!file) return;
+      const buf = await file.arrayBuffer();
+      if (buf.byteLength > 6 * 1024 * 1024) return ok('Datoteka je večja od 6 MB.', 'err');
+      let binary = '';
+      const bytes = new Uint8Array(buf);
+      for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+      try {
+        const r = await api('/drawings/' + Number(W.drawingId) + '/files', {
+          method: 'POST',
+          body: { name: file.name, mime: file.type || 'application/octet-stream', data: btoa(binary) },
+        });
+        ok('Priloga »' + file.name + '« je shranjena k R' + (Number(r && r.rev) || 1) + '.');
+        await loadFiles();
+      } catch (err) { ok('Priloge ni bilo mogoče shraniti: ' + err.message, 'err'); }
+    }
+
+    if (attachInput) attachInput.addEventListener('change', () => {
+      const f = attachInput.files && attachInput.files[0];
+      uploadFile(f);
+      attachInput.value = '';
+    });
+
+    if (elFiles) elFiles.addEventListener('click', async (ev) => {
+      const get = ev.target.closest('[data-file-get]');
+      const del = ev.target.closest('[data-file-del]');
+      if (get) {
+        const fid = Number(get.dataset.fileGet);
+        try {
+          const r = await fetch('/api/drawings/' + Number(W.drawingId) + '/files/' + fid, {
+            headers: S && S.token ? { Authorization: 'Bearer ' + S.token } : {},
+          });
+          if (!r.ok) throw new Error('prenos ni uspel (' + r.status + ')');
+          const blob = await r.blob();
+          const cd = r.headers.get('Content-Disposition') || '';
+          const mt = cd.match(/filename="([^"]+)"/);
+          download(mt ? mt[1] : 'priloga', await blob.arrayBuffer(), blob.type || 'application/octet-stream');
+          ok('Priloga je prenesena.');
+        } catch (err) { ok('Prenosa ni bilo mogoče izvesti: ' + err.message, 'err'); }
+        return;
+      }
+      if (del) {
+        const fid = Number(del.dataset.fileDel);
+        try {
+          await api('/drawings/' + Number(W.drawingId) + '/files/' + fid, { method: 'DELETE' });
+          ok('Priloga je odstranjena.');
+          await loadFiles();
+        } catch (err) { ok('Priloge ni bilo mogoče odstraniti: ' + err.message, 'err'); }
+      }
+    });
+
+    loadFiles();
 
     const fileInput = view.querySelector('#soma-file');
     const sel = view.querySelector('#soma-drawing');

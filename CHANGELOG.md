@@ -5,6 +5,15 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.79.0 — 29. 11. 2026
+**3D kaže prave prereze iz knjižnice profilov, priloge pa se shranijo k načrtu in reviziji, pri kateri so nastale.**
+
+- **Pravi prerezi (prvič):** sestav v SOMA prostoru ni več iz škatel s privzetimi merami — prerez prebere iz **imena profila v Roksalovi knjižnici**: `Alu steber 68×68` → 68 × 68 mm, `Deska WoodCore 150×25` → 150 × 25 mm, `Zaključna letev 45×55`, `Podložna letev 40×30`. Pod merami piše `Prerez: Steber 68×68 mm · Deska 150×25 mm · Letev 45×55 mm`, terasa pa `Nosilec 40×30 mm`. Če profila ni, ostane mera iz risbe in stran to pove — nič se ne izmišlja.
+- **Priloge načrta (novo):** kartica **3 · Priloge načrta** shrani **STEP/STP, STL, DXF, PDF, JSON in slike** k risbi. Vsaka priloga nosi **revizijo risbe v trenutku nalaganja** (strežnik jo zapiše sam, ne odjemalec), kdo jo je priložil in kdaj; na voljo sta prenos in brisanje. Če risba napreduje (npr. priloga R17 pri načrtu R18), se pri prilogi izpiše **»nastalo pri R17 — načrt je zdaj R18; preveri, ali se ujema«**.
+- **Priloga ni sprememba risbe:** izračun, kosi in razrez ostanejo enaki (test to preveri pred in po nalaganju). Priloga je zapis, kaj je kdo izdelal — ne nova resnica.
+- **Strežnik (dodano, nič obstoječe ni spremenjeno):** `GET/POST/DELETE /api/drawings/:id/files` in `GET /api/drawings/:id/files/:fileId`. Dovoljene so le znane vrste datotek (drugo = 400), prazna datoteka = 400, več kot 6 MB = 413, neznana priloga = 404; branje zahteva pravico do risb, pisanje in brisanje pa vlogo, ki sme risbe urejati. Tabela `drawing_files` se ustvari ob prvi uporabi (SQLite in PostgreSQL), zato obstoječe migracije ostanejo nedotaknjene.
+- **Preverjeno:** nov `tests/v379.test.js` — prerezi 68×68/150×25/45×55 (ograja) in 40×30 (terasa), priloga se shrani z R17 in uporabnikom, prenos vrne **enake bajte**, priloga preživi osvežitev strani, pri R18 je označena kot starejša, `.exe`/prazna/brez imena = 400 in neznana = 404, brisanje počisti seznam, izračun se ne spremeni, Delavnica dela, brez novih napak v konzoli. Vsi `v3*` testi ✔, CI-regresija ✔.
+
 ## v3.78.0 — 29. 11. 2026
 **SOMA se odpre znotraj Roksala: klik v meniju → delovni prostor s 3D sestavom, merami in izvozi.**
 

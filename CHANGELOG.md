@@ -5,6 +5,15 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.75.0 — 29. 11. 2026
+**Zunanji model se na Vercelu prijavi z OIDC žetonom objave — brez ključa v okolju.**
+
+- **Izhodišče:** adapter je bil pripravljen, a je zahteval `AI_API_KEY`; v produkciji je zato `/api/ai/budget` javljal `provider: mock`, poraba pa je bila 0. Ključ, ki ga je lastnik posredoval za preverjanje, je gateway zavrnil (**401 authentication failed** na `https://ai-gateway.vercel.sh/v1`, preverjeno neposredno) — zato ga v projekt **nisem** shranil.
+- **Zdaj:** `cad/ai/provider-external.js` uporabi po vrsti (1) `AI_API_KEY`, če je nastavljen (BYOK), (2) sicer **`VERCEL_OIDC_TOKEN`**, ki ga Vercel izda vsaki objavi in velja le znotraj nje, (3) sicer ostane deterministični `mock` in **nič ne gre v svet**. Ob OIDC so privzeti naslov `https://ai-gateway.vercel.sh/v1` in imena modelov v obliki `openai/gpt-4o-mini` (gateway zahteva `ponudnik/model`).
+- **Status pove, s čim se prijavlja:** `auth: "api_key" | "vercel_oidc" | "none"`; v Nastavitvah → AI proračun in poraba piše, ali gre za lasten ključ ali za OIDC objave.
+- **Varnost:** na Vercelu ni dolgotrajne skrivnosti, ki bi jo bilo treba rotirati; žeton preneha veljati z objavo. `AI_ENABLED=0` ugasne klic tudi ob OIDC.
+- **Preverjeno:** nov `tests/v375.test.js` — brez prijave ostane `mock` in posnemovalnik ne prejme **nobenega** klica; z OIDC gre klic na `/v1/chat/completions` z `Bearer <žeton>`, žetoni se preberejo; privzeti naslov/model sta gateway; `AI_API_KEY` ima prednost pred OIDC; `AI_ENABLED=0` ustavi tudi OIDC. Vsi klici v preizkusu gredo na lokalni posnemovalnik — nobenega plačanega klica.
+
 ## v3.74.0 — 29. 11. 2026
 **Delavnica v pisarni privzeto porabi odrezke s police in pove, koliko palic s tem prihrani.**
 

@@ -235,8 +235,9 @@ async function renderNastavitve() {
           <div class="sub" style="margin-top:8px">${prov.external
             ? 'Zunanji model je pripravljen. »Preveri ključ« naredi en majhen klic — porabi se iz proračuna in se zabeleži.'
             : 'Zunanji model ni pripravljen' + (prov.missing && prov.missing.length ? ' — manjka: <b>' + esc(prov.missing.join(', ')) + '</b>' : '') + '. Do takrat predloge sestavljajo lokalna pravila, noben klic ne gre v svet.'}</div>
-          <div class="sub" style="margin-top:6px">Nastavitve okolja (Vercel): <code>AI_API_KEY</code>${prov.missing && prov.missing.some((m) => /AI_API_KEY/.test(m)) ? ' <b>(manjka)</b>' : ''}
+          <div class="sub" style="margin-top:6px">Prijava: ${prov.auth === 'api_key' ? 'lasten ključ <code>AI_API_KEY</code>' : prov.auth === 'vercel_oidc' ? 'Vercel OIDC žeton objave (brez ključa)' : '<code>AI_API_KEY</code>' + (prov.missing && prov.missing.some((m) => /AI_API_KEY/.test(m)) ? ' <b>(manjka)</b>' : '')}
             · <code>AI_BASE_URL</code> · <code>AI_MODEL</code> · <code>AI_ENABLED=0</code> za izklop.
+            Na Vercelu ključa ne potrebujete: objava dobi <code>VERCEL_OIDC_TOKEN</code>, s katerim se prijavi na AI Gateway.
             Podrobno: <code>AI-PONUDNIK.md</code>.</div>
           <div class="sub" id="ai-probe-msg" style="margin-top:6px"></div>
         </div>

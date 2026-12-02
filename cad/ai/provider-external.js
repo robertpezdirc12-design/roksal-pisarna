@@ -4,7 +4,9 @@
 
      AI_PROVIDER=openai-compatible   (izbere tega ponudnika)
      AI_ENABLED=1                    (drugo, ločeno stikalo — ne zgodi se po nesreči)
-     AI_API_KEY=…                    (ključ)
+     AI_API_KEY=…                    (ključ) — NA VERCELU NI POTREBEN:
+                                     objava dobi `VERCEL_OIDC_TOKEN`, ki ga
+                                     Vercel izda sam in velja le znotraj nje
      AI_BASE_URL=https://…           (naslov ponudnika)
      AI_MODEL=…                      (ime modela)
 
@@ -24,16 +26,27 @@ const TIMEOUT_MS = 20000;
 // AI_BASE_URL in AI_MODEL).
 const DEFAULT_BASE = 'https://api.openai.com/v1';
 const DEFAULT_MODEL = 'gpt-4o-mini';
+// Vercel AI Gateway: isti vmesnik (OpenAI Chat Completions), imena modelov pa
+// so oblike `ponudnik/model`. Na objavi se prijavimo z OIDC žetonom, ki ga
+// Vercel vbrizga sam — zato na Vercelu ni treba hraniti dolgotrajnega ključa.
+const GATEWAY_BASE = 'https://ai-gateway.vercel.sh/v1';
+const GATEWAY_MODEL = 'openai/gpt-4o-mini';
 
 function settings() {
+  const apiKey = String(process.env.AI_API_KEY || '');
+  const oidc = String(process.env.VERCEL_OIDC_TOKEN || '');
+  // vrstni red: lasten ključ (BYOK) > OIDC žeton objave > nič
+  const auth = apiKey ? 'api_key' : (oidc ? 'vercel_oidc' : 'none');
+  const onGateway = auth === 'vercel_oidc';
   return {
     // privzeto je nameravani ponudnik; AI_PROVIDER=mock ga izrecno izklopi
     provider: String(process.env.AI_PROVIDER || 'openai-compatible'),
     // stikalo za izklop: AI_ENABLED=0 ugasne tudi ob prisotnem ključu
     enabled: String(process.env.AI_ENABLED == null ? '1' : process.env.AI_ENABLED) !== '0',
-    key: String(process.env.AI_API_KEY || ''),
-    base: String(process.env.AI_BASE_URL || DEFAULT_BASE).replace(/\/$/, ''),
-    model: String(process.env.AI_MODEL || DEFAULT_MODEL),
+    auth,
+    key: apiKey || oidc,
+    base: String(process.env.AI_BASE_URL || (onGateway ? GATEWAY_BASE : DEFAULT_BASE)).replace(/\/$/, ''),
+    model: String(process.env.AI_MODEL || (onGateway ? GATEWAY_MODEL : DEFAULT_MODEL)),
   };
 }
 
@@ -52,11 +65,14 @@ function status() {
       : 'deterministična pravila (brez klica na model)',
     external: available,
     model: c.model,
+    auth: c.auth,
     base: available ? c.base : '',
     missing,
     reason: available ? '' : (!c.enabled
       ? 'Zunanji model je izklopljen s stikalom AI_ENABLED=0.'
-      : (missing.length ? `Za zunanji model manjka: ${missing.join(', ')}.` : 'Zunanji ponudnik ni pripravljen.')),
+      : (missing.length
+        ? `Za zunanji model manjka: ${missing.join(', ')}. Na Vercelu ključa ne potrebujete — objava dobi VERCEL_OIDC_TOKEN, s katerim se prijavi na AI Gateway.`
+        : 'Zunanji ponudnik ni pripravljen.')),
   };
 }
 
@@ -103,4 +119,4 @@ async function run({ messages }) {
   }
 }
 
-module.exports = { status, settings, run, DEFAULT_BASE, DEFAULT_MODEL };
+module.exports = { status, settings, run, DEFAULT_BASE, DEFAULT_MODEL, GATEWAY_BASE, GATEWAY_MODEL };

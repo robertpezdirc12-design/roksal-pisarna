@@ -51,7 +51,8 @@ const DB = process.env.TEST_DB_PATH || path.join(process.cwd(), 'data', 'roksal.
     // ── 2. priloga se shrani k risbi in reviziji ──────────────────────────
     const kosiBefore = (await page.locator('#soma-ws-summary').innerText()).replace(/\s+/g, ' ');
     const stepText = 'ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((\'konzola 68x68\'),\'2;1\');\nENDSEC;\nDATA;\n#1=CARTESIAN_POINT(\'\',(0.,0.,0.));\nENDSEC;\nEND-ISO-10303-21;\n';
-    const stepPath = path.join(os.tmpdir(), 'soma-v379-' + Date.now() + '.step');
+    const stepName = 'soma-v379-' + Date.now() + '.step';
+    const stepPath = path.join(os.tmpdir(), stepName);
     fs.writeFileSync(stepPath, stepText);
     await page.setInputFiles('#soma-attach', stepPath);
     await page.waitForTimeout(1200);
@@ -80,7 +81,8 @@ const DB = process.env.TEST_DB_PATH || path.join(process.cwd(), 'data', 'roksal.
     await page.waitForTimeout(700);
     await page.selectOption('#soma-ws-drawing', '1');
     await page.waitForTimeout(900);
-    assert.equal(await page.locator('#soma-files tbody tr').count(), 1, 'priloga je shranjena (ne le v brskalniku)');
+    assert.equal(await page.locator(`#soma-files tbody tr:has-text("${stepName}")`).count(), 1,
+      'priloga je shranjena (ne le v brskalniku)');
 
     // ── 3. opozorilo, ko je načrt novejši od priloge ──────────────────────
     db = require('better-sqlite3')(DB);
@@ -95,6 +97,7 @@ const DB = process.env.TEST_DB_PATH || path.join(process.cwd(), 'data', 'roksal.
     await page.waitForTimeout(900);
     const warn = await page.locator('#soma-files').innerText();
     assert(/nastalo pri R17/.test(warn) && /načrt je zdaj R18/.test(warn), 'opozorilo o starejši prilogi: ' + warn.slice(0, 120));
+    assert(new RegExp(stepName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).test(warn), 'naša priloga je v seznamu');
     db.prepare('UPDATE drawings SET rev=? WHERE id=1').run(drawingRevBefore);
     db.close();
     db = null;
@@ -123,9 +126,9 @@ const DB = process.env.TEST_DB_PATH || path.join(process.cwd(), 'data', 'roksal.
     console.log('  vrata: .exe 400 · prazna 400 · brez imena 400 · neznana 404');
 
     // ── 5. brisanje priloge ───────────────────────────────────────────────
-    await page.locator('[data-file-del]').first().click();
-    await page.waitForTimeout(1000);
-    assert(/še ni prilog/.test(await page.locator('#soma-files').innerText()), 'po brisanju je seznam prazen');
+    await page.locator(`#soma-files tbody tr:has-text("${stepName}") [data-file-del]`).click();
+    await page.waitForTimeout(1200);
+    assert.equal(await page.locator(`#soma-files tbody tr:has-text("${stepName}")`).count(), 0, 'naša priloga je odstranjena');
     assert.equal((await page.locator('#soma-ws-summary').innerText()).replace(/\s+/g, ' '), kosiBefore, 'izračun ostane enak');
 
     // ── 6. obstoječe strani in konzola ────────────────────────────────────

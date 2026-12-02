@@ -5,6 +5,19 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.80.0 — 29. 11. 2026
+**SOMA v pisarni dobi vse funkcije, ki jih brskalnik zmore: Model · Preveri · Kosovnica · Risbe · Izvozi · Agent.**
+
+- **Izhodišče:** v3.79 je imela 3D pogled, prereze in priloge — manjkale so funkcije, ki jih SOMA pozna kot `build`, `inspect`, `drawing`, `export` in navodila agentu. Zdaj so v pisarni, v zavihkih iste strani.
+- **Model:** 3D sestav, skupine delov, mere (predogled) in prerezi iz knjižnice profilov — kot doslej.
+- **Preveri (kot `soma inspect`):** osem preverjanj z oznako *velja / preveri* — dolžina in višina sestava proti načrtu (s toleranco), kosi in palice, masa, izkoristek proti meji 70 %, **izmerjene mere** (koliko mer je še `assumed`), pravila izračuna in število delov v pogledu. Povzetek pove `7 / 8 preverjanj velja`.
+- **Kosovnica:** postavke iz Roksalovega izračuna + `parts.csv`.
+- **Risbe:** **trije pogledi** (nariv, tloris, stran) iz istega sestava, z merami v mm in gabaritom; prenos **SVG** in tiskanje.
+- **Izvozi:** DXF (R12), STL (binarni), **3MF** (pravi zip z `[Content_Types].xml`, `_rels/.rels`, `3D/3dmodel.model`, mreža v mm — preverjeno: 992 točk, 1488 trikotnikov), SVG risba, **`model.py`** (predloga CadQuery z `param` vrednostmi in prerezi iz knjižnice: `POST_W = 68`, `BOARD_W = 150`, `def build()`), `parts.csv` in paket `.zip`. **STEP ostane pri namizni SOMA** in stran to pove — v pisarni ni B-rep jedra.
+- **Agent:** generirano navodilo za agenta (mere, prerezi, pravila, meje: ne spreminjaj razreza, brez cen in kupcev), gumb za kopiranje, in pojasnilo, **kaj teče kje**: model/pregled/risbe/izvozi v pisarni, B-rep jedro in FEM v namizni SOMA.
+- **Popravki, ki so se pokazali pri tem:** seznam izvozov se ob prerisu znova nariše, zato poslušalec stoji na strani (delegirano) in ne na gumbih; izvozi, ki jih brskalnik rad odpre namesto prenese (SVG, `.py`, `.csv`), dobijo `application/octet-stream`, da se res prenesejo.
+- **Preverjeno:** nov `tests/v380.test.js` — šest zavihkov, 8 preverjanj, kosovnica + `parts.csv`, risba s tremi pogledi in merami v mm (~18 m), 3MF z mrežo, `model.py` s prerezi in `import cadquery`, STL/DXF veljavna, navodilo agentu z mejami, vrnitev na 3D, Delavnica dela, brez napak v konzoli. `tests/v377`, `v378`, `v379` ostajajo ✔.
+
 ## v3.79.0 — 29. 11. 2026
 **3D kaže prave prereze iz knjižnice profilov, priloge pa se shranijo k načrtu in reviziji, pri kateri so nastale.**
 

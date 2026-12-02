@@ -557,6 +557,231 @@
     return new Uint8Array(buf);
   }
 
+  // ═══ v3.80 · funkcije delovnega prostora ═════════════════════════════════
+  // Kar SOMA zna (model, pregled, kosovnica, risbe, izvozi, navodila agentu),
+  // tu teče v pisarni — razen B-rep jedra (CadQuery/OpenCascade) in reševalnika
+  // FEM, ki ju brskalnik ne more pognati; to ostane namizni SOMA.
+
+  function ext3d(boxes) {
+    const e2 = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity, z0: Infinity, z1: -Infinity };
+    (boxes || []).forEach((b) => {
+      e2.x0 = Math.min(e2.x0, b.x); e2.x1 = Math.max(e2.x1, b.x + b.w);
+      e2.y0 = Math.min(e2.y0, b.y); e2.y1 = Math.max(e2.y1, b.y + b.d);
+      e2.z0 = Math.min(e2.z0, b.z); e2.z1 = Math.max(e2.z1, b.z + b.h);
+    });
+    if (!boxes || !boxes.length) return null;
+    return e2;
+  }
+
+  // ── 3MF (mesh v zipu) — pravi format za tisk in ogled ────────────────────
+  function threeMfOf(boxes, title) {
+    const verts = [];
+    const index = new Map();
+    const tris = [];
+    const vid = (x, y, z) => {
+      const key = x.toFixed(2) + ',' + y.toFixed(2) + ',' + z.toFixed(2);
+      if (index.has(key)) return index.get(key);
+      index.set(key, verts.length);
+      verts.push([x, y, z]);
+      return verts.length - 1;
+    };
+    (boxes || []).forEach((b) => {
+      const x0 = b.x * 1000, x1 = (b.x + b.w) * 1000;
+      const y0 = b.y * 1000, y1 = (b.y + b.d) * 1000;
+      const z0 = b.z * 1000, z1 = (b.z + b.h) * 1000;
+      const v = [
+        vid(x0, y0, z0), vid(x1, y0, z0), vid(x1, y1, z0), vid(x0, y1, z0),
+        vid(x0, y0, z1), vid(x1, y0, z1), vid(x1, y1, z1), vid(x0, y1, z1),
+      ];
+      [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4],
+       [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7]].forEach((t) => {
+        tris.push([v[t[0]], v[t[1]], v[t[2]]]);
+      });
+    });
+    const model = '<?xml version="1.0" encoding="UTF-8"?>\n'
+      + '<model unit="millimeter" xml:lang="sl-SI" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">\n'
+      + '  <metadata name="Title">' + String(title || 'Roksal').replace(/[<&>]/g, '') + '</metadata>\n'
+      + '  <resources>\n    <object id="1" type="model">\n      <mesh>\n        <vertices>\n'
+      + verts.map((v) => '          <vertex x="' + v[0].toFixed(2) + '" y="' + v[1].toFixed(2) + '" z="' + v[2].toFixed(2) + '"/>').join('\n')
+      + '\n        </vertices>\n        <triangles>\n'
+      + tris.map((t) => '          <triangle v1="' + t[0] + '" v2="' + t[1] + '" v3="' + t[2] + '"/>').join('\n')
+      + '\n        </triangles>\n      </mesh>\n    </object>\n  </resources>\n  <build>\n    <item objectid="1"/>\n  </build>\n</model>\n';
+    const ct = '<?xml version="1.0" encoding="UTF-8"?>\n'
+      + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">\n'
+      + '  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>\n'
+      + '  <Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>\n'
+      + '</Types>\n';
+    const rels = '<?xml version="1.0" encoding="UTF-8"?>\n'
+      + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">\n'
+      + '  <Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>\n'
+      + '</Relationships>\n';
+    return { bytes: zip([
+      { name: '[Content_Types].xml', content: ct },
+      { name: '_rels/.rels', content: rels },
+      { name: '3D/3dmodel.model', content: model },
+    ]), vertices: verts.length, triangles: tris.length };
+  }
+
+  // ── risba (SVG): tri poglede iz istega sestava ──────────────────────────
+  function svgDrawingOf(scene, d) {
+    const boxes = (scene && scene.boxes) || [];
+    const ex = ext3d(boxes);
+    if (!ex) return { svg: '', views: 0 };
+    const CELL_W = 410, CELL_H = 205, PAD = 62, GAP = 14, TOP = 62;
+    const views = [
+      { key: 'front', label: 'Nariv (dolžina × višina)', a: 'x', b: 'z', aw: ex.x1 - ex.x0, bw: ex.z1 - ex.z0 },
+      { key: 'top', label: 'Tloris (dolžina × globina)', a: 'x', b: 'y', aw: ex.x1 - ex.x0, bw: ex.y1 - ex.y0 },
+      { key: 'side', label: 'Stran (globina × višina)', a: 'y', b: 'z', aw: ex.y1 - ex.y0, bw: ex.z1 - ex.z0 },
+    ];
+    const totalW = CELL_W * 3 + GAP * 2 + PAD * 2;
+    const totalH = TOP + CELL_H + 30;
+    const n2 = (v) => String(Math.round(Number(v) * 10) / 10).replace('.', ',');
+    const parts = [];
+    views.forEach((v2, i) => {
+      const ox = PAD + i * (CELL_W + GAP);
+      const avail_w = CELL_W - 56, avail_h = CELL_H - 74;
+      const scale = Math.max(0.0001, Math.min(avail_w / Math.max(0.001, v2.aw), avail_h / Math.max(0.001, v2.bw)));
+      const dw = v2.aw * scale, dh = v2.bw * scale;
+      const x0 = ox + 40;
+      const y0 = TOP + 22 + (avail_h - dh) / 2;
+      const origin = { x: ex.x0, y: ex.y0, z: ex.z0 };
+      const sizeKey = { x: 'w', y: 'd', z: 'h' };
+      const rects = boxes.map((b) => {
+        const a0 = b[v2.a] - origin[v2.a], b0 = b[v2.b] - origin[v2.b];
+        const a1 = a0 + b[sizeKey[v2.a]], b1 = b0 + b[sizeKey[v2.b]];
+        const rx = x0 + a0 * scale, ry = y0 + (v2.bw - b1) * scale;
+        return `<rect x="${rx.toFixed(1)}" y="${ry.toFixed(1)}" width="${Math.max(0.7, (a1 - a0) * scale).toFixed(1)}" height="${Math.max(0.7, (b1 - b0) * scale).toFixed(1)}" fill="#ece7df" stroke="#3f3f42" stroke-width="0.45"/>`;
+      }).join('');
+      parts.push(`<g>
+        <text x="${x0}" y="${TOP - 10}" font-size="11.5" fill="#57534e">${v2.label}</text>
+        <rect x="${x0}" y="${y0}" width="${dw.toFixed(1)}" height="${dh.toFixed(1)}" fill="none" stroke="#a8a29e" stroke-width="0.5" stroke-dasharray="4 3"/>
+        ${rects}
+        <line x1="${x0}" y1="${(y0 + dh + 12).toFixed(1)}" x2="${(x0 + dw).toFixed(1)}" y2="${(y0 + dh + 12).toFixed(1)}" stroke="#b45309" stroke-width="0.8"/>
+        <line x1="${x0}" y1="${(y0 + dh + 8).toFixed(1)}" x2="${x0}" y2="${(y0 + dh + 16).toFixed(1)}" stroke="#b45309" stroke-width="0.8"/>
+        <line x1="${(x0 + dw).toFixed(1)}" y1="${(y0 + dh + 8).toFixed(1)}" x2="${(x0 + dw).toFixed(1)}" y2="${(y0 + dh + 16).toFixed(1)}" stroke="#b45309" stroke-width="0.8"/>
+        <text x="${(x0 + dw / 2).toFixed(1)}" y="${(y0 + dh + 26).toFixed(1)}" font-size="10.5" text-anchor="middle" fill="#b45309">${n2(v2.aw * 1000)} mm</text>
+        <line x1="${(x0 - 12).toFixed(1)}" y1="${y0.toFixed(1)}" x2="${(x0 - 12).toFixed(1)}" y2="${(y0 + dh).toFixed(1)}" stroke="#b45309" stroke-width="0.8"/>
+        <text x="${(x0 - 16).toFixed(1)}" y="${(y0 + dh / 2).toFixed(1)}" font-size="10.5" text-anchor="end" fill="#b45309">${n2(v2.bw * 1000)} mm</text>
+      </g>`);
+    });
+    const title = String((d && d.title) || 'Načrt');
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${totalW}" height="${totalH}" viewBox="0 0 ${totalW} ${totalH}">
+      <rect width="100%" height="100%" fill="#fffdfa"/>
+      <text x="${PAD - 40}" y="24" font-size="13" font-weight="600" fill="#1c1917">${title} · R${Number(d && d.rev) || 1}</text>
+      ${parts.join('\n')}
+    </svg>`;
+    return { svg, views: 3 };
+  }
+
+  // ── model.py za namizno SOMA (CadQuery) ─────────────────────────────────
+  function modelPyOf(d, m, scene) {
+    const sec = (scene && scene.sections) || sectionsOf(m || {});
+    const mmv = (v) => String(Math.round(Number(v) * 10) / 10);
+    const post = sec.post || { w: Number(d.post_size) || 68, h: Number(d.post_size) || 68 };
+    const board = sec.board || { w: Number(d.board_w) || 140, h: 25 };
+    const rail = sec.rail || { w: 45, h: 55 };
+    const lines = [
+      '# Roksal → SOMA · model.py (predloga, ki jo izdela Roksal Pisarna)',
+      '# Načrt: ' + String(d.title || '') + ' · R' + (Number(d.rev) || 1),
+      '# Sistem: ' + String(d.system || '') + ' · mere v mm',
+      '# Preveri z:  soma build  →  soma inspect  →  soma export --format step',
+      '# Mere z virom `assumed` v inputs/roksal.json NISO izmerjene — vprašaj, ne ugibaj.',
+      'import cadquery as cq',
+      '',
+      'L = ' + mmv((Number(d.length_cm) || 0) * 10) + '   # dolžina (cm → mm)',
+      'H = ' + mmv((Number(d.height_cm) || 0) * 10) + '   # višina / globina (cm → mm)',
+      'SPACING = ' + mmv((Number(d.post_spacing) || 0) * 10) + '   # razmik stebrov',
+      'POST_W = ' + mmv(post.w) + '   # prerez stebra iz knjižnice profilov',
+      'POST_H = ' + mmv(post.h),
+      'BOARD_W = ' + mmv(board.w) + '   # širina deske',
+      'BOARD_T = ' + mmv(board.h) + '   # debelina deske',
+      'RAIL_W = ' + mmv(rail.w) + '   # zaključna letev',
+      'RAIL_H = ' + mmv(rail.h),
+      'GAP = ' + mmv(Number(d.board_gap) || 0) + '   # reža med deskami',
+      '',
+      'def post(i):',
+      '    """steber: pokončen kvader na vsakem razmiku"""',
+      '    return (cq.Workplane("XY")',
+      '            .box(POST_W, POST_H, H)',
+      '            .translate((i * SPACING, 0, H / 2)))',
+      '',
+      'def board(i, z):',
+      '    """deska: vodoravna deska med stebri"""',
+      '    span = min(SPACING, L) - POST_W',
+      '    return (cq.Workplane("XY")',
+      '            .box(span, BOARD_T, BOARD_W)',
+      '            .translate((i * SPACING + span / 2, 0, z)))',
+      '',
+      'def build():',
+      '    n = int(-(-L // SPACING)) + 1        # stebri vključno z obema koncema',
+      '    model = cq.Workplane("XY")',
+      '    for i in range(n):',
+      '        model = model.union(post(i))',
+      '    model = model.union(cq.Workplane("XY").box(L, RAIL_H, RAIL_W).translate((L / 2, 0, H - RAIL_W / 2)))',
+      '    model = model.union(cq.Workplane("XY").box(L, RAIL_H, RAIL_W).translate((L / 2, 0, RAIL_W / 2)))',
+      '    rows = max(1, int((H - 2 * RAIL_W + GAP) // (BOARD_W + GAP)))',
+      '    for r in range(rows):',
+      '        for i in range(n - 1):',
+      '            model = model.union(board(i, RAIL_W + BOARD_W / 2 + r * (BOARD_W + GAP)))',
+      '    return model',
+      '',
+      'if __name__ == "__main__":',
+      '    show_object(build())   # v SOMA: soma build && soma export --format step',
+      '',
+    ];
+    return lines.join('\n');
+  }
+
+  // ── pregled (kot `soma inspect`): kaj se ujema in kaj ne ───────────────
+  function inspectRows(d, m, scene) {
+    const ex = ext3d((scene && scene.boxes) || []);
+    const rows = [];
+    const push = (label, ok, text) => rows.push({ label, ok, text });
+    const Lmm = (Number(d.length_cm) || 0) * 10;
+    const Hmm = (Number(d.height_cm) || 0) * 10;
+    if (ex) {
+      const gx = (ex.x1 - ex.x0) * 1000, gz = (ex.z1 - ex.z0) * 1000;
+      const okL = Math.abs(gx - Lmm) <= Math.max(50, Lmm * 0.03);
+      const okH = Math.abs(gz - Hmm) <= Math.max(50, Hmm * 0.10);
+      push('Dolžina sestava', okL, `sestav ${Math.round(gx)} mm · načrt ${Math.round(Lmm)} mm`);
+      push('Višina sestava', okH, `sestav ${Math.round(gz)} mm · načrt ${Math.round(Hmm)} mm`);
+    } else {
+      push('Gabariti', false, 'sestava ni bilo mogoče izmeriti');
+    }
+    push('Kosi v razrezu', Number(m.piecesCount) > 0, n(Number(m.piecesCount) || 0) + ' kosov · ' + n(Number(m.barsCount) || 0) + ' palic');
+    push('Masa', Number(m.kg) > 0, n(Math.round(Number(m.kg) || 0)) + ' kg');
+    const y = Number(m.yieldPct) || 0;
+    push('Izkoristek materiala', y >= 70, (Math.round(y * 10) / 10) + ' % (meja 70 %)');
+    const assumed = (typeof wsDimSources === 'function' ? (wsDimSources(d) || {}).rows || [] : []).filter((r) => {
+      const info = srcInfo(r.src);
+      return info.source !== 'measured';
+    });
+    push('Izmerjene mere', assumed.length === 0, assumed.length
+      ? assumed.length + ' mer ni izmerjenih (' + assumed.map((r) => r.key).join(', ') + ')'
+      : 'vse kritične mere imajo zabeležen vir izmere');
+    const rules = (m.rules || []);
+    const bad = rules.filter((r) => r && !r.ok);
+    push('Pravila izračuna', bad.length === 0, rules.length ? (rules.length - bad.length) + ' / ' + rules.length + ' velja' : 'ni posebnih pravil');
+    (scene && scene.boxes ? [scene.boxes.length] : []).forEach(() => {});
+    push('Sestav (deli v 3D)', ((scene && scene.boxes) || []).length > 0, n(((scene && scene.boxes) || []).length) + ' delov v pogledu');
+    return rows;
+  }
+
+  function agentPrompt(d, m, scene) {
+    const sec = (scene && scene.sections) || {};
+    return [
+      'Naloga: izdelaj model za načrt "' + String(d.title || '') + '" (R' + (Number(d.rev) || 1) + ').',
+      'Sistem: ' + String(d.system || '') + '; mere v mm: dolžina ' + Math.round((Number(d.length_cm) || 0) * 10) +
+        ', višina ' + Math.round((Number(d.height_cm) || 0) * 10) + ', razmik stebrov ' + Math.round((Number(d.post_spacing) || 0) * 10) + '.',
+      'Prerez: ' + (sec.post ? 'steber ' + sec.post.w + '×' + sec.post.h + ', ' : '') +
+        (sec.board ? 'deska ' + sec.board.w + '×' + sec.board.h + ', ' : '') +
+        (sec.rail ? 'letva ' + sec.rail.w + '×' + sec.rail.h + '.' : 'deska po risbi.'),
+      'Pravila iz Roksala: ' + ((m.rules || []).filter((r) => r && r.text).map((r) => (r.ok ? '' : 'NE VELJA: ') + r.code).join(', ') || 'brez posebnih pravil') + '.',
+      'Ne spreminjaj količin ali razreza — te vodi Roksal. Cene in kupcev ne vnašaj.',
+      'Vrni: model.py (CadQuery), nato `soma build`, `soma inspect` in `soma export --format step`.',
+    ].join('\n');
+  }
+
   // ── stanje strani ────────────────────────────────────────────────────────
   const W = { drawingId: null, overrides: {}, focus: null, view: null, cache: {} };
 
@@ -688,10 +913,17 @@
             <button class="btn btn-ghost btn-sm" id="soma-ws-reset">${icon('arrow', 14)} Vrni na načrt</button>
             <button class="btn btn-ghost btn-sm" id="soma-ws-dxf">${icon('file', 14)} DXF</button>
             <button class="btn btn-ghost btn-sm" id="soma-ws-stl">${icon('box', 14)} STL</button>
+            <button class="btn btn-ghost btn-sm" id="soma-ws-3mf">${icon('box', 14)} 3MF</button>
             <button class="btn btn-primary btn-sm" id="soma-ws-pack">${icon('send', 14)} Paket za SOMA</button>
           </div>
         </div>
-        <div style="display:grid;grid-template-columns:240px minmax(0,1fr) 240px">
+        <div id="soma-tabs" style="display:flex;gap:2px;padding:6px 12px 0;border-bottom:1px solid var(--line);flex-wrap:wrap;background:#faf9f7">
+          ${[['model', 'Model'], ['inspect', 'Preveri'], ['bom', 'Kosovnica'], ['draw', 'Risbe'], ['export', 'Izvozi'], ['agent', 'Agent']]
+            .map((t, i) => `<button class="soma-tab" data-tab="${t[0]}" aria-selected="${i === 0 ? 'true' : 'false'}"
+              style="border:0;background:transparent;padding:8px 12px;border-radius:8px 8px 0 0;cursor:pointer;font:inherit;color:#57534e;
+              ${i === 0 ? 'background:#fff;color:#1c1917;font-weight:600;box-shadow:0 -1px 0 var(--line) inset;' : ''}">${t[1]}</button>`).join('')}
+        </div>
+        <div class="soma-panel" data-panel="model" style="display:grid;grid-template-columns:240px minmax(0,1fr) 240px">
           <div style="border-right:1px solid var(--line);padding:12px" id="soma-ws-left">
             <div class="sub" style="margin-bottom:6px">Sestav</div>
             <div id="soma-ws-groups"></div>
@@ -705,11 +937,46 @@
           </div>
           <div style="border-left:1px solid var(--line);padding:12px" id="soma-ws-summary"></div>
         </div>
-      </div>
 
-      <div class="card">
-        <div class="card-head"><h3>Kosovnica</h3><span class="sub">iz Roksalovega izračuna; SOMA jo uporabi za križno preverjanje</span></div>
-        <div id="soma-ws-bom"></div>
+        <div class="soma-panel" data-panel="inspect" style="display:none;padding:14px">
+          <div class="sub" style="margin-bottom:8px">Pregled sestava in izračuna — kot <code>soma inspect</code>, s pravili iz Roksala. Nič se ne popravi samo.</div>
+          <div id="soma-inspect"></div>
+        </div>
+
+        <div class="soma-panel" data-panel="bom" style="display:none;padding:14px">
+          <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;flex-wrap:wrap">
+            <div class="sub">Postavke iz Roksalovega izračuna; SOMA jih uporabi za križno preverjanje.</div>
+            <button class="btn btn-ghost btn-sm" id="soma-ws-csv" style="margin-left:auto">${icon('file', 14)} parts.csv</button>
+          </div>
+          <div id="soma-ws-bom"></div>
+        </div>
+
+        <div class="soma-panel" data-panel="draw" style="display:none;padding:14px">
+          <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;flex-wrap:wrap">
+            <div class="sub">Trije pogledi iz istega sestava (nariv, tloris, stran) z merami v mm — kot risba v SOMA.</div>
+            <button class="btn btn-ghost btn-sm" id="soma-ws-svg" style="margin-left:auto">${icon('file', 14)} Prenesi SVG</button>
+            <button class="btn btn-ghost btn-sm" id="soma-ws-print">${icon('printer', 14)} Natisni</button>
+          </div>
+          <div id="soma-draw" style="overflow:auto;border:1px solid var(--line);border-radius:10px;background:#fffdfa"></div>
+        </div>
+
+        <div class="soma-panel" data-panel="export" style="display:none;padding:14px">
+          <div id="soma-export"></div>
+        </div>
+
+        <div class="soma-panel" data-panel="agent" style="display:none;padding:14px">
+          <div class="sub" style="margin-bottom:8px">Navodilo za agenta (SOMA ima svoj MCP strežnik; klic ostane zunaj pisarne).</div>
+          <textarea id="soma-agent" class="input" rows="8" style="width:100%;font-family:ui-monospace,monospace;font-size:12px"
+            ></textarea>
+          <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
+            <button class="btn btn-ghost btn-sm" id="soma-agent-copy">${icon('file', 14)} Kopiraj navodilo</button>
+            <span class="sub" id="soma-agent-state"></span>
+          </div>
+          <div class="sub" style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px">
+            <b>Kaj teče tu in kaj v namizni SOMA:</b> model, pregled, kosovnica, risbe in izvozi (STL, 3MF, DXF, SVG) tečejo v pisarni.
+            <b>B-rep jedro</b> (CadQuery/OpenCascade → STEP) in <b>FEM</b> tečeta v namizni aplikaciji, ker brskalnik ne more poganjati Python jedra.
+          </div>
+        </div>
       </div>
 
       <div class="card">
@@ -780,6 +1047,72 @@
       return rows.find((x) => Number(x.id) === Number(W.drawingId)) || rows[0];
     }
 
+    // ── zavihki ─────────────────────────────────────────────────────────
+    const elInspect = view.querySelector('#soma-inspect');
+    const elDraw = view.querySelector('#soma-draw');
+    const elExport = view.querySelector('#soma-export');
+    const elAgent = view.querySelector('#soma-agent');
+    let TAB = 'model';
+
+    function showTab(key) {
+      TAB = key;
+      view.querySelectorAll('.soma-tab').forEach((b) => {
+        const on = b.dataset.tab === key;
+        b.setAttribute('aria-selected', on ? 'true' : 'false');
+        b.style.background = on ? '#fff' : 'transparent';
+        b.style.color = on ? '#1c1917' : '#57534e';
+        b.style.fontWeight = on ? '600' : '400';
+        b.style.boxShadow = on ? '0 -1px 0 var(--line) inset' : 'none';
+      });
+      view.querySelectorAll('.soma-panel').forEach((p2) => { p2.style.display = p2.dataset.panel === key ? (key === 'model' ? 'grid' : 'block') : 'none'; });
+      if (key === 'model' && W.cache && W.cache.scene) setTimeout(() => mountView(canvas, W.cache.scene), 30);
+    }
+    view.querySelectorAll('.soma-tab').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
+
+    function exportRowsHtml(d0, scene) {
+      const rows = [
+        ['DXF (R12)', 'kosi razreza s kodami za žago', 'dxf'],
+        ['STL (binarni)', 'mreža za ogled in tisk', 'stl'],
+        ['3MF', 'mreža v zipu (tisk, ogled v brskalniku)', '3mf'],
+        ['SVG risba', 'trije pogledi z merami v mm', 'svg'],
+        ['model.py', 'predloga CadQuery za namizno SOMA', 'py'],
+        ['parts.csv', 'kosi razreza za križno preverjanje', 'csv'],
+        ['Paket .zip', 'inputs/roksal.json · NOTES.md · AGENTS.md · parts.csv', 'zip'],
+      ];
+      return `<table class="tbl">
+        <thead><tr><th>Izvoz</th><th>Kaj dobiš</th><th></th></tr></thead>
+        <tbody>${rows.map((r) => `<tr><td><b>${r[0]}</b></td><td class="sub">${r[1]}</td>
+          <td class="right"><button class="btn btn-ghost btn-sm" data-exp="${r[2]}">${icon('file', 13)} Izvozi</button></td></tr>`).join('')}</tbody></table>
+        <div class="notice" style="margin-top:12px">${icon('alert', 16)}<div><b>STEP</b> v pisarni še ne nastane: zanj je potrebno B-rep jedro
+        (CadQuery/OpenCascade), ki teče le v namizni SOMA. Iz pisarne dobiš <b>model.py</b>, mere in pravila, nazaj pa priložiš STEP k risbi
+        (razdelek »Priloge načrta«). Tako je izvor resnice še vedno v Roksalu, geometrija pa v SOMA.</div></div>`;
+    }
+
+    function renderPanels(d0, now, scene) {
+      if (elInspect) {
+        const rows = inspectRows(d0, now, scene);
+        const ok = rows.filter((r) => r.ok).length;
+        elInspect.innerHTML = `<div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap">
+            <span class="badge ${ok === rows.length ? 'b-green' : 'b-amber'}">${ok} / ${rows.length} preverjanj velja</span>
+            <span class="sub">vir: Roksalov izračun in prerera sestava</span></div>
+          <table class="tbl"><thead><tr><th>Preverjanje</th><th>Stanje</th><th>Kaj pove</th></tr></thead>
+          <tbody>${rows.map((r) => `<tr><td><b>${e(r.label)}</b></td>
+            <td><span class="badge ${r.ok ? 'b-green' : 'b-amber'}">${r.ok ? 'velja' : 'preveri'}</span></td>
+            <td class="sub">${e(r.text)}</td></tr>`).join('')}</tbody></table>`;
+      }
+      if (elDraw) {
+        const dw = svgDrawingOf(scene, d0);
+        elDraw.innerHTML = dw.svg || '<p class="sub" style="padding:12px">Risbe ni mogoče sestaviti.</p>';
+        W.draw = dw;
+      }
+      if (elExport) elExport.innerHTML = exportRowsHtml(d0, scene);
+      if (elAgent) {
+        elAgent.value = agentPrompt(d0, W.cache && W.cache.now ? W.cache.now : {}, scene);
+        const st = view.querySelector('#soma-agent-state');
+        if (st) st.textContent = 'Modeliranje v pisarni ni priključeno na model — navodilo prenesi v SOMA ali v svojega agenta.';
+      }
+    }
+
     function paint(full) {
       const d0 = currentDrawing();
       const d = effDrawing(d0);
@@ -809,8 +1142,9 @@
         : '<p class="sub">Kosovnice ni bilo mogoče sestaviti.</p>';
       const elSec = document.getElementById('soma-ws-sections');
       if (elSec) elSec.textContent = 'Prerez: ' + sectionsText(scene);
-      mountView(canvas, scene);
+      if (TAB === 'model') mountView(canvas, scene);
       W.cache = { d0, d, base, now, scene };
+      renderPanels(d0, now, scene);
     }
 
     paint(true);
@@ -896,6 +1230,78 @@
           ok('Paket za SOMA je pripravljen' + (assumed ? ` · ${assumed} mer ni izmerjenih (označeno v NOTES.md)` : '') + '.', assumed ? 'warn' : 'ok');
         } catch (err) { ok('Paketa ni bilo mogoče sestaviti: ' + err.message, 'err'); }
       });
+    });
+
+    // ── izvozi (v3.80): 3MF, risba SVG, model.py, parts.csv ─────────────
+    function doExport(kind) {
+      const d = currentDrawing();
+      const scene = (W.cache && W.cache.scene) || somaScene(effDrawing(d));
+      const m = (W.cache && W.cache.now) || {};
+      try {
+        if (kind === 'dxf') {
+          const dxf = dxfOf(m);
+          download(baseName(d) + '.dxf', dxf.text, 'application/dxf');
+          return ok('DXF: ' + n(dxf.boxes) + ' kosov.');
+        }
+        if (kind === 'stl') {
+          download(baseName(d) + '.stl', stlOf(scene.boxes, d.title), 'model/stl');
+          return ok('STL: ' + n(scene.boxes.length * 12) + ' trikotnikov.');
+        }
+        if (kind === '3mf') {
+          const f = threeMfOf(scene.boxes, d.title);
+          download(baseName(d) + '.3mf', f.bytes, 'model/3mf');
+          return ok('3MF: ' + n(f.vertices) + ' točk · ' + n(f.triangles) + ' trikotnikov.');
+        }
+        if (kind === 'svg') {
+          const dw = svgDrawingOf(scene, d);
+          download(baseName(d) + '-risba.svg', dw.svg, 'application/octet-stream');
+          return ok('Risba SVG: ' + dw.views + ' pogledi.');
+        }
+        if (kind === 'py') {
+          download(baseName(d) + '-model.py', modelPyOf(effDrawing(d), m, scene), 'application/octet-stream');
+          return ok('model.py je pripravljen — v SOMA: soma build → soma export --format step.');
+        }
+        if (kind === 'csv') {
+          download(baseName(d) + '-parts.csv', partsCsv(effDrawing(d)), 'application/octet-stream');
+          return ok('parts.csv je pripravljen.');
+        }
+        if (kind === 'zip') {
+          const pkg = packageFiles(effDrawing(d));
+          download(fileNameFor(d), zip(pkg.files));
+          const assumed = pkg.handoff.source_summary.assumed || 0;
+          return ok('Paket za namizno SOMA' + (assumed ? ` · ${assumed} mer ni izmerjenih` : '') + '.', assumed ? 'warn' : 'ok');
+        }
+      } catch (err) { ok('Izvoz ni uspel: ' + err.message, 'err'); }
+    }
+
+    // delegirano: seznam izvozov se ob vsakem prerisu znova nariše, zato
+    // poslušalec stoji na strani in ne na gumbih
+    view.addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-exp]');
+      if (b && view.contains(b)) doExport(b.dataset.exp);
+    });
+    const b3mf = view.querySelector('#soma-ws-3mf');
+    if (b3mf) b3mf.addEventListener('click', () => doExport('3mf'));
+    const bSvg = view.querySelector('#soma-ws-svg');
+    if (bSvg) bSvg.addEventListener('click', () => doExport('svg'));
+    const bCsv = view.querySelector('#soma-ws-csv');
+    if (bCsv) bCsv.addEventListener('click', () => doExport('csv'));
+    const bPrint = view.querySelector('#soma-ws-print');
+    if (bPrint) bPrint.addEventListener('click', () => {
+      const d = currentDrawing();
+      const dw = W.draw || svgDrawingOf((W.cache && W.cache.scene) || somaScene(effDrawing(d)), d);
+      const w2 = window.open('', '_blank');
+      if (!w2) return ok('Brskalnik je preprečil odpiranje okna za tisk.', 'err');
+      w2.document.write('<html><head><title>' + e(String(d.title || 'Risba')) + '</title></head><body style="margin:12px">' + dw.svg + '</body></html>');
+      w2.document.close();
+      w2.focus();
+      setTimeout(() => { try { w2.print(); } catch (e2) { /* uporabnik natisne ročno */ } }, 300);
+    });
+    const bCopy = view.querySelector('#soma-agent-copy');
+    if (bCopy) bCopy.addEventListener('click', async () => {
+      const ta = view.querySelector('#soma-agent');
+      try { await navigator.clipboard.writeText(ta.value); ok('Navodilo za agenta je kopirano.'); }
+      catch (err) { ta.select(); ok('Kopiraj z Ctrl+C (brskalnik ni dovolil samodejnega kopiranja).', 'warn'); }
     });
 
     // ── priloge načrta (v3.79) ──────────────────────────────────────────

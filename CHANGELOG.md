@@ -5,6 +5,17 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.78.0 — 29. 11. 2026
+**SOMA se odpre znotraj Roksala: klik v meniju → delovni prostor s 3D sestavom, merami in izvozi.**
+
+- **Izhodišče:** v3.77 je znala le pripraviti `.zip` za namizno SOMA. Lastnik je želel, da se **vmesnik odpre v pisarni** (»klikneš, se odpre vmesnik«), ne da bi bilo treba iti v drugo aplikacijo.
+- **Zdaj:** stran `#/soma` je delovni prostor: levo **sestav** (stebri in profili, letve in nosilci, deske, kapice/noge — klik skupino poudari, ostalo sivo) in **mere** z oznako vira (izmerjeno / ni izmerjeno); v sredini **3D pogled** (vleci = vrtenje, kolesce = približaj), ki ga izriše Roksalov generator `Quote3D` iz istih parametrov kot Delavnica; desno **rezultat** (kosi, palice, masa, material) in **kosovnica** pod pogledom.
+- **Mere so predogled:** sprememba dolžine/višine/razmika/deske/reže takoj preračuna sestav in pokaže **razliko do načrta** (+kosi, +palice, ±€). V načrt se **nič ne zapiše** — test to preveri na strežniku (`length_cm` ostane 1800, medtem ko predogled računa z 2400). Gumb »Vrni na načrt« počisti predogled.
+- **Izvozi:** `DXF` (R12/AC1009, vsak kos iz razreza je pravokotnik na sloju profila s svojo kodo — risba za žago), `STL` (binarni, trikotniki iz škatel sestava — za ogled/tisk, ne za CNC) in `Paket za SOMA` (`.zip` z `inputs/roksal.json`, `NOTES.md`, `AGENTS.md`, `parts.csv`). **STEP ostaja pri namizni SOMA** — CadQuery/OpenCascade in pritrdila, ki jih Roksal ne modelira; stran to pove v rezultatu in ne obljublja, da je STEP že izdelan.
+- **Namensko brez sprememb v Roksalu:** geometrija se ne prepisuje — uporabi se obstoječi `Quote3D` (nespremenjen), količine pa `wsCompute` iz Delavnice. Nobena obstoječa stran se ne prestavi; `NAV_ROLE` ostaja enak (monter in računovodja SOMA ne vidita).
+- **Popravek, ki se je pokazal pri tem:** brskalnik ime datoteke s šumniki v `download` **zavrže** (prenos se je imenoval »download«). Imena so zdaj čisto ASCII (`…-Hocevar-R17.dxf`); velja tudi za paket.
+- **Preverjeno:** nov `tests/v378.test.js` — klik v meniju odpre 3D platno (708×430, 394 barv), sestav ima 4 skupine, klik skupine spremeni izris, predogled 1800 → 2400 cm spremeni izračun in načrt ostane 1800, »Vrni na načrt« počisti, DXF ima 116 kosov (R12, EOF, kode), STL 1488 trikotnikov (12 na del), paket `.zip` se prenese, Delavnica dela, brez napak v konzoli. `tests/v377.test.js` ostaja ✔ (paket in primerjava nespremenjena).
+
 ## v3.77.0 — 29. 11. 2026
 **SOMA je dodana stran v pisarni: iz načrta naredi paket za namizno SOMA in primerja, kar ta vrne — Roksal se ne spremeni.**
 

@@ -1,26 +1,19 @@
-/* ─── Roksal · SOMA (v3.77) ────────────────────────────────────────────────────
-   SOMA je ločena namizna aplikacija (Electron + Python/CadQuery + OpenCascade),
-   ki z agentom modelira parametrične dele in izvozi STEP/DXF/risbe/BOM. Tu je
-   SAMO stik z njo — nič iz SOMA ne teče v brskalniku, nič od Roksala se ne
-   spreminja:
+/* ─── Roksal · SOMA delovni prostor (v3.78) ───────────────────────────────────
+   SOMA je v Roksalu STRAN, ki se odpre s klikom v meniju — delovni prostor z
+   3D pogledom sestava, seznamom delov, merami, ki jih lahko spreminjaš, in
+   izvozi (DXF, STL, paket za namizno SOMA). Nič ne teče zunaj pisarne.
 
-     1. »Pripravi paket za SOMA« — iz načrta v Delavnici sestavi datoteke, ki jih
-        SOMA že zna prebrati (mapa `inputs/`), in jih prenese kot .zip:
-          inputs/roksal.json   mere z VIROM (v3.76), komponente, pravila
-          NOTES.md             kaj je treba vedeti (material, proces, opozorila)
-          AGENTS.md            pravila za agenta (SOMA nima peskovnika)
-          parts.csv            kosi iz razreza za križno preverjanje
-     2. »Priloži rezultat iz SOMA« — prebere JSON, ki ga SOMA vrne (BOM / inspect),
-        in ga PRIMERJA z našim izračunom. Nič ne zapiše; prilaganje datotek na
-        načrt pride v naslednji fazi, ko se dogovorimo o obliki.
+   Kaj je tu in kaj ni:
+     · geometrija sestava pride iz Roksalovega generatorja (`Quote3D.build`, isti
+       parametri kot Delavnica) — to je pregled sestava, ne B-rep model;
+     · količine, palice, masa in cena pridejo iz `wsCompute` (Roksal ostane vir
+       resnice); sprememba mere je PREDOGLED in se ne zapiše v načrt;
+     · pravi B-rep (STEP, CadQuery/OpenCascade, pritrdila in konzole, ki jih
+       Roksal ne modelira) izdela namizna SOMA iz paketa `roksal-soma-*.zip`.
+       Njena koda se v Roksal ne prenaša (GPL-3.0) in tu ne teče.
 
-   Zakaj datoteke in ne klic: SOMA sama v `docs/EXTERNAL-BRIDGES.md` določa
-   »every bridge is a file handoff« in »no --http transport, ever«. Zato tudi tu
-   ni odjemalca, ključa ali sinhronizacije — samo datoteke.
-
-   Licenca: SOMA je GPL-3.0 (z »Model Exception«: modeli in izvozi so last
-   naročnika). Ker nobene kode SOMA ne prenašamo v Roksal, licenca ne sega na
-   Roksal Pisarno. */
+   Povezava z namizno SOMA ostaja izmenjava datotek (`docs/EXTERNAL-BRIDGES.md`:
+   »every bridge is a file handoff«). */
 (function () {
   'use strict';
 
@@ -276,10 +269,17 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   }
 
-  function fileNameFor(d) {
-    const base = String(d.title || 'nacrt').replace(/[^\wčšžćđČŠŽ -]+/gi, '').trim().replace(/\s+/g, '-').slice(0, 60) || 'nacrt';
-    return 'roksal-soma-' + base + '-R' + (Number(d.rev) || 1) + '.zip';
+  // ime datoteke je čisto ASCII: brskalnik ime s šumniki v `download` zavrže
+  // (prenos se potem imenuje »download«), zato č/š/ž prepišemo.
+  const ASCII = { 'č': 'c', 'š': 's', 'ž': 'z', 'ć': 'c', 'đ': 'd', 'Č': 'C', 'Š': 'S', 'Ž': 'Z', 'Ć': 'C', 'Đ': 'D' };
+  function baseName(d) {
+    const base = String(d.title || 'nacrt')
+      .replace(/[čšžćđČŠŽĆĐ]/g, (ch) => ASCII[ch] || ch)
+      .replace(/[^\w -]+/g, '')
+      .trim().replace(/\s+/g, '-').slice(0, 60) || 'nacrt';
+    return 'roksal-soma-' + base + '-R' + (Number(d.rev) || 1);
   }
+  function fileNameFor(d) { return baseName(d) + '.zip'; }
 
   // ── branje odgovora iz SOMA ───────────────────────────────────────────────
   // Sheme SOMA ne poznamo vnaprej in si je ne izmišljamo: prepoznamo, kar je v
@@ -320,45 +320,285 @@
     return { ours, theirs };
   }
 
-  // ── stran ────────────────────────────────────────────────────────────────
-  const TMP = { drawingId: null, result: null, compared: null };
+  // ═══ v3.78 · delovni prostor ══════════════════════════════════════════════
+  // Skupine delov v sestavu. Geometrijo sestavi Roksalov generator (`Quote3D`),
+  // tu jo samo označimo, da jo je mogoče izbrati in poudariti.
+  const GROUPS = {
+    posts: { label: 'Stebri in profili', color: '#a3a09b' },
+    rails: { label: 'Letve in nosilci', color: '#8d8d92' },
+    boards: { label: 'Deske', color: '#b98a5e' },
+    fix: { label: 'Kapice, noge, obrobe', color: '#3f3f42' },
+  };
+  const GROUP_ORDER = ['posts', 'rails', 'boards', 'fix'];
 
+  function groupOf(b) {
+    if (b.mat === 'wood') return 'boards';
+    if (b.mat === 'dark') return 'fix';
+    if (b.mat === 'alu' && Number(b.h) > 0.45) return 'posts';
+    return 'rails';
+  }
+
+  function somaScene(d) {
+    if (typeof Quote3D === 'undefined' || !Quote3D.build) return { boxes: [], counts: {} };
+    const geo = Quote3D.build(d);
+    const boxes = (geo.boxes || []).map((b) => ({
+      x: b.x, y: b.y, z: b.z, w: b.w, d: b.d, h: b.h, mat: b.mat, g: groupOf(b),
+    }));
+    return { boxes, counts: geo.counts || {} };
+  }
+
+  const DIM_FIELDS = [
+    { key: 'length_cm', label: 'Dolžina', unit: 'cm', min: 50, max: 4000, step: 10 },
+    { key: 'height_cm', label: 'Višina / globina', unit: 'cm', min: 40, max: 400, step: 5 },
+    { key: 'post_spacing', label: 'Razmik stebrov', unit: 'cm', min: 40, max: 400, step: 5 },
+    { key: 'board_w', label: 'Širina deske', unit: 'mm', min: 60, max: 300, step: 5 },
+    { key: 'board_gap', label: 'Reža med deskami', unit: 'mm', min: 0, max: 40, step: 1 },
+  ];
+
+  function n(v) { return (typeof num === 'function') ? num(v) : String(v); }
+  function e(v) { return (typeof esc === 'function') ? esc(v) : String(v); }
+  function ok(msg, kind) { if (typeof toast === 'function') toast(msg, kind || 'ok'); }
+
+  // ── izvozi ───────────────────────────────────────────────────────────────
+  // DXF (R12, AC1009): vsak kos iz razreza je pravokotnik z kodo na svojem
+  // sloju (profil). To je risba za žago, ne B-rep; STEP izdela namizna SOMA.
+  function dxfOf(m) {
+    const out = [];
+    const put = (...v) => v.forEach((x) => out.push(String(x)));
+    put('0', 'SECTION', '2', 'HEADER', '9', '$ACADVER', '1', 'AC1009', '0', 'ENDSEC');
+    put('0', 'SECTION', '2', 'ENTITIES');
+    let y = 0;
+    let boxes = 0;
+    Object.keys(m.bars || {}).forEach((k) => {
+      const b = m.bars[k];
+      if (!b || b.minor) return;
+      const layer = String((b.profile && b.profile.code) || k).toUpperCase().replace(/[^A-Z0-9_-]/g, '') || 'KOS';
+      const w = Number(b.profile && b.profile.w) || 60;
+      (b.pieces || []).forEach((p) => {
+        const len = Math.max(1, Math.round(Number(p.len) || 0));
+        const qty = Math.max(1, Number(p.qty) || 1);
+        for (let q = 0; q < qty; q++) {
+          const x0 = 0, x1 = len, y0 = y, y1 = y + w;
+          const line = (ax, ay, bx, by) => put('0', 'LINE', '8', layer, '10', ax, '20', ay, '11', bx, '21', by);
+          line(x0, y0, x1, y0); line(x1, y0, x1, y1); line(x1, y1, x0, y1); line(x0, y1, x0, y0);
+          put('0', 'TEXT', '8', layer, '10', x0 + 5, '20', y0 + Math.max(8, w * 0.35), '40', 12,
+            '1', String(p.code || p.codes && p.codes[q] || ''));
+          boxes++;
+          y += w + 25;
+        }
+      });
+    });
+    put('0', 'ENDSEC', '0', 'EOF');
+    return { text: out.join('\r\n') + '\r\n', boxes };
+  }
+
+  // STL (binarno): trikotniki iz škatel sestava — primerno za ogled/tisk,
+  // ne za CNC. Mere v mm.
+  function stlOf(boxes, title) {
+    const tris = [];
+    const push = (a, b, c) => {
+      const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+      const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      const l = Math.hypot(nx, ny, nz) || 1;
+      tris.push({ n: [nx / l, ny / l, nz / l], v: [a, b, c] });
+    };
+    boxes.forEach((box) => {
+      const x0 = box.x * 1000, x1 = (box.x + box.w) * 1000;
+      const y0 = box.y * 1000, y1 = (box.y + box.d) * 1000;
+      const z0 = box.z * 1000, z1 = (box.z + box.h) * 1000;
+      const v = [
+        [x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0],
+        [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1],
+      ];
+      [[4, 5, 6], [4, 6, 7], [0, 2, 1], [0, 3, 2], [0, 1, 5], [0, 5, 4],
+       [2, 3, 7], [2, 7, 6], [1, 2, 6], [1, 6, 5], [3, 0, 4], [3, 4, 7]].forEach((t) => push(v[t[0]], v[t[1]], v[t[2]]));
+    });
+    const buf = new ArrayBuffer(84 + tris.length * 50);
+    const dv = new DataView(buf);
+    const head = ('Roksal SOMA - ' + String(title || '').replace(/[^\x20-\x7E]/g, '-') + ' - mm').slice(0, 79);
+    for (let i = 0; i < head.length; i++) dv.setUint8(i, head.charCodeAt(i) & 0x7F);
+    dv.setUint32(80, tris.length, true);
+    let off = 84;
+    tris.forEach((t) => {
+      t.n.forEach((c) => { dv.setFloat32(off, c, true); off += 4; });
+      t.v.forEach((p) => p.forEach((c) => { dv.setFloat32(off, c, true); off += 4; }));
+      dv.setUint16(off, 0, true); off += 2;
+    });
+    return new Uint8Array(buf);
+  }
+
+  // ── stanje strani ────────────────────────────────────────────────────────
+  const W = { drawingId: null, overrides: {}, focus: null, view: null, cache: {} };
+
+  function effDrawing(d) {
+    const o = Object.assign({}, d);
+    Object.keys(W.overrides).forEach((k) => { o[k] = W.overrides[k]; });
+    return o;
+  }
+  function hasOverrides() { return Object.keys(W.overrides).length > 0; }
+
+  function summaryHtml(m, base, d) {
+    const rows = [
+      ['Kosi', n(m.piecesCount || 0)],
+      ['Palice', n(m.barsCount || 0)],
+      ['Masa', n(Math.round(Number(m.kg) || 0)) + ' kg'],
+      ['Material', (typeof money === 'function' ? money(Number(m.total) || 0) : (Number(m.total) || 0).toFixed(2) + ' €')],
+    ];
+    let delta = '';
+    if (base && hasOverrides()) {
+      const dp = (Number(m.piecesCount) || 0) - (Number(base.piecesCount) || 0);
+      const db = (Number(m.barsCount) || 0) - (Number(base.barsCount) || 0);
+      const de = (Number(m.total) || 0) - (Number(base.total) || 0);
+      const f = (v) => (v > 0 ? '+' : v < 0 ? '−' : '±') + Math.abs(v);
+      delta = `<div class="sub" style="margin-top:10px">Razlika do načrta: <b>${f(dp)}</b> kosov · <b>${f(db)}</b> palic · <b>${f(Math.round(de * 100) / 100)}</b> €</div>`;
+    }
+    return `
+      <div class="sub">Rezultat izračuna</div>
+      <table class="tbl" style="margin-top:6px">
+        <tbody>${rows.map((r) => `<tr><td>${r[0]}</td><td class="num"><b>${r[1]}</b></td></tr>`).join('')}</tbody>
+      </table>
+      ${delta}
+      <p class="sub" style="margin-top:10px">Količine računa Roksal (${e((d && d.title) || '')}). Predogled spremembe mere se <b>ne</b> zapiše v načrt.</p>
+      <div class="sub" style="margin-top:10px;border-top:1px solid var(--line);padding-top:8px">
+        <b>STEP</b> izdela namizna SOMA iz paketa (<code>.zip</code>) — CadQuery/OpenCascade in pritrdila, ki jih Roksal ne modelira.
+      </div>`;
+  }
+
+  function groupsHtml(scene) {
+    const counts = {};
+    scene.boxes.forEach((b) => { counts[b.g] = (counts[b.g] || 0) + 1; });
+    const rows = GROUP_ORDER.filter((k) => counts[k]).map((k) => {
+      const g = GROUPS[k];
+      const on = W.focus === k;
+      return `<button class="soma-grp" data-grp="${k}" aria-pressed="${on ? 'true' : 'false'}"
+        style="display:flex;align-items:center;gap:8px;width:100%;text-align:left;padding:7px 8px;margin-bottom:4px;border-radius:8px;cursor:pointer;
+        border:1px solid ${on ? 'var(--accent, #c2410c)' : 'var(--line)'};background:${on ? 'rgba(194,65,12,.07)' : 'transparent'};font:inherit">
+        <span style="width:10px;height:10px;border-radius:3px;background:${g.color};flex:none"></span>
+        <span style="flex:1">${g.label}</span><span class="sub">${counts[k]}</span>
+      </button>`;
+    }).join('');
+    return rows || '<div class="sub">Sestava ni bilo mogoče sestaviti.</div>';
+  }
+
+  function dimsHtml(d) {
+    let srcRows = [];
+    try { srcRows = (typeof wsDimSources === 'function' ? wsDimSources(d) : { rows: [] }).rows || []; } catch (err) { srcRows = []; }
+    const srcOf = {};
+    srcRows.forEach((r) => { srcOf[r.key] = r.src; });
+    return DIM_FIELDS.map((f) => {
+      const v = Number(d[f.key]);
+      if (!isFinite(v) || v <= 0) return '';
+      const info = srcInfo(srcOf[f.key]);
+      const chip = info.source === 'measured'
+        ? `<span class="badge b-green" title="${e(info.note)}">izmerjeno</span>`
+        : `<span class="badge b-amber" title="${e(info.note)}">ni izmerjeno</span>`;
+      return `<label style="display:block;margin-bottom:8px">
+        <span class="sub" style="display:flex;align-items:center;gap:6px;justify-content:space-between">
+          <span>${f.label}</span>${chip}
+        </span>
+        <span style="display:flex;align-items:center;gap:6px">
+          <input class="input" type="number" data-ws-dim="${f.key}" value="${v}" min="${f.min}" max="${f.max}" step="${f.step}"
+            style="width:100%;padding:5px 8px" />
+          <span class="sub">${f.unit}</span>
+        </span>
+      </label>`;
+    }).join('');
+  }
+
+  function mountView(canvas, scene) {
+    if (!canvas || typeof Quote3D === 'undefined') return;
+    if (W.view && W.view.destroy) { try { W.view.destroy(); } catch (err) { /* prejšnji pogled je že končan */ } }
+    // izbrana skupina obdrži barvo, ostalo je sivo — da je videti, kaj je izbrano
+    const focus = W.focus;
+    let list = scene.boxes.map((b) => ({
+      x: b.x, y: b.y, z: b.z, w: b.w, d: b.d, h: b.h,
+      mat: (!focus || b.g === focus) ? b.mat : 'steel',
+    }));
+    let extent = 0;
+    list.forEach((b) => { extent = Math.max(extent, b.w, b.d, b.h); });
+    if (!list.length) return;
+    W.view = Quote3D.mountBoxes(canvas, list, { finish: 'teak', auto: true, counts: {} });
+  }
+
+  // ── stran ────────────────────────────────────────────────────────────────
   async function renderSoma() {
     const view = document.getElementById('view');
-    try { await loadResource('drawings', true); } catch (e) { /* brez povezave ostane seznam prazen */ }
+    try { await loadResource('drawings', true); } catch (err) { /* brez povezave ostane seznam prazen */ }
+    try { await loadResource('offcuts', true); } catch (err) { /* polica ni obvezna */ }
     const rows = (typeof S !== 'undefined' && S.data && S.data.drawings) ? S.data.drawings : [];
+    if (!rows.length) {
+      view.innerHTML = `<div class="page-head"><div><h2>SOMA — delovni prostor</h2></div></div>
+        <div class="card">${(typeof emptyState === 'function')
+          ? emptyState('layers', 'Še ni načrtov', 'Najprej ustvarite načrt v Delavnici.', 'Odpri Delavnico')
+          : '<p class="sub">Še ni načrtov.</p>'}</div>`;
+      return;
+    }
+    if (!W.drawingId || !rows.some((x) => Number(x.id) === Number(W.drawingId))) {
+      W.drawingId = Number(rows[0].id);
+      W.overrides = {}; W.focus = null;
+    }
+
     view.innerHTML = `
       <div class="page-head">
-        <div><h2>SOMA — pomočnik za dele</h2><p>Pripravi paket za namizno aplikacijo SOMA in primerjaj, kar vrne. Roksal ostane vir resnice.</p></div>
+        <div><h2>SOMA — delovni prostor</h2>
+          <p>Odpri načrt, poglej sestav v 3D, spremeni mero in izvozi. Vse teče v Roksalu.</p></div>
         <div class="actions">
-          <span class="badge b-gray" title="SOMA je ločena aplikacija; nobena njena koda ne teče v Roksalu">ločena aplikacija</span>
+          <span class="badge b-green" title="Vmesnik in izračun tečeta v Roksal Pisarni; nič se ne pošilja nikamor">v Roksalu</span>
         </div>
       </div>
 
-      <div class="notice">
-        ${icon('layers', 16)}
-        <div><b>Kaj je SOMA:</b> namizni program (CadQuery + OpenCascade), kjer agent napiše model kot Python in izvozi
-        <b>STEP</b>, <b>DXF</b> in risbe. Roksal ne modelira pravih teles (pritrdila, konzole, priključki) — SOMA jih lahko.
-        Povezava je <b>izmenjava datotek</b>: nič iz SOMA ne teče v pisarni, noben ključ ni shranjen in ni sinhronizacije.
-        Mere v paketu nosijo svoj vir (izmerjeno / privzeto / ocena) — agent mora privzeto vprašati, ne ugibati.</div>
+      <div class="card" style="padding:0;overflow:hidden">
+        <div style="display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap">
+          <select class="input" id="soma-ws-drawing" style="max-width:320px;padding:5px 8px">
+            ${rows.map((d) => `<option value="${d.id}"${Number(d.id) === Number(W.drawingId) ? ' selected' : ''}>${e(d.title || '')} · R${Number(d.rev) || 1}</option>`).join('')}
+          </select>
+          <span class="sub" id="soma-ws-sys"></span>
+          <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn btn-ghost btn-sm" id="soma-ws-reset">${icon('arrow', 14)} Vrni na načrt</button>
+            <button class="btn btn-ghost btn-sm" id="soma-ws-dxf">${icon('file', 14)} DXF</button>
+            <button class="btn btn-ghost btn-sm" id="soma-ws-stl">${icon('box', 14)} STL</button>
+            <button class="btn btn-primary btn-sm" id="soma-ws-pack">${icon('send', 14)} Paket za SOMA</button>
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:240px minmax(0,1fr) 240px">
+          <div style="border-right:1px solid var(--line);padding:12px" id="soma-ws-left">
+            <div class="sub" style="margin-bottom:6px">Sestav</div>
+            <div id="soma-ws-groups"></div>
+            <div class="sub" style="margin:14px 0 6px">Mere <span id="soma-ws-chip"></span></div>
+            <div id="soma-ws-dims"></div>
+          </div>
+          <div style="position:relative;background:#faf9f7">
+            <canvas id="soma-canvas" style="display:block;width:100%;height:430px;touch-action:none"></canvas>
+            <div class="sub" style="position:absolute;left:12px;bottom:6px;pointer-events:none">vleci = vrtenje · kolesce = približaj</div>
+          </div>
+          <div style="border-left:1px solid var(--line);padding:12px" id="soma-ws-summary"></div>
+        </div>
       </div>
 
       <div class="card">
-        <div class="card-head"><h3>1 · Pripravi paket za SOMA</h3><span class="sub">iz načrta v Delavnici</span></div>
+        <div class="card-head"><h3>Kosovnica</h3><span class="sub">iz Roksalovega izračuna; SOMA jo uporabi za križno preverjanje</span></div>
+        <div id="soma-ws-bom"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h3>1 · Pripravi paket za SOMA</h3><span class="sub">iz načrta v Delavnici · za namizno aplikacijo</span></div>
         ${rows.length ? `<table class="tbl">
           <thead><tr><th>Načrt</th><th>Sistem</th><th>Rev.</th><th class="num">Kosi</th><th class="num">Palice</th><th></th></tr></thead>
           <tbody>${rows.map((d) => {
             const m = (typeof wsCompute === 'function') ? wsCompute(d) : {};
             const sys = (typeof wsSys === 'function' ? wsSys(d.system) : { label: d.system });
             return `<tr>
-              <td><b>${esc(d.title || '')}</b><div class="sub">${esc(d.project_title || 'brez naročila')}</div></td>
-              <td>${esc(sys.label || '')}</td>
+              <td><b>${e(d.title || '')}</b><div class="sub">${e(d.project_title || 'brez naročila')}</div></td>
+              <td>${e(sys.label || '')}</td>
               <td>R${Number(d.rev) || 1}</td>
-              <td class="num">${num(m.piecesCount || 0)}</td>
-              <td class="num">${num(m.barsCount || 0)}</td>
+              <td class="num">${n(m.piecesCount || 0)}</td>
+              <td class="num">${n(m.barsCount || 0)}</td>
               <td class="right"><button class="btn btn-ghost btn-sm" data-soma-pack="${d.id}">${icon('file', 14)} Paket (.zip)</button></td>
             </tr>`;
-          }).join('')}</tbody></table>` : emptyState('layers', 'Še ni načrtov', 'Najprej ustvarite načrt v Delavnici.', 'Odpri Delavnico')}
+          }).join('')}</tbody></table>` : ''}
+        <p class="sub" style="margin-top:8px">Paket nese mere z virom, pravila in razrez v mapo <code>inputs/</code>, ki jo namizna SOMA prebere.
+        Namizna SOMA je <b>ločena aplikacija</b>; njena koda se v Roksal ne prenaša (GPL-3.0 z Model Exception).</p>
       </div>
 
       <div class="card">
@@ -368,7 +608,7 @@
           <input class="input" type="file" id="soma-file" accept=".json,.step,.stp,.dxf,.pdf" style="max-width:340px" />
           <select class="input" id="soma-drawing" style="max-width:320px">
             <option value="">— primerjaj z načrtom —</option>
-            ${rows.map((d) => `<option value="${d.id}">${esc(d.title || '')}</option>`).join('')}
+            ${rows.map((d) => `<option value="${d.id}">${e(d.title || '')}</option>`).join('')}
           </select>
         </div>
         <div id="soma-result" style="margin-top:12px"></div>
@@ -385,21 +625,133 @@
             <tr><td><code>parts.csv</code></td><td>kosi iz razreza (profil, koda, dolžina) za primerjavo</td></tr>
           </tbody>
         </table>
-        <p class="sub" style="margin-top:8px">Licenca: SOMA je GPL-3.0 z »Model Exception« — kar z njo narediš (modeli, STEP, risbe), ostane tvoje.
-        Ker njene kode ne prenašamo v Roksal, licenca ne sega na Roksal Pisarno.</p>
       </div>`;
+
+    const canvas = view.querySelector('#soma-canvas');
+    const elGroups = view.querySelector('#soma-ws-groups');
+    const elDims = view.querySelector('#soma-ws-dims');
+    const elSum = view.querySelector('#soma-ws-summary');
+    const elBom = view.querySelector('#soma-ws-bom');
+    const elChip = view.querySelector('#soma-ws-chip');
+    const elSys = view.querySelector('#soma-ws-sys');
+    const selDraw = view.querySelector('#soma-ws-drawing');
+
+    function currentDrawing() {
+      return rows.find((x) => Number(x.id) === Number(W.drawingId)) || rows[0];
+    }
+
+    function paint(full) {
+      const d0 = currentDrawing();
+      const d = effDrawing(d0);
+      const base = (typeof wsCompute === 'function') ? wsCompute(d0) : {};
+      let now = base;
+      let scene = { boxes: [] };
+      try {
+        now = (typeof wsCompute === 'function') ? wsCompute(d) : {};
+        scene = somaScene(d);
+      } catch (err) {
+        if (typeof toast === 'function') toast('Sestava se ni sestavila: ' + err.message, 'err');
+      }
+      const sys = (typeof wsSys === 'function' ? wsSys(d.system) : { label: d.system || '' });
+      if (elSys) elSys.textContent = (sys.label || '') + ' · ' + n(Number(d.length_cm) || 0) + ' × ' + n(Number(d.height_cm) || 0) + ' cm';
+      if (full) {
+        elGroups.innerHTML = groupsHtml(scene);
+        elDims.innerHTML = dimsHtml(d0);
+      }
+      elChip.innerHTML = hasOverrides()
+        ? '<span class="badge b-amber" title="Sprememba velja le za ta pogled; načrt ostane nespremenjen">predogled</span>'
+        : '';
+      elSum.innerHTML = summaryHtml(now, base, d0);
+      const bom = (now && now.bom) || [];
+      elBom.innerHTML = bom.length
+        ? `<table class="tbl"><thead><tr><th>Postavka</th><th class="num">Količina</th><th class="num">Cena/enoto</th></tr></thead>
+           <tbody>${bom.map((b) => `<tr><td>${e(b.desc)}</td><td class="num">${n(Math.round((Number(b.qty) || 0) * 100) / 100)} ${e(b.unit || '')}</td><td class="num">${Number(b.price) ? (typeof money === 'function' ? money(Number(b.price)) : Number(b.price).toFixed(2) + ' €') : '—'}</td></tr>`).join('')}</tbody></table>`
+        : '<p class="sub">Kosovnice ni bilo mogoče sestaviti.</p>';
+      mountView(canvas, scene);
+      W.cache = { d0, d, base, now, scene };
+    }
+
+    paint(true);
+
+    if (selDraw) {
+      selDraw.addEventListener('change', () => {
+        W.drawingId = Number(selDraw.value);
+        W.overrides = {}; W.focus = null;
+        paint(true);
+      });
+    }
+
+    if (elGroups) {
+      elGroups.addEventListener('click', (ev) => {
+        const btn = ev.target.closest('[data-grp]');
+        if (!btn) return;
+        const k = btn.dataset.grp;
+        W.focus = W.focus === k ? null : k;
+        paint(true);
+      });
+    }
+
+    if (elDims) {
+      elDims.addEventListener('change', (ev) => {
+        const inp = ev.target.closest('[data-ws-dim]');
+        if (!inp) return;
+        const key = inp.dataset.wsDim;
+        const val = Number(inp.value);
+        const d0 = currentDrawing();
+        if (!isFinite(val) || val <= 0) { delete W.overrides[key]; paint(true); return; }
+        if (Math.abs(val - Number(d0[key])) < 1e-9) delete W.overrides[key];
+        else W.overrides[key] = val;
+        paint(true);
+      });
+    }
+
+    const resetBtn = view.querySelector('#soma-ws-reset');
+    if (resetBtn) resetBtn.addEventListener('click', () => {
+      W.overrides = {}; W.focus = null;
+      paint(true);
+      ok('Nazaj na mere iz načrta.');
+    });
+
+    const dxfBtn = view.querySelector('#soma-ws-dxf');
+    if (dxfBtn) dxfBtn.addEventListener('click', () => {
+      const d = currentDrawing();
+      const m = W.cache.now || ((typeof wsCompute === 'function') ? wsCompute(effDrawing(d)) : {});
+      const dxf = dxfOf(m);
+      download(baseName(d) + '.dxf', dxf.text, 'application/dxf');
+      ok('DXF za žago: ' + n(dxf.boxes) + ' kosov (kosi iz Roksalovega razreza).');
+    });
+
+    const stlBtn = view.querySelector('#soma-ws-stl');
+    if (stlBtn) stlBtn.addEventListener('click', () => {
+      const d = currentDrawing();
+      const scene = (W.cache.scene && W.cache.scene.boxes) ? W.cache.scene : somaScene(effDrawing(d));
+      if (!scene.boxes.length) return ok('Sestava ni sestavljena.', 'err');
+      download(baseName(d) + '.stl', stlOf(scene.boxes, d.title), 'model/stl');
+      ok('STL: ' + n(scene.boxes.length * 12) + ' trikotnikov (ogled/tisk, ne za CNC — za CNC je DXF).');
+    });
+
+    const packBtn = view.querySelector('#soma-ws-pack');
+    if (packBtn) packBtn.addEventListener('click', () => {
+      const d = currentDrawing();
+      try {
+        const pkg = packageFiles(effDrawing(d));
+        download(fileNameFor(d), zip(pkg.files));
+        const assumed = pkg.handoff.source_summary.assumed || 0;
+        ok('Paket za namizno SOMA je pripravljen' + (assumed ? ` · ${assumed} mer ni izmerjenih (označeno v NOTES.md)` : '') + '.', assumed ? 'warn' : 'ok');
+      } catch (err) { ok('Paketa ni bilo mogoče sestaviti: ' + err.message, 'err'); }
+    });
 
     view.querySelectorAll('[data-soma-pack]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const id = Number(btn.dataset.somaPack);
         const d = rows.find((x) => Number(x.id) === id);
-        if (!d) return toast('Načrta ni več v seznamu — osveži stran.', 'err');
+        if (!d) return ok('Načrta ni več v seznamu — osveži stran.', 'err');
         try {
           const pkg = packageFiles(d);
           download(fileNameFor(d), zip(pkg.files));
           const assumed = pkg.handoff.source_summary.assumed || 0;
-          toast('Paket za SOMA je pripravljen' + (assumed ? ` · ${assumed} mer ni izmerjenih (označeno v NOTES.md)` : '') + '.', assumed ? 'warn' : 'ok');
-        } catch (e) { toast('Paketa ni bilo mogoče sestaviti: ' + e.message, 'err'); }
+          ok('Paket za SOMA je pripravljen' + (assumed ? ` · ${assumed} mer ni izmerjenih (označeno v NOTES.md)` : '') + '.', assumed ? 'warn' : 'ok');
+        } catch (err) { ok('Paketa ni bilo mogoče sestaviti: ' + err.message, 'err'); }
       });
     });
 
@@ -411,28 +763,27 @@
       if (!f) return;
       const isJson = /\.json$/i.test(f.name);
       if (!isJson) {
-        out.innerHTML = `<div class="notice">${icon('file', 16)}<div><b>${esc(f.name)}</b> — ${num(Math.round(f.size / 1024))} kB.
+        out.innerHTML = `<div class="notice">${icon('file', 16)}<div><b>${e(f.name)}</b> — ${n(Math.round(f.size / 1024))} kB.
           Tovrstnih datotek še ne prilagamo na načrt; prilaganje pride v naslednji fazi. Za primerjavo izberi JSON iz SOMA.</div></div>`;
         return;
       }
       const text = await f.text();
       const res = readSomaJson(text);
-      if (!res.ok) { out.innerHTML = `<div class="notice">${icon('alert', 16)}<div>${esc(res.error)}</div></div>`; return; }
+      if (!res.ok) { out.innerHTML = `<div class="notice">${icon('alert', 16)}<div>${e(res.error)}</div></div>`; return; }
       const dId = Number(sel && sel.value) || null;
       const d = dId ? rows.find((x) => Number(x.id) === dId) : null;
       const cmp = d ? compareWithModel(res, d) : null;
-      TMP.result = res; TMP.compared = cmp;
       out.innerHTML = `
-        <div class="sub">Prepoznano: <b>${res.parts.length}</b> postavk · ${res.dims.length} mer · shema <code>${esc(res.schema || 'ni navedena')}</code></div>
+        <div class="sub">Prepoznano: <b>${res.parts.length}</b> postavk · ${res.dims.length} mer · shema <code>${e(res.schema || 'ni navedena')}</code></div>
         ${res.parts.length ? `<table class="tbl" style="margin-top:8px">
           <thead><tr><th>Postavka iz SOMA</th><th class="num">Kos</th><th class="num">Dolžina</th><th>Ključ</th></tr></thead>
-          <tbody>${res.parts.slice(0, 25).map((p) => `<tr><td>${esc(p.name || '—')}</td><td class="num">${num(p.qty)}</td><td class="num">${p.len_mm ? num(p.len_mm) + ' mm' : '—'}</td><td class="sub">${esc(p.from)}</td></tr>`).join('')}</tbody></table>` : ''}
+          <tbody>${res.parts.slice(0, 25).map((p) => `<tr><td>${e(p.name || '—')}</td><td class="num">${n(p.qty)}</td><td class="num">${p.len_mm ? n(p.len_mm) + ' mm' : '—'}</td><td class="sub">${e(p.from)}</td></tr>`).join('')}</tbody></table>` : ''}
         ${cmp ? `<table class="tbl" style="margin-top:10px">
           <thead><tr><th>Primerjava</th><th class="num">Roksal</th><th class="num">SOMA</th><th>Opomba</th></tr></thead>
           <tbody>
-            <tr><td>Kosi</td><td class="num">${num(cmp.ours.pieces)}</td><td class="num">${num(cmp.theirs.qty)}</td><td class="sub">${cmp.ours.pieces === cmp.theirs.qty ? 'ujema se' : 'razlika — preveri, ali SOMA šteje drugače (npr. samo obdelovance)'}</td></tr>
-            <tr><td>Postavke</td><td class="num">—</td><td class="num">${num(cmp.theirs.parts)}</td><td class="sub">SOMA združuje po delu, Roksal po kosu</td></tr>
-            <tr><td>Skupna dolžina kosov</td><td class="num">—</td><td class="num">${cmp.theirs.lenMm ? num(Math.round(cmp.theirs.lenMm / 10) / 100) + ' m' : '—'}</td><td class="sub">${cmp.theirs.lenMm ? 'iz dolžin v datoteki' : 'dolžine niso navedene'}</td></tr>
+            <tr><td>Kosi</td><td class="num">${n(cmp.ours.pieces)}</td><td class="num">${n(cmp.theirs.qty)}</td><td class="sub">${cmp.ours.pieces === cmp.theirs.qty ? 'ujema se' : 'razlika — preveri, ali SOMA šteje drugače (npr. samo obdelovance)'}</td></tr>
+            <tr><td>Postavke</td><td class="num">—</td><td class="num">${n(cmp.theirs.parts)}</td><td class="sub">SOMA združuje po delu, Roksal po kosu</td></tr>
+            <tr><td>Skupna dolžina kosov</td><td class="num">—</td><td class="num">${cmp.theirs.lenMm ? n(Math.round(cmp.theirs.lenMm / 10) / 100) + ' m' : '—'}</td><td class="sub">${cmp.theirs.lenMm ? 'iz dolžin v datoteki' : 'dolžine niso navedene'}</td></tr>
           </tbody></table>` : '<p class="sub">Za primerjavo izberi načrt.</p>'}
         <p class="sub" style="margin-top:8px">To je <b>branje</b>. Nič ni bilo shranjeno; prilaganje rezultatov na načrt pride, ko se dogovorimo o obliki.</p>`;
     };
@@ -441,5 +792,8 @@
   }
 
   window.renderSoma = renderSoma;
-  window.SOMA = { HANDOFF_SCHEMA, buildHandoff, packageFiles, zip, readSomaJson, compareWithModel, srcInfo };
+  window.SOMA = {
+    HANDOFF_SCHEMA, buildHandoff, packageFiles, zip, readSomaJson, compareWithModel, srcInfo,
+    somaScene, dxfOf, stlOf, GROUPS, groupOf,
+  };
 })();

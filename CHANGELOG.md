@@ -5,6 +5,16 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.89.0 — 29. 11. 2026
+**Prerez po višini: pove, kateri pas modela manjka (npr. zgornja deska), in opozori, če je model izvožen leže.**
+
+- **Izhodišče:** v3.84 je primerjala material po dolžini — to je ujelo »manjka kos na koncu«, ne pa »manjka zgornja deska« ali »ograja je nižja«.
+- **Zdaj:** ista metoda (`volumeProfile`) dela po **poljubni osi**; `heightProfile` reže po **Z (0 = tla)** na 10 enakih pasov in v vsakem primerja prostornino mreže in sestava. Pas, kjer je ena stran prazna, dobi značko **»v modelu prazno« / »v sestavu prazno«** — to je konkretna sled, ne le »gabarit se ne ujema«.
+- **Obe osi data isto vsoto:** pri ograji 180 × 110 cm je prerez po dolžini **552 L** in prerez po višini **552 L** (test to zahteva) — prerez ne izmišlja materiala.
+- **Ležeč model:** če se višina v prilogi bolj ujema z **globino** sestava kot z višino, UI pove »**Model je videti leže** — obrni model v SOMA in ga izvozi znova«. Tiha napačna primerjava je slabša od opozorila.
+- **Meja ostaja ista:** prerez je bralna informacija; ne vpliva na ceno, razrez ali risbo, načrt ostane Roksalov. Višina je os Z in to je v UI zapisano.
+- **Slovnica:** »razhaja v 1 pasu« / »v 2 pasovih« / »v N pasovih« (prej bi pisalo »v 1 pasovih«).
+
 ## v3.88.0 — 29. 11. 2026
 **Tehnični pregled v pisarni: veter, upogib in poves letve, napetost stebra, sila na sidro — z zapisanimi predpostavkami.**
 

@@ -35,6 +35,10 @@ const WS_P = {
   distancnik:{code: 'DS',   name: 'Distančnik podkonstrukcije', kgm: 0, eurKos: 1.1 },
   kotnik:   { code: 'LK',   name: 'L-kotnik inox (romb, skrito)', kgm: 0, eurKos: 1.9 },
   klip:     { code: 'KL',   name: 'Fasadni klip (skrito vijačenje)', kgm: 0, eurKos: 0.6 },
+  // v3.65: obešala za napušč — količina gre v razrez in na pakirno listo;
+  // cena je ŽE v postavki »Nosilci in obešala (m²)«, zato tu 0 € (brez dvojnega
+  // štetja v ponudbi)
+  obesalo:  { code: 'OB',   name: 'Obešalo za napušč (nastavljivo)', kgm: 0, eurKos: 0 },
 };
 
 // ── v3.22: pravila pritrditve (vir: roksal.com in navodila WoodCore) ─────────
@@ -2115,9 +2119,26 @@ function wsDeckModel(d, system) {
   const boardPieces = boardPlan
     ? boardPlan.groups.map((g) => ({ key: 'deska140', len: g.lenMm, qty: g.qty }))
     : [{ key: 'deska140', len: segLen, qty: rows * segs }];
+  // v3.65: napušč visi — obešala na vsak nosilec, na ≤ 100 cm dolžine
+  // (terasa leži na podkonstrukciji, zato obešal nima)
+  const hangers = (() => {
+    if (system !== 'napusc') return { qty: 0, perJoist: 0 };
+    const runs = plan ? plan.positions : [];
+    let qty = 0;
+    runs.forEach((pos) => {
+      (pos.runs || []).forEach(([a, b]) => {
+        const lenCm = Math.max(0, b - a);
+        if (lenCm < 1) return;
+        qty += Math.max(2, Math.ceil(lenCm / 100) + 1);
+      });
+    });
+    if (!plan) qty = joistCount * 2;
+    return { qty, perJoist: joistCount ? Math.round((qty / joistCount) * 10) / 10 : 0 };
+  })();
   const pieces = [
     ...boardPieces,
     ...joistPieces,
+    ...(hangers.qty ? [{ key: 'obesalo', len: 1, qty: hangers.qty }] : []),
     { key: 'spona', len: 1, qty: wsFixQty(Math.max(0, rows - 1) * joistCount + rows * WS_FIX.sponaPerRowEnd) },
     { key: 'vijak39', len: 1, qty: wsFixQty((Math.max(0, rows - 1) * joistCount + rows * WS_FIX.sponaPerRowEnd) * WS_FIX.screwPerSpona) },
     { key: 'distancnik', len: 1, qty: (joistCount - 1) * (joistSegs + 1) },
@@ -2136,7 +2157,8 @@ function wsDeckModel(d, system) {
     outlineMm: plan ? plan.pts.map((p) => ({ x: p.x * 10, y: p.y * 10 })) : null,
     joistM, joistPlan: plan, lineM: 0,
     bars: wsBars(pieces, { snap: Math.round((S || 0) * 10) }),   // spoj na nosilcu
-    boardPlan, boardM: boardPlan ? boardPlan.totalM : Math.round((rows * segs * segLen) / 1000 * 100) / 100,
+    boardPlan, hangers,
+    boardM: boardPlan ? boardPlan.totalM : Math.round((rows * segs * segLen) / 1000 * 100) / 100,
     notes: [
       boardPlan
         ? `Deske: ${rows} vrst po tlorisu — ${wsNum2(boardPlan.totalM)} m (${boardPlan.pieces} kosov, ${wsNum2(boardPlan.areaM2)} m²).`
@@ -2144,6 +2166,7 @@ function wsDeckModel(d, system) {
       plan
         ? `Nosilci: ${joistCount} vrst po tlorisu — ${wsNum2(plan.totalM)} m (očrtano bi bilo ${wsNum2(plan.rectM)} m), razmik ${Math.round(Wmm / Math.max(1, joistCount - 1))} mm.`
         : `Nosilci: ${joistCount} × ${joistLen} mm, razmik ${Math.round(Wmm / Math.max(1, joistCount - 1))} mm (prečno na deske).`,
+      ...(hangers.qty ? [`Obešala: ${hangers.qty} kos (na ≤ 100 cm vsakega nosilca, ${hangers.perJoist} na nosilec).`] : []),
     ],
     warning: Dmm - usedD > bw ? [] : [],
   };
@@ -3835,6 +3858,7 @@ function openWorkshopEditor(row = null, preset = null) {
       // v3.62: pri lomljenem orisu (L/U) pokaži še izmerjeno površino in nosilce
       ...(sys.kind === 'deck' ? [['Površina', `${num(model.areaM2)} m²${(model.joistPlan && model.joistPlan.clipped) ? ` (očrtano ${num(model.areaRectM2)} m²)` : ''}`]] : []),
       ...((model.boardPlan) ? [['Deske po tlorisu', `${num(model.boardM)} m · ${model.boardPlan.pieces} kosov (${num(model.boardPlan.areaM2)} m²)`]] : []),
+      ...((model.hangers && model.hangers.qty) ? [['Obešala', `${num(model.hangers.qty)} kos · na ≤ 100 cm (${num(model.hangers.perJoist)} / nosilec)`]] : []),
       ...((model.joistPlan && model.joistPlan.clipped) ? [['Nosilci po tlorisu', `${num(model.joistM)} m (očrtano ${num(model.joistPlan.rectM)} m)`]] : []),
       ['Kosi / palice', `${model.piecesCount} / ${model.barsCount}`],
       ['Odpad', `${model.wastePct.toFixed(1).replace('.', ',')} % · ${money(model.wasteEur)}`],

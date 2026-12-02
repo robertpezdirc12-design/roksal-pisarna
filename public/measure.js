@@ -1960,12 +1960,21 @@ const KIND_BOQ = {
       ],
     };
   },
-  napusc: (g) => {
+  napusc: (g, st) => {
     const A = g.areaM2 || 0;
+    // v3.65: monter na listu vidi, koliko metrov nosilcev in koliko obešal bo
+    // potreboval — prej je pisalo le »Nosilci in obešala (m²)« brez količin
+    const m = measureModel(st, g);
+    const joistM = (m && m.joistM) || 0;
+    const joistN = (m && m.joistCount) || 0;
+    const hangN = (m && m.hangers && m.hangers.qty) || 0;
+    const parts = [];
+    if (joistN) parts.push(`${joistN} vrst, ${String(joistM.toFixed(1)).replace('.', ',')} m`);
+    if (hangN) parts.push(`${hangN} obešal`);
     return {
       rows: [
         { desc: 'Stropna deska WoodCore (m², +8 % rezerve)', qty: A * 1.08, unit: 'm²', price: 78 },
-        { desc: 'Nosilci in obešala (m²)', qty: A, unit: 'm²', price: 22 },
+        { desc: `Nosilci in obešala (m²)${parts.length ? ' · ' + parts.join(' · ') : ''}`, qty: A, unit: 'm²', price: 22 },
         { desc: 'Zaključni rob in obroba (m)', qty: (g.perimCm || 0) / 100, unit: 'm', price: 11.5 },
         { desc: 'Montaža napušča (m²)', qty: A, unit: 'm²', price: 30 },
       ],

@@ -5,6 +5,16 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.65.0 — 29. 11. 2026
+**Napušč: obešala so v razrezu, na meritvenem listu in na pakirni listi.**
+
+- **Obešala v modelu:** pri napušču model izračuna obešala na **≤ 100 cm vsakega nosilca** (najmanj 2 na nosilec) — za napušč 500 × 250 cm z izrezom 9,25 m² to pomeni **45 kosov (3,5 / nosilec)**, v kosovnici/razrezu kot profil **OB**. Terasa leži na podkonstrukciji in obešal **ne** dobi (0).
+- **Cena se ne podvaja:** obešalo je v registru z **0 €**, ker je cena že v postavki »Nosilci in obešala (m²)« (22 €/m²). Material napušča ostane **1.188 €** — enako kot pri terasi z isto površino.
+- **Meritveni list:** opis postavke pove količine — `Nosilci in obešala (m²) · 13 vrst, 23,4 m · 45 obešal` (prej le »Nosilci in obešala (m²)«). Enota in cena ostaneta **9,25 m² × 22 €**.
+- **Terenski paket:** `Napušč 9,25 m² · 13 vrst nosilcev · razmik 40 cm · 45 obešal`.
+- **Delavnica:** v izračunu v živo nova vrstica `Obešala 45 kos · na ≤ 100 cm (3,5 / nosilec)`; površina in nosilci po tlorisu (v3.62) veljata tudi za napušč — izrez 9,25 m², nosilci **23,40 m** (očrtano 32,50 m).
+- **Preverjeno:** nov `tests/v365.test.js` (model: 9,25 m² / 23,40 m / 13 vrst / 45 obešal, 45 v kosovnici, terasa 0, material nespremenjen; list s količinami; pakirna lista; prenos v Delavnico s sistemom `napusc`, izračun v živo; shranjen načrt obdrži obešala), vsi izdajni testi v338–v365 ✔, 46 testov v CI-vrstnem redu ✔, rollback ponudbe ✔, `pg-smoke` 152 ✔ / 0 ✘.
+
 ## v3.64.0 — 29. 11. 2026
 **3D pogled in kanonični model rišeta L/U teraso po izmerjenem tlorisu.**
 

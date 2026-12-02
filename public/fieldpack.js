@@ -220,12 +220,19 @@ function fpDeckInfo(st, geo) {
     if (m && m.joistCount) count = m.joistCount;
   } catch (e) { /* model ni na voljo — uporabi izračun spodaj */ }
   if (!count && isDeck) count = Math.floor((Number(geo.widthCmBbox) || 0) / spacing) + 1;
+  // v3.65: obešala pri napušču — monter mora vedeti, koliko jih vzeti s sabo
+  let hangers = 0;
+  try {
+    const mm = typeof measureModel === 'function' ? measureModel(st, geo) : null;
+    hangers = (mm && mm.hangers && mm.hangers.qty) || 0;
+  } catch (e) { hangers = 0; }
   return {
     kind: st.kind,
     label: isDeck ? 'Terasa' : 'Napušč',
     area,
     spacing,
     count,
+    hangers,
     // v3.62: nosilci po tlorisu (L/U) — besedilo v količinah je »… po tlorisu«
     perArea: !!(joistRow && /po tlorisu|po površini/.test(joistRow.desc)),
     joistM: joistRow ? Number(joistRow.qty) || 0 : 0,
@@ -238,9 +245,11 @@ function fpDeckText(d) {
   if (!d) return '';
   if (d.count) {
     return `${d.label} ${num(d.area)} m² · ${d.count} vrst nosilcev · razmik ${num(d.spacing)} cm`
-      + (d.perArea ? ` · ${num(d.joistM)} m po tlorisu` : '');
+      + (d.perArea ? ` · ${num(d.joistM)} m po tlorisu` : '')
+      + (d.hangers ? ` · ${d.hangers} obešal` : '');
   }
-  return `${d.label} ${num(d.area)} m² · nosilci in obešala ${num(d.joistM)} ${d.joistUnit || 'm²'}`;
+  return `${d.label} ${num(d.area)} m² · nosilci in obešala ${num(d.joistM)} ${d.joistUnit || 'm²'}`
+    + (d.hangers ? ` · ${d.hangers} obešal` : '');
 }
 
 // ── v3.61: tloris terase / napušča za terenski paket ────────────────────────

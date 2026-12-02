@@ -5,6 +5,15 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.90.0 — 29. 11. 2026
+**Filter prilog po vrsti in reviziji: dolg seznam ostane urejen, nič se ne skrije brez sledi.**
+
+- **Izhodišče:** ko ima načrt več revizij, je seznam prilog dolg in se meša (modeli, razrezi, PDF-ji, paketi). Iskanje »kje je tisti STL iz prejšnje revizije« je bilo ročno.
+- **Zdaj:** nad tabelo sta dve izbiri — **vrsta** (STL, DXF, STEP, 3MF, PDF … s števci) in **revizija** (vse / trenutna R*N* / starejše / novejše, s števci). Pod njima piše **»Prikazanih X od Y«**.
+- **Filter je pogled in to pove:** ko kaj skrije, piše »Skritih N — filter spremeni le pogled; priloge ostanejo pri načrtu«. Opozorila o starih revizijah (v3.86) in o drugem paketu (v3.87) se računajo na **celotnem** seznamu, ne na filtriranem — filter ne more utišati opozorila.
+- **Nič se ne prepiše:** filter ne briše, ne premešča in ne spremeni načrta; izračun ostane 44 palic / 116 kosov / 638 kg (test to zahteva). Ob menjavi načrta se filter sam počisti.
+- Brez filtra je seznam enak kot prej (dodatek, ne sprememba).
+
 ## v3.89.0 — 29. 11. 2026
 **Prerez po višini: pove, kateri pas modela manjka (npr. zgornja deska), in opozori, če je model izvožen leže.**
 

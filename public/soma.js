@@ -2101,8 +2101,17 @@
         elFiles.innerHTML = `<div class="notice">${icon('alert', 16)}<div>Prilog ni bilo mogoče prebrati: ${e(err.message)}</div></div>`;
         return;
       }
-      const list = (res && res.files) || [];
-      const cur = Number(res && res.rev) || 1;
+      // v3.90: seznam se prebere enkrat, filter in risanje tabele sta ločena —
+      // filter je pogled, ne zahteva in ne spremeni ničesar na strežniku
+      if (W.filtFor !== W.drawingId) { W.filt = { kind: '', rev: '' }; W.filtFor = W.drawingId; }
+      W.filesCache = { list: (res && res.files) || [], cur: Number(res && res.rev) || 1, curSig: (W.cache && W.cache.d) ? handoffSignature(W.cache.d).id : '' };
+      renderFiles();
+    }
+
+    function renderFiles() {
+      if (!elFiles || !W.filesCache) return;
+      const list = W.filesCache.list;
+      const cur = W.filesCache.cur;
       if (!list.length) {
         elFiles.innerHTML = '<p class="sub">K temu načrtu še ni prilog. Spodaj priloži STEP/DXF/PDF, ki ga izdela namizna SOMA.</p>';
         return;
@@ -2110,7 +2119,7 @@
       // v3.86: priloga iz druge revizije ni enaka napaki — a mora biti vidna
       const older = list.filter((f) => Number(f.rev) < cur).length;
       const newer = list.filter((f) => Number(f.rev) > cur).length;
-      const curSig = (W.cache && W.cache.d) ? handoffSignature(W.cache.d).id : '';
+      const curSig = W.filesCache.curSig;
       const otherPkg = list.filter((f) => f.handoff && curSig && f.handoff !== curSig).length;
       const bits = [];
       if (older) bits.push(`<b>${older}</b> ${older === 1 ? 'priloga je iz starejše revizije' : 'prilog je iz starejših revizij'}`);
@@ -2121,9 +2130,44 @@
             <div>${bits.join(' · ')}.
             Načrt je <b>R${cur}</b>${curSig ? `, trenutni paket <code>${e(curSig)}</code>` : ''} — priloga je zapis tistega trenutka; preden se nanjo opreš, jo izvozi znova.</div></div>`
         : '';
-      elFiles.innerHTML = summary + `<table class="tbl">
+      // ── v3.90 filter: vrsta + revizija ────────────────────────────────
+      const F = W.filt || { kind: '', rev: '' };
+      const kindOf = (x) => String(x.kind || '').toLowerCase();
+      const revOf = (x) => Number(x.rev) || 1;
+      const kinds = [...new Set(list.map(kindOf))].sort();
+      const cntKind = (k) => list.filter((x) => kindOf(x) === k).length;
+      const curN = list.filter((x) => revOf(x) === cur).length;
+      const shown = list.filter((x) => {
+        if (F.kind && kindOf(x) !== F.kind) return false;
+        if (F.rev === 'cur' && revOf(x) !== cur) return false;
+        if (F.rev === 'old' && revOf(x) >= cur) return false;
+        if (F.rev === 'new' && revOf(x) <= cur) return false;
+        return true;
+      });
+      const filtering = !!(F.kind || F.rev);
+      const bar = `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 8px">
+        <span class="sub">Prikaži:</span>
+        <select class="input" data-filt="kind" style="max-width:150px;padding:4px 8px">
+          <option value="">vse vrste (${list.length})</option>
+          ${kinds.map((k) => `<option value="${e(k)}"${F.kind === k ? ' selected' : ''}>${e(k.toUpperCase())} (${cntKind(k)})</option>`).join('')}
+        </select>
+        <select class="input" data-filt="rev" style="max-width:190px;padding:4px 8px">
+          <option value="">vse revizije (${list.length})</option>
+          <option value="cur"${F.rev === 'cur' ? ' selected' : ''}>R${cur} — trenutna (${curN})</option>
+          <option value="old"${F.rev === 'old' ? ' selected' : ''}>starejše od R${cur} (${older})</option>
+          <option value="new"${F.rev === 'new' ? ' selected' : ''}>novejše od R${cur} (${newer})</option>
+        </select>
+        ${filtering ? `<button class="btn btn-ghost btn-sm" data-filt-clear="1">počisti filter</button>` : ''}
+        <span class="sub">Prikazanih <b>${n(shown.length)}</b> od <b>${n(list.length)}</b></span>
+      </div>
+      ${filtering && shown.length < list.length ? `<p class="sub" style="margin:0 0 8px">Skritih <b>${n(list.length - shown.length)}</b> — filter spremeni le pogled; priloge ostanejo pri načrtu.</p>` : ''}`;
+      if (!shown.length) {
+        elFiles.innerHTML = summary + bar + `<div class="notice">${icon('alert', 16)}<div>Po tem filtru ni nobene priloge. <button class="btn btn-ghost btn-sm" data-filt-clear="1">počisti filter</button></div></div>`;
+        return;
+      }
+      elFiles.innerHTML = summary + bar + `<table class="tbl">
         <thead><tr><th>Datoteka</th><th>Vrsta</th><th>Revizija</th><th class="num">Velikost</th><th>Kdo · kdaj</th><th></th></tr></thead>
-        <tbody>${list.map((f) => {
+        <tbody>${shown.map((f) => {
           const fr = Number(f.rev) || 1;
           const isOld = fr < cur, isNew = fr > cur;
           return `<tr data-file="${f.id}">
@@ -2363,7 +2407,18 @@
     const meshCardDefault = meshCard;
     if (meshCardDefault) meshCardDefault.style.display = 'none';
 
+    // v3.90: filter (vrsta, revizija) — samo pogled
+    if (elFiles) elFiles.addEventListener('change', (ev) => {
+      const sel = ev.target.closest('[data-filt]');
+      if (!sel) return;
+      if (!W.filt) W.filt = { kind: '', rev: '' };
+      W.filt[sel.dataset.filt] = sel.value;
+      renderFiles();
+    });
+
     if (elFiles) elFiles.addEventListener('click', async (ev) => {
+      const clr = ev.target.closest('[data-filt-clear]');
+      if (clr) { W.filt = { kind: '', rev: '' }; renderFiles(); return; }
       const viewBtn = ev.target.closest('[data-file-view]');
       if (viewBtn) return viewAttachment(Number(viewBtn.dataset.fileView), viewBtn.dataset.fileKind, viewBtn.dataset.fileName,
         Number(viewBtn.dataset.fileRev) || 0, Number(viewBtn.dataset.fileCur) || 0, viewBtn.dataset.fileHandoff || '');

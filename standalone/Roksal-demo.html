@@ -15842,8 +15842,17 @@ async function wsToQuote(row, model) {
         elFiles.innerHTML = `<div class="notice">${icon('alert', 16)}<div>Prilog ni bilo mogoče prebrati: ${e(err.message)}</div></div>`;
         return;
       }
-      const list = (res && res.files) || [];
-      const cur = Number(res && res.rev) || 1;
+      // v3.90: seznam se prebere enkrat, filter in risanje tabele sta ločena —
+      // filter je pogled, ne zahteva in ne spremeni ničesar na strežniku
+      if (W.filtFor !== W.drawingId) { W.filt = { kind: '', rev: '' }; W.filtFor = W.drawingId; }
+      W.filesCache = { list: (res && res.files) || [], cur: Number(res && res.rev) || 1, curSig: (W.cache && W.cache.d) ? handoffSignature(W.cache.d).id : '' };
+      renderFiles();
+    }
+
+    function renderFiles() {
+      if (!elFiles || !W.filesCache) return;
+      const list = W.filesCache.list;
+      const cur = W.filesCache.cur;
       if (!list.length) {
         elFiles.innerHTML = '<p class="sub">K temu načrtu še ni prilog. Spodaj priloži STEP/DXF/PDF, ki ga izdela namizna SOMA.</p>';
         return;
@@ -15851,7 +15860,7 @@ async function wsToQuote(row, model) {
       // v3.86: priloga iz druge revizije ni enaka napaki — a mora biti vidna
       const older = list.filter((f) => Number(f.rev) < cur).length;
       const newer = list.filter((f) => Number(f.rev) > cur).length;
-      const curSig = (W.cache && W.cache.d) ? handoffSignature(W.cache.d).id : '';
+      const curSig = W.filesCache.curSig;
       const otherPkg = list.filter((f) => f.handoff && curSig && f.handoff !== curSig).length;
       const bits = [];
       if (older) bits.push(`<b>${older}</b> ${older === 1 ? 'priloga je iz starejše revizije' : 'prilog je iz starejših revizij'}`);
@@ -15862,9 +15871,44 @@ async function wsToQuote(row, model) {
             <div>${bits.join(' · ')}.
             Načrt je <b>R${cur}</b>${curSig ? `, trenutni paket <code>${e(curSig)}</code>` : ''} — priloga je zapis tistega trenutka; preden se nanjo opreš, jo izvozi znova.</div></div>`
         : '';
-      elFiles.innerHTML = summary + `<table class="tbl">
+      // ── v3.90 filter: vrsta + revizija ────────────────────────────────
+      const F = W.filt || { kind: '', rev: '' };
+      const kindOf = (x) => String(x.kind || '').toLowerCase();
+      const revOf = (x) => Number(x.rev) || 1;
+      const kinds = [...new Set(list.map(kindOf))].sort();
+      const cntKind = (k) => list.filter((x) => kindOf(x) === k).length;
+      const curN = list.filter((x) => revOf(x) === cur).length;
+      const shown = list.filter((x) => {
+        if (F.kind && kindOf(x) !== F.kind) return false;
+        if (F.rev === 'cur' && revOf(x) !== cur) return false;
+        if (F.rev === 'old' && revOf(x) >= cur) return false;
+        if (F.rev === 'new' && revOf(x) <= cur) return false;
+        return true;
+      });
+      const filtering = !!(F.kind || F.rev);
+      const bar = `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 8px">
+        <span class="sub">Prikaži:</span>
+        <select class="input" data-filt="kind" style="max-width:150px;padding:4px 8px">
+          <option value="">vse vrste (${list.length})</option>
+          ${kinds.map((k) => `<option value="${e(k)}"${F.kind === k ? ' selected' : ''}>${e(k.toUpperCase())} (${cntKind(k)})</option>`).join('')}
+        </select>
+        <select class="input" data-filt="rev" style="max-width:190px;padding:4px 8px">
+          <option value="">vse revizije (${list.length})</option>
+          <option value="cur"${F.rev === 'cur' ? ' selected' : ''}>R${cur} — trenutna (${curN})</option>
+          <option value="old"${F.rev === 'old' ? ' selected' : ''}>starejše od R${cur} (${older})</option>
+          <option value="new"${F.rev === 'new' ? ' selected' : ''}>novejše od R${cur} (${newer})</option>
+        </select>
+        ${filtering ? `<button class="btn btn-ghost btn-sm" data-filt-clear="1">počisti filter</button>` : ''}
+        <span class="sub">Prikazanih <b>${n(shown.length)}</b> od <b>${n(list.length)}</b></span>
+      </div>
+      ${filtering && shown.length < list.length ? `<p class="sub" style="margin:0 0 8px">Skritih <b>${n(list.length - shown.length)}</b> — filter spremeni le pogled; priloge ostanejo pri načrtu.</p>` : ''}`;
+      if (!shown.length) {
+        elFiles.innerHTML = summary + bar + `<div class="notice">${icon('alert', 16)}<div>Po tem filtru ni nobene priloge. <button class="btn btn-ghost btn-sm" data-filt-clear="1">počisti filter</button></div></div>`;
+        return;
+      }
+      elFiles.innerHTML = summary + bar + `<table class="tbl">
         <thead><tr><th>Datoteka</th><th>Vrsta</th><th>Revizija</th><th class="num">Velikost</th><th>Kdo · kdaj</th><th></th></tr></thead>
-        <tbody>${list.map((f) => {
+        <tbody>${shown.map((f) => {
           const fr = Number(f.rev) || 1;
           const isOld = fr < cur, isNew = fr > cur;
           return `<tr data-file="${f.id}">
@@ -16011,10 +16055,15 @@ async function wsToQuote(row, model) {
         ${cmp.profile.ok ? '' : `<p class="sub" style="margin-top:8px;color:#92400e">Odseki, ki razhajajo, kažejo, <b>kje</b> model ni enak sestavu — poglej, ali manjka kos, ali je SOMA modelirala drugačen obseg. Priloga je zapis; Roksal ostane vir resnice.</p>`}
         ${cmp.height ? `
         <div class="sub" style="margin-top:14px;border-top:1px solid var(--line);padding-top:10px">Kje se razlikuje — material po višini</div>
+        ${cmp.turned && cmp.turned.lying ? `
+        <div style="margin-top:4px"><span class="badge b-amber">ni merodajno — model je leže</span></div>
+        <p class="sub" style="margin-top:6px">Priloga je visoka <b>${f((cmp.rows.find((r) => r.key === 'h') || {}).theirs || 0)} mm</b>, sestav <b>${f((cmp.rows.find((r) => r.key === 'h') || {}).ours || 0)} mm</b> — a njena višina se ujema z <b>globino</b> sestava (${f((cmp.rows.find((r) => r.key === 'd') || {}).ours || 0)} mm).
+        Model je torej izvožen leže; prerez po višini ne bi povedal ničesar, zato ga ne kažemo. <b>Obrni model v SOMA in ga izvozi znova</b> — Roksal ostane vir resnice.</p>
+        ` : `
         <div style="margin-top:4px"><span class="badge ${cmp.height.ok ? 'b-green' : 'b-amber'}">${cmp.height.ok ? 'prerez po višini se ujema' : (cmp.height.bad === 1 ? 'razhaja v 1 pasu' : cmp.height.bad === 2 ? 'razhaja v 2 pasovih' : 'razhaja v ' + n(cmp.height.bad) + ' pasovih')}</span></div>
         <div style="margin-top:6px">
-          ${cmp.height.rows.map((r) => `<div style="display:flex;gap:6px;justify-content:space-between;align-items:baseline;padding:3px 0;border-bottom:1px solid var(--line);font-size:11.5px;white-space:nowrap">
-            <span class="sub" style="font-size:11.5px">${n(Math.round(r.from))}–${n(Math.round(r.to))} mm</span>
+          ${cmp.height.rows.map((r) => `<div style="display:flex;gap:6px;justify-content:space-between;align-items:baseline;padding:3px 0;border-bottom:1px solid var(--line);font-size:11.5px;gap:6px">
+            <span class="sub" style="font-size:11.5px;white-space:nowrap">${n(Math.round(r.from))}–${n(Math.round(r.to))} mm</span>
             <span style="text-align:right"><b>${f(r.theirs / 1e6)}</b> <span class="sub">/ ${f(r.ours / 1e6)} L</span>
               ${r.emptyOurs ? '<span class="badge b-amber" style="margin-left:5px">v modelu prazno</span>'
                 : r.emptyTheirs ? '<span class="badge b-amber" style="margin-left:5px">v sestavu prazno</span>'
@@ -16022,8 +16071,8 @@ async function wsToQuote(row, model) {
           </div>`).join('')}
         </div>
         ${cmp.height.ok ? '' : `<p class="sub" style="margin-top:8px;color:#92400e">Pas, ki pri eni strani manjka, pove, <b>kateri del</b> ni prišel v model (npr. zgornja deska ali ograja nad višino modela). Model je zapis; Roksal ostane vir resnice.</p>`}
-        <p class="sub" style="margin-top:6px">Višina je os <b>Z</b>, 0 = tla.${cmp.turned && cmp.turned.lying
-          ? ' <b>Model je videti leže</b> — višina v prilogi se bolj ujema z globino sestava; obrni model v SOMA in ga izvozi znova.' : ''}</p>
+        <p class="sub" style="margin-top:6px">Višina je os <b>Z</b>, 0 = tla.</p>
+        `}
         ` : ''}
         <p class="sub" style="margin-top:8px"><b>Delov iz mreže ne štejemo:</b> ker se deli dotikajo, se otočja združujejo — ta sestav ima <b>${n(cmp.kosi.islands)}</b> otočij za <b>${n(cmp.kosi.parts)}</b> delov, zato število otočij <b>ni mera</b>. Mera je material v odsekih (L = dm³, toleranca 15 %).</p>
         ` : ''}
@@ -16099,7 +16148,18 @@ async function wsToQuote(row, model) {
     const meshCardDefault = meshCard;
     if (meshCardDefault) meshCardDefault.style.display = 'none';
 
+    // v3.90: filter (vrsta, revizija) — samo pogled
+    if (elFiles) elFiles.addEventListener('change', (ev) => {
+      const sel = ev.target.closest('[data-filt]');
+      if (!sel) return;
+      if (!W.filt) W.filt = { kind: '', rev: '' };
+      W.filt[sel.dataset.filt] = sel.value;
+      renderFiles();
+    });
+
     if (elFiles) elFiles.addEventListener('click', async (ev) => {
+      const clr = ev.target.closest('[data-filt-clear]');
+      if (clr) { W.filt = { kind: '', rev: '' }; renderFiles(); return; }
       const viewBtn = ev.target.closest('[data-file-view]');
       if (viewBtn) return viewAttachment(Number(viewBtn.dataset.fileView), viewBtn.dataset.fileKind, viewBtn.dataset.fileName,
         Number(viewBtn.dataset.fileRev) || 0, Number(viewBtn.dataset.fileCur) || 0, viewBtn.dataset.fileHandoff || '');
@@ -18016,7 +18076,7 @@ const store = {
 };
 
 // ── stanje ───────────────────────────────────────────────────────────────────
-const APP_VERSION = 'v3.89.0';
+const APP_VERSION = 'v3.90.0';
 
 const S = {
   token: store.get('roksal_token') || null,

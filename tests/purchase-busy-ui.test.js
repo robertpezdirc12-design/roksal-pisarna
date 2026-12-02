@@ -4,8 +4,13 @@ const assert = require('assert');
 const BASE = process.env.BASE || 'http://127.0.0.1:3000';
 (async () => {
   const browser = await chromium.launch();
+  // v3.74: sw.js po aktivaciji prevzame stran (clients.claim), zato zahteve tečejo
+  // skozi service worker — page.route jih v tem primeru NE vidi in 503 se nikoli ne
+  // zgodi (CI je tako tiho ustvaril pravo naročilnico). SW blokiramo, da je presek
+  // zahtev determiniran.
+  const ctx = await browser.newContext({ serviceWorkers: 'block' });
   try {
-    const p = await browser.newPage();
+    const p = await ctx.newPage();
     await p.goto(BASE);
     await p.fill('#email', 'rok@roksal.si');
     await p.fill('#password', 'demo123');

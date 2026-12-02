@@ -5,6 +5,18 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.74.0 — 29. 11. 2026
+**Delavnica v pisarni privzeto porabi odrezke s police in pove, koliko palic s tem prihrani.**
+
+- **Napaka:** odrezki so se uporabili le, če je bila na risbi nastavljena zastavica `use_offcuts` — v pisarni je nihče ni nastavil, zato je Delavnica za vsak objekt kupila polne palice, polica pa je samevala. Za napušč z dovolj dolgimi ostanki na polici je to pomenilo **43 palic namesto 18**.
+- **Zdaj:** `wsCompute()` v pisarni privzeto vključi polico (`WS_OFFCUTS_DEFAULT = true`); kdor želi brez, poda `use_offcuts: false` (teren in primeri to počnejo in njihova izbira ostane nespremenjena).
+- **Pregled izračuna pove prihranek:** vrstica `S police prihranjeno: 25 palic (43 → 18)` nastane iz **vzporednega izračuna brez police** (`wsOffcutImpact`), ne iz ugibanja. Ob tem ostane `Iz police porabljeno: 38,40 m (25 odrezkov)`.
+- **Cena se ne spremeni:** material ostane **1 188,14 €** z in brez police — odrezki so zaloga in se ne štejejo dvakrat; prihranek je v **palicah**, ne v ceni.
+- **Kje se vidi:** ista vrstica `S police prihranjeno: 14 palic (82 → 68)` je tudi v **listi razreza**, ki jo pisarna natisne pred izdelavo (primer: demo terasa 34 m² — 82 palic brez police, 68 s polico).
+- **CI-popravek (test):** `tests/purchase-busy-ui.test.js` je v CI občasno padel z »Brez zasedenega modala«, ker `sw.js` po aktivaciji prevzame stran (`clients.claim()`) in zahteve tečejo skozi service worker — `page.route` jih takrat ne vidi, zato je test tiho ustvaril pravo naročilnico. Test zdaj zažene brskalnik z blokiranim service workerjem; 503 je determiniran.
+- **Usklajeni testi:** `tests/v373.test.js` za preverjanje podvajanja odrezkov zdaj izračun računa z `use_offcuts: false` (sicer bi drugi izračun že sam vzel kose s police in ostanki ne bi bili isti); dodano je preverjanje, da privzetek ne doda novih vrstic in da polica ne naraste čez shranjeno. `tests/primeri.test.js` je bil osvežen z novim izračunom (ograja 44 → 43 palic, ker primer uporabi odrezke s police; cena nespremenjena).
+- **Preverjeno:** nov `tests/v374.test.js` (privzeto porabi polico; eksplicitno »uporabi odrezke« da isto število palic; `wsOffcutImpact.savedBars` = razlika 43 → 18; besedilo v specifikaciji vsebuje `S police prihranjeno 25 palic (43 → 18)`; material enak z in brez police; izklop privzetka vrne 43 palic), vsi izdajni testi v338–v374 ✔, rollback ponudbe ✔, `pg-smoke` 152 ✔ / 0 ✘.
+
 ## v3.73.0 — 29. 11. 2026
 **Ostanki z razreza gredo na polico zbrani po dolžini, s kodo, ki nosi dolžino, in brez podvajanja.**
 

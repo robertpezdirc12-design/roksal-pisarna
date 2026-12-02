@@ -1279,6 +1279,11 @@ function wsSpecHtml(d, m, opt) {
     ['Uporabni ostanki', m.remnantMm ? `${num2(m.remnantMm / 1000)} m (${num(m.remnantCount)} kosov)` : '—'],
     ['Odpadek', `${num1(m.scrapPct)} %`],
     ...(m.offcutBars ? [['Iz police porabljeno', `${num2(m.offcutMm / 1000)} m (${num(m.offcutBars)} odrezkov)`]] : []),
+    ...((() => {
+      const imp = wsOffcutImpact(d, m);
+      // v3.74: povej, koliko palic se s tem prihrani (»8 namesto 12«)
+      return imp && imp.savedBars ? [['S police prihranjeno', `${num(imp.savedBars)} palic (${num(imp.bareBars)} → ${num(imp.bars)})`]] : [];
+    })()),
     ...((m.splices && m.splices.length) ? [['Spoji kosov', `${num(m.splices.reduce((a, x) => a + x.qty, 0))} kosov iz delov po ${num(m.splices[0].len)} mm`]] : []),
     ...((m.sharedCuts && m.sharedCuts.pairs) ? [['Skupni rezi 45°', `${m.sharedCuts.pairsTxt} (${m.sharedCuts.cornersTxt} × 2 letvi) · ${m.sharedCuts.cutsTxt} · ≈ ${num(m.sharedCuts.savedMm)} mm`]] : []),
     ['Masa palic', `${num(Math.round(m.kg))} kg`],
@@ -1794,6 +1799,18 @@ async function wsOpenOffcuts(model, row) {
     try { await api(`/offcuts/${btn.dataset.offDel}`, { method: 'DELETE' }); await loadResource('offcuts', true); closeModal(); toast('Odrezek je odstranjen.'); }
     catch (e) { toast(e.message, 'err'); btn.disabled = false; }
   }));
+}
+
+// v3.74: koliko palic prihranijo odrezki s police — vzporedni izračun brez njih,
+// da številka ni ugibanje (»8 palic namesto 12«). Vrne null, če police ne uporabimo.
+function wsOffcutImpact(d, m) {
+  if (!m || !num(m.offcutBars)) return null;
+  let bare = null;
+  try { bare = wsCompute(Object.assign({}, d, { use_offcuts: false })); } catch (e) { return null; }
+  if (!bare) return null;
+  const savedBars = Math.max(0, num(bare.barsCount) - num(m.barsCount));
+  const savedMm = Math.max(0, Math.round((num(bare.barMm) - num(m.barMm)) * 10) / 10);
+  return { savedBars, savedMm, bareBars: Number(bare.barsCount) || 0, bars: Number(m.barsCount) || 0 };
 }
 
 // ── v3.16: sanity opozorila razreza (kar bi monterja ali žago ustavilo) ──────
@@ -2424,6 +2441,10 @@ function wsBenchModel(d) {
 // ── skupni izračun: model + masa + cena + količine za ponudbo ───────────────
 // v3.29: odrezki s police se porabijo pred novo palico (nastavi jih wsCompute)
 let WS_OFFCUT_POOL = [];
+// v3.74: v pisarni so odrezki s police privzeto vklopljeni — če kos gre iz ostanka,
+// naj se to vidi v izračunu in v ceni. Kdor želi brez (ali teren, kjer je izbira
+// uporabnikova), poda use_offcuts: false/true in izbira ostane njegova.
+let WS_OFFCUTS_DEFAULT = true;
 
 function wsCompute(d) {
   const system = WS_SYSTEMS[d.system] ? d.system : 'ograja';
@@ -2432,7 +2453,8 @@ function wsCompute(d) {
     // register odrezkov: v pisarni S.data.offcuts, na terenu pa MO.offcuts.rows
     let list = (typeof S !== 'undefined' && S.data && Array.isArray(S.data.offcuts) && S.data.offcuts.length) ? S.data.offcuts : null;
     if (!list && typeof MO !== 'undefined' && MO && MO.offcuts && Array.isArray(MO.offcuts.rows)) list = MO.offcuts.rows;
-    WS_OFFCUT_POOL = (d.use_offcuts && list) ? list.map((x) => ({ key: x.profile, len: Number(x.len_mm) || 0, qty: Number(x.qty) || 1 })) : [];
+    const wantOffcuts = (d.use_offcuts === undefined || d.use_offcuts === null) ? WS_OFFCUTS_DEFAULT : !!d.use_offcuts;
+    WS_OFFCUT_POOL = (wantOffcuts && list) ? list.map((x) => ({ key: x.profile, len: Number(x.len_mm) || 0, qty: Number(x.qty) || 1 })) : [];
   } catch (e) { WS_OFFCUT_POOL = []; }
   const sys = wsSys(system);
   let m;
@@ -4586,6 +4608,13 @@ ${(() => {
   <div class="kpi"><span>Rezi (kerf)</span><b>${num(model.kerfMm)} mm</b></div>
   <div class="kpi"><span>Odrezki (uporabno)</span><b>${num(model.remnantCount)} kosov · ${(model.remnantMm / 1000).toFixed(1).replace('.', ',')} m</b></div>
   <div class="kpi"><span>Nerabni odpad</span><b>${num(model.scrapMm)} mm · ${(model.scrapPct || 0).toFixed(1).replace('.', ',')} %</b></div>
+  ${(() => {
+    try {
+      const imp = wsOffcutImpact({ ...row }, model);
+      if (!imp || !(imp.savedBars > 0)) return '';
+      return `<div class="kpi ok"><span>S police prihranjeno</span><b>${num(imp.savedBars)} palic (${num(imp.bareBars)} → ${num(imp.bars)})</b></div>`;
+    } catch (e) { return ''; }
+  })()}
 </div>
 ${(() => {
   const sl = wsSlopeLines(model);

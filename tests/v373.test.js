@@ -81,14 +81,29 @@ const L = [{ x: 0, y: 0 }, { x: 500, y: 0 }, { x: 500, y: 120 }, { x: 250, y: 12
     assert(rows.every((r) => Number(r.len_mm) >= 400), 'na polico gredo le ostanki ≥ 400 mm');
 
     // ── 3. ponoven klik ne podvoji ─────────────────────────────────────
+    // (v3.74: pisarna privzeto porabi odrezke s police, zato za preverjanje podvajanja
+    //  izračunamo isti razrez znova z izklopljenim privzetkom — drugače bi drugi izračun
+    //  že sam vzel kose s police in bi bili ostanki drugačni.)
+    const BODY = { system: 'napusc', length_cm: 500, height_cm: 250, post_spacing: 40, post_size: 30,
+      board_w: 150, board_gap: 5, board_dir: 'vzdolz', outline: L, pad_pct: 2 };
     const second = await page.evaluate(async (arg) => {
-      const m = wsCompute(Object.assign({ rev: 1, title: 'v373 ostanki' }, arg.body));
+      const m = wsCompute(Object.assign({ rev: 1, title: 'v373 ostanki', use_offcuts: false }, arg.body));
       return wsSaveRemnants(m, { id: arg.id, title: 'v373 ostanki' });
-    }, { id: drawingId, body: { system: 'napusc', length_cm: 500, height_cm: 250, post_spacing: 40, post_size: 30,
-      board_w: 150, board_gap: 5, board_dir: 'vzdolz', outline: L, pad_pct: 2 } });
+    }, { id: drawingId, body: BODY });
     assert.strictEqual(second.saved, 0, 'drugi klik ne doda ničesar: ' + second.saved);
     assert.strictEqual(second.skipped, 43, 'vse je že na polici: ' + second.skipped);
     assert.strictEqual((await list()).length, 3, 'število vnosov ostane 3');
+
+    // isti klik s privzetkom (v3.74: polica se porabi) ne sme dodati novih vrstic ne vzeti več, kot je na polici
+    const third = await page.evaluate(async (arg) => {
+      const m = wsCompute(Object.assign({ rev: 1, title: 'v373 ostanki' }, arg.body));
+      const res = await wsSaveRemnants(m, { id: arg.id, title: 'v373 ostanki' });
+      return { res, offcutBars: Number(m.offcutBars) || 0 };
+    }, { id: drawingId, body: BODY });
+    assert.strictEqual(third.res.saved, 0, 'privzetek ne doda novih vrstic: ' + third.res.saved);
+    assert((await list()).length === 3, 'število vnosov ostane 3 tudi s privzetkom');
+    const qtyAfter = (await list()).reduce((s, o) => s + Number(o.qty), 0);
+    assert(qtyAfter <= 43, 'polica ne naraste čez shranjeno: ' + qtyAfter);
 
     // ── 4. register v vmesniku pokaže iste vrstice ─────────────────────
     const shown = await page.evaluate(async (id) => {
@@ -98,8 +113,10 @@ const L = [{ x: 0, y: 0 }, { x: 500, y: 0 }, { x: 500, y: 120 }, { x: 250, y: 12
     }, drawingId);
     assert.strictEqual(shown.length, 3, 'vmesnik vidi 3 vnose: ' + JSON.stringify(shown));
 
+    // gumb opisuje svež razrez (brez police) — z v3.74 polica privzeto zmanjša število novih odrezkov,
+    // zato tu privzetek izklopimo, da ostane preverjanje v3.73 nespremenjeno
     const btnLabel = await page.evaluate((arg) => {
-      const m = wsCompute(Object.assign({ rev: 1, title: 't' }, arg.body));
+      const m = wsCompute(Object.assign({ rev: 1, title: 't', use_offcuts: false }, arg.body));
       const all = Object.keys(m.bars).filter((k) => !m.bars[k].minor).flatMap((k) => (m.bars[k].remnants || []));
       return `${all.length} kosov · ${(all.reduce((s, r) => s + r.len, 0) / 1000).toFixed(1).replace('.', ',')} m`;
     }, { body: { system: 'napusc', length_cm: 500, height_cm: 250, post_spacing: 40, post_size: 30,

@@ -9,7 +9,10 @@ const BASE=process.env.BASE||'http://127.0.0.1:3000';
   // v3.63: čakanje na `seen` ni imelo omejitve — v CI je ob počasnem iskalniku
   // test obvisel in porabil celotno 15-minutno okno opravila. Zdaj raje pade.
   const guard=(p,ms,msg)=>Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(new Error(msg)),ms))]);
-  const page=await browser.newPage(); page.setDefaultTimeout(20000); await page.goto(BASE); await page.fill('#email','rok@roksal.si'); await page.fill('#password','demo123'); await page.click('#login-btn'); await page.waitForSelector('#global-search');
+  // v3.74: sw.js prevzame stran (clients.claim) in takrat page.route ne vidi zahtev
+  // (CI je zato občasno padel na »iskalnik se ni odzval«) — service worker blokiramo.
+  const ctx=await browser.newContext({serviceWorkers:'block'});
+  const page=await ctx.newPage(); page.setDefaultTimeout(20000); await page.goto(BASE); await page.fill('#email','rok@roksal.si'); await page.fill('#password','demo123'); await page.click('#login-btn'); await page.waitForSelector('#global-search');
   let release; const gate=new Promise(r=>release=r); let started; const seen=new Promise(r=>started=r);
   await page.route('**/api/search?*',async route=>{
    const q=new URL(route.request().url()).searchParams.get('q');
@@ -20,7 +23,7 @@ const BASE=process.env.BASE||'http://127.0.0.1:3000';
   await page.waitForFunction(()=>document.querySelector('#search-results')?.textContent.includes('drugo'));
   release(); await page.waitForTimeout(200); assert((await page.textContent('#search-results')).includes('drugo'));
   await page.fill('#global-search',''); assert(await page.locator('#search-results').evaluate(e=>e.classList.contains('hidden')));
-  const demo=await browser.newPage(); await demo.goto('file://'+path.resolve(__dirname,'../standalone/Roksal-demo.html'));
+  const demo=await ctx.newPage(); await demo.goto('file://'+path.resolve(__dirname,'../standalone/Roksal-demo.html'));
   const result=await demo.evaluate(()=>{
    const L=window.RoksalLocal; L.handle('POST','/api/auth/login',{email:'igor@roksal.si',password:'demo123'});
    const search=L.handle('GET','/api/search?q=a'); const projects=L.handle('GET','/api/projects')[1]; const clients=L.handle('GET','/api/clients')[1];

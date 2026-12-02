@@ -78,7 +78,7 @@ const P = (extra) => Object.assign({ system: 'napusc', length_cm: 500, height_cm
     }, L);
     assert(/nagib 2 % · padec 5 cm na 250 cm \(poudarjeno\)/.test(pk.mount), 'shema: padec narisan: ' + (pk.mount.match(/nagib[^·]{0,60}/) || [''])[0]);
     assert(/ob steni 252,5 cm/.test(pk.mount) && /na prostem robu 247,5 cm/.test(pk.mount), 'shema: višini ob steni in na robu');
-    assert(/Obešala nastavite po padcu/.test(pk.mount), 'shema: opomba za monterja');
+    assert(/Obešala: 45 kos po 3,5 na nosilec; višino obešal nastavite po padcu/.test(pk.mount), 'shema: opomba za monterja');
     assert(!/nagib/.test(pk.mountFlat), 'ravna shema brez padea');
     assert(/Nagib 2 % · padec 5 cm na 250 cm globine · ob steni 252,5 cm, na robu 247,5 cm/.test(pk.bom), 'kosovnica: vrstica nagiba: ' + (pk.bom.match(/Nagib[^|]{0,80}/) || [''])[0]);
     assert(!/Nagib/.test(pk.bomFlat), 'ravna kosovnica brez vrstice');
@@ -102,6 +102,13 @@ const P = (extra) => Object.assign({ system: 'napusc', length_cm: 500, height_cm
       const d2 = await (await fetch(BASE + '/api/cad/' + conFlat.id + '/dxf', { headers: H })).text();
       assert(!/Nagib/.test(d2), 'terasa v DXF brez nagiba');
     }
+
+    // ── 6. shema za teraso/napušč ne sme imeti ograjnih »undefined/NaN« ──
+    assert(!/undefined|NaN/.test(pk.mount), 'shema napušča brez undefined/NaN: ' + (pk.mount.match(/undefined|NaN/) || [''])[0]);
+    assert(/13 nosilcev na 42 cm/.test(pk.mount), 'shema: razpored nosilcev: ' + (pk.mount.match(/A · [^|]{0,40}/) || [''])[0]);
+    assert(/9,25 m²/.test(pk.mount) && /45 kos \(na ≤ 100 cm nosilca\)/.test(pk.mount), 'shema: površina in obešala');
+    assert(/Obešala: 45 kos po 3,5 na nosilec; višino obešal nastavite po padcu/.test(pk.mount), 'shema: opomba o obešalih in padcu');
+    assert(/Nosilci so krojení po tlorisu \(L\/U\): 23,4 m namesto 32,5 m/.test(pk.mount), 'shema: nosilci po tlorisu: ' + (pk.mount.match(/Nosilci so kroj[^·]{0,70}/) || [''])[0]);
 
     console.log('  DXF: »Nagib 2 % - padec 5 cm (kot 1,15)« v glavi, ASCII · paket: shema s padecem + višini, kosovnica z vrstico');
     console.log('  3D: dve temni merili (5 cm), višina scene +4,4 cm, opomba pove razliko');

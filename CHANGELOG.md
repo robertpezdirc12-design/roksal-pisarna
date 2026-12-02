@@ -5,6 +5,14 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.68.1 — 29. 11. 2026
+**Popravek: montažna shema v tehničnem paketu je za teraso in napušč kazala »undefined / NaN«.**
+
+- **Napaka:** `pkMountSvg` je za vse sisteme risala ograjno shemo (odseki, polja, stebri). Pri terasi/napušču teh podatkov model ne pozna, zato je stran za stranko in monterja pisala `undefined st.`, `NaN cm`, `undefined mm` in `Skupaj: … 0,00 m`, risba nosilcev pa je bila prazna.
+- **Popravek:** terasa/napušč imata svojo stran — **razpored nosilcev po tlorisu** (13 nosilcev na 42 cm za 5,00 × 2,50 m), podnapis `16 vrst desk · 9,25 m² (očrtano 12,5 m²) · nosilci 23,4 m · deske 60 m`, tabelo (površina, vrst desk, nosilci, deske, obešala **45 kos / 3,5 na nosilec**, nagib **2 % · padec 5 cm na 250 cm**, višini **252,5 / 247,5 cm**), pas s padeem in opombe za montažo (krojenje po tlorisu `23,4 m namesto 32,5 m`, obešala, padec, ravnost podkonstrukcije).
+- **Preverjeno:** `tests/v368.test.js` razširjen — shema napušča **ne vsebuje** `undefined`/`NaN`, ima razpored nosilcev, površino, obešala in opombo o padcu; vsi izdajni testi v338–v368 ✔, `pg-smoke` 152 ✔ / 0 ✘.
+- **Slike:** `slike/v3681-paket-napusc.png` (shema pred/po), `slike/v368-paket-nagib.png` (prejšnje stanje z napako).
+
 ## v3.68.0 — 29. 11. 2026
 **Nagib je tudi v tehničnem paketu, v DXF za žago in kot oznaki višin v 3D sceni.**
 

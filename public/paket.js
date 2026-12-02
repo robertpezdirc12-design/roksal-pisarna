@@ -187,6 +187,81 @@ function pkMountSvg(d, model, opt = {}) {
   e.push(pkT(W - 34, 44, 'ROKSAL d.o.o. · WPC WOODCORE', 12, '700', 'end', PK_ACC));
   e.push(`<line x1="16" y1="84" x2="${W - 16}" y2="84" stroke="${PK_LINE}"/>`);
 
+  // v3.68.1: terasa in napušč nista ograja — prej je shema zanju pisala
+  // »undefined st.«, »NaN cm« in »0,00 m« (segsi so ograjni). Zdaj ima ta
+  // stran svojo risbo in svojo tabelo, s številkami iz istega modela.
+  if (model.kind === 'deck') {
+    const bx = 44, by = 130, bw = W - 88, bh = 128;
+    e.push(pkT(bx, 116, 'Razpored nosilcev po tlorisu (pogled od zgoraj)', 10, '700', 'start', PK_MUT));
+    e.push(`<rect x="${bx}" y="${by}" width="${bw}" height="${bh}" fill="#fcfaf7" stroke="${PK_LINE}"/>`);
+    const nJ = Math.max(2, Math.min(40, Number(model.joistCount) || 2));
+    for (let k = 0; k < nJ; k++) {
+      const px = bx + (bw / (nJ - 1)) * k;
+      e.push(`<line x1="${px.toFixed(1)}" y1="${by + 6}" x2="${px.toFixed(1)}" y2="${by + bh - 6}" stroke="${k === 0 || k === nJ - 1 ? PK_ACC : '#b8a48c'}" stroke-width="${k === 0 || k === nJ - 1 ? 2 : 1}"/>`);
+    }
+    const spacingCm = Math.round((Number(model.Wmm) || 0) / Math.max(1, nJ - 1) / 10);
+    e.push(pkT(bx + bw / 2, by - 10, `A · ${(Number(model.L) / 100).toFixed(2).replace('.', ',')} m × ${(Number(model.D) / 100).toFixed(2).replace('.', ',')} m`
+      + ` · ${nJ} nosilcev na ${spacingCm} cm`, 9.4, '600', 'middle', PK_ACC));
+    e.push(pkT(bx + bw / 2, by + bh + 18, `${model.rows} vrst desk · ${pkN(model.areaM2)} m²`
+      + (model.joistPlan && model.joistPlan.clipped ? ` (očrtano ${pkN(model.areaRectM2)} m²)` : '')
+      + ` · nosilci ${pkN(model.joistM)} m · deske ${pkN(model.boardM)} m`, 8.8, '400', 'middle', PK_MUT));
+
+    // tabela: iste postavke kot v količinah
+    let ty = by + bh + 54;
+    const rowsD = [
+      ['Površina', `${pkN(model.areaM2)} m²`, 'Vrst desk', String(model.rows)],
+      ['Nosilci', `${pkN(model.joistM)} m (${nJ} vrst, razmik ${spacingCm} cm)`, 'Deske', `${pkN(model.boardM)} m`],
+      ...(model.hangers && model.hangers.qty
+        ? [['Obešala', `${pkN(model.hangers.qty)} kos (na ≤ 100 cm nosilca)`, 'Na nosilec', `${pkN(model.hangers.perJoist)}`]]
+        : []),
+      ...((model.slope && Number(model.slope.pct) > 0)
+        ? [['Nagib', `${pkN(model.slope.pct)} % · padec ${pkN(model.slope.dropCm)} cm na ${Math.round(model.slope.depthCm)} cm`,
+          'Višini', `${pkN(model.slope.highCm)} / ${pkN(model.slope.lowCm)} cm`]]
+        : []),
+    ];
+    rowsD.forEach(([l1, v1, l2, v2], idx) => {
+      const yy = ty + idx * 22;
+      e.push(pkT(bx, yy, l1, 9, '400', 'start', PK_MUT));
+      e.push(pkT(bx + 90, yy, v1, 9.4, '600', 'start'));
+      e.push(pkT(bx + 560, yy, l2, 9, '400', 'start', PK_MUT));
+      e.push(pkT(bx + 650, yy, v2, 9.4, '600', 'start'));
+    });
+    ty += rowsD.length * 22 + 16;
+
+    // pas s padecem (če je napušč nagnjen)
+    if (model.slope && Number(model.slope.pct) > 0) {
+      const sw = W - 88; const sh = 70; const sy = ty;
+      const x0 = bx + 14; const x1 = bx + sw - 14;
+      const dropPx = 26; const yTop = sy + 12;
+      e.push(`<rect x="${bx}" y="${sy}" width="${sw}" height="${sh}" fill="#fdf6ec" stroke="#e7c79a"/>`);
+      e.push(`<line x1="${x0}" y1="${yTop}" x2="${x1}" y2="${yTop + dropPx}" stroke="#b45309" stroke-width="3"/>`);
+      e.push(`<line x1="${x0}" y1="${yTop}" x2="${x1}" y2="${yTop}" stroke="#b8b1a8" stroke-width="1" stroke-dasharray="4 3"/>`);
+      e.push(`<line x1="${x1}" y1="${yTop}" x2="${x1}" y2="${yTop + dropPx}" stroke="#b45309" stroke-width="1"/>`);
+      e.push(pkT(x0, yTop - 6, `ob steni ${pkN(model.slope.highCm)} cm`, 8.6, '600', 'start', PK_ACC));
+      e.push(pkT(x1, yTop + dropPx + 12, `na prostem robu ${pkN(model.slope.lowCm)} cm`, 8.6, '600', 'end', PK_ACC));
+      e.push(pkT((x0 + x1) / 2, sy + sh - 8, `nagib ${pkN(model.slope.pct)} % · padec ${pkN(model.slope.dropCm)} cm na ${Math.round(model.slope.depthCm)} cm (poudarjeno)`, 8.8, '700', 'middle', PK_ACC));
+      ty = sy + sh + 16;
+    }
+
+    const notesD = [
+      `Deske ${model.bw} mm, reža ${pkN(model.gap)} mm — smer desk po načrtu (polaganje vzporedno z daljšo stranico, če ni drugače označeno).`,
+      model.joistPlan && model.joistPlan.clipped
+        ? `Nosilci so krojení po tlorisu (L/U): ${pkN(model.joistM)} m namesto ${pkN(model.joistPlan.rectM)} m po očrtanem pravokotniku.`
+        : 'Nosilci so prečni na deske in segajo po celotni globini; pritrditev na podkonstrukcijo po načrtu.',
+      ...((model.hangers && model.hangers.qty)
+        ? [`Obešala: ${pkN(model.hangers.qty)} kos po ${pkN(model.hangers.perJoist)} na nosilec; višino obešal nastavite po padcu.`]
+        : []),
+      ...((model.slope && Number(model.slope.pct) > 0)
+        ? [`Napušč pada stran od hiše: ${pkN(model.slope.pct)} % = ${pkN(model.slope.dropCm)} cm na ${Math.round(model.slope.depthCm)} cm. Najnižja točka je na prostem robu.`]
+        : []),
+      'Pred polaganjem preverite ravnost podkonstrukcije (odstopanje pod 5 mm na 2 m).',
+    ];
+    e.push(pkT(bx, ty, 'OPOMBE ZA MONTAŽO', 9.4, '700', 'start', PK_MUT));
+    ty += 18;
+    notesD.forEach((n, i) => e.push(pkT(bx, ty + i * 15, `· ${n}`, 8.8, '400', 'start', PK_INK)));
+    return e.join('');
+  }
+
   const segs = (model.segs && model.segs.length) ? model.segs : [{ label: 'A', L: model.L, n: model.n, posts: model.posts, step: model.step, clearPanel: model.clearPanel }];
   const bx = 44, by = 130, bw = W - 88, bh = 118;
   const total = segs.reduce((a, x) => a + x.L, 0) || 1;

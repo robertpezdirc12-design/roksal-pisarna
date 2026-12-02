@@ -5,6 +5,16 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.84.0 — 29. 11. 2026
+**SOMA pove, KJE se model in sestav razlikujeta — material po odsekih, ne le skupni gabarit.**
+
+- **Izhodišče:** v3.82 je primerjala celoto (gabarit in prostornino). Če se celota ujema, se lahko še vedno skriva manjkajoč kos nekje na sredini.
+- **Zdaj:** ob pogledu na prilogo sestav in mrežo razrežemo na **10 enakih odsekov po daljši osi** in v vsakem primerjamo prostornino (L = dm³, toleranca 15 %). Blok **»Kje se razlikuje — material po dolžini«** izpiše odsek za odsekom (`−9–7,2 m · 56,3 / 56,3 L · +0 %`) in značko **»profil se ujema« / »razhaja v N odsekih«**.
+- **Prostornina odseka je izračunana točno, ne vzorčeno:** pri mreži se ploskve odrežejo na pas (Sutherland–Hodgman) in prispevek vsake ploskve se vzame po izreku divergence s poljem vzdolž osi, ki ni os odsekov (rezalne kapice imajo tam normalo 0, zato jih ni treba zapirati). Pri sestavu je odsek kar presek škatle z odsekom. Izmerjeno na demo ograji: **552 L = 552 L**, v vseh 10 odsekih 0 %.
+- **Poštena meja, izmerjena ne ugibana:** poskusili smo šteti dele iz mreže (otočja = sklenjene lupine). Na pravem sestavu to **ne deluje**: 124 delov se dotika, zato v mreži nastane 49 otočij, v sestavu pa 1–76 sklenjenih teles (odvisno od razmika desk). Zato UI to pove naravnost — »ker se deli dotikajo … **njihovo število ni mera**« — in kot mero uporabi material v odsekih.
+- **Brez spremembe računa:** priloga ostane zapis; palice, kosi in masa se ne spremenijo (test: 44 palic · 116 kosov · 638 kg pred in po prilogah).
+- **Test `tests/v384.test.js`:** sestav 124 delov → 49 otočij (dokaz, da štetje delov ni mera), isti model → profil 0 % v vseh 10 odsekih, **odrezan model** (brez zadnjih 25 % dolžine) → »razhaja v 2 odsekih«, zadnji odsek 8,7 / 56,3 L (−84,5 %) — ker ostanejo letve po vsej dolžini; pomanjšan model 0,6× → razhaja v vseh 10 odsekih z opozorilom »Roksal ostane vir resnice«.
+
 ## v3.83.0 — 29. 11. 2026
 **Dva dolgo rdeča testa sta zelena — brez popuščanja: ena resnična napaka v postavitvi dokumenta in ena zastarela predpostavka, ki je bila tiho napačna.**
 

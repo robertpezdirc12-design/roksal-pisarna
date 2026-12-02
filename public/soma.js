@@ -895,6 +895,206 @@
     return Math.abs(v);
   }
 
+  // ── otočja v mreži (v3.84) ────────────────────────────────────────────────
+  // Mreža iz SOMA ni seznam delov, je lupina. A vsako sklenjeno telo je v mreži
+  // ločeno otočje: točke, ki se dotikajo, združimo (varjenje na toleranco) in
+  // preštejemo otočja. Tako lahko trikotnike pošteno primerjamo s kosi — a le
+  // toliko, kolikor SOMA res izvozi ločenih teles (združena mreža jih ima manj).
+  function meshIslands(tris, tolMm) {
+    const q = Math.max(0.05, Number(tolMm) || 1);      // varjenje: 1 mm
+    const parent = [];
+    const find = (i) => {
+      while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; }
+      return i;
+    };
+    const uni = (a, b) => { const ra = find(a), rb = find(b); if (ra !== rb) parent[rb] = ra; };
+    const seen = new Map();
+    const tri = tris.map((t) => [t.a, t.b, t.c].map((p) => {
+      const k = Math.round(p[0] / q) + ',' + Math.round(p[1] / q) + ',' + Math.round(p[2] / q);
+      let id = seen.get(k);
+      if (id === undefined) { id = parent.length; parent.push(id); seen.set(k, id); }
+      return id;
+    }));
+    tri.forEach((ids) => { uni(ids[0], ids[1]); uni(ids[1], ids[2]); });
+    const groups = new Map();
+    tris.forEach((t, i) => {
+      const r = find(tri[i][0]);
+      if (!groups.has(r)) groups.set(r, []);
+      groups.get(r).push(t);
+    });
+    return [...groups.values()].map((list) => {
+      const st = meshStats(list);
+      return { tris: list.length, w: st.w, d: st.d, h: st.h, volume: meshVolume(list) };
+    }).sort((a, b) => b.volume - a.volume);
+  }
+
+  // Sklenjena telesa v SESTAVU (v3.84): ista presoja kot pri mreži.
+  // Deli, ki se dotikajo (ali prekrivajo) do 1 mm, so v modelu eno telo — in
+  // v mreži se zlijejo v eno otočje. Zato obe strani združimo enako in šele
+  // nato primerjamo: telo proti otočju, po merah in prostornini.
+  const GROUP_LABEL = { posts: 'Stebri', boards: 'Deske', rails: 'Letve in nosilci', fix: 'Pritrdila in pokrovi' };
+  function groupLabel(k) { return GROUP_LABEL[k] || 'Ostalo'; }
+
+  function clusterBoxes(boxes, tolMm) {
+    const t = Math.max(0, Number(tolMm) || 1);
+    const n = boxes.length;
+    const parent = Array.from({ length: n }, (_, i) => i);
+    const find = (i) => { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; };
+    const uni = (a, b) => { const ra = find(a), rb = find(b); if (ra !== rb) parent[rb] = ra; };
+    const a = boxes.map((b) => ({
+      x0: b.x * 1000, x1: (b.x + b.w) * 1000,
+      y0: b.y * 1000, y1: (b.y + b.d) * 1000,
+      z0: b.z * 1000, z1: (b.z + b.h) * 1000, g: b.g || 'other',
+    }));
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        const A = a[i], B = a[j];
+        const hit = A.x0 <= B.x1 + t && B.x0 <= A.x1 + t
+          && A.y0 <= B.y1 + t && B.y0 <= A.y1 + t
+          && A.z0 <= B.z1 + t && B.z0 <= A.z1 + t;
+        if (hit) uni(i, j);
+      }
+    }
+    const byRoot = new Map();
+    for (let i = 0; i < n; i++) {
+      const r = find(i);
+      if (!byRoot.has(r)) byRoot.set(r, []);
+      byRoot.get(r).push(i);
+    }
+    return [...byRoot.values()].map((idx) => {
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity, vol = 0;
+      const groups = {};
+      idx.forEach((i) => {
+        const b = a[i], w = boxes[i];
+        x0 = Math.min(x0, b.x0); x1 = Math.max(x1, b.x1);
+        y0 = Math.min(y0, b.y0); y1 = Math.max(y1, b.y1);
+        z0 = Math.min(z0, b.z0); z1 = Math.max(z1, b.z1);
+        vol += w.w * w.d * w.h * 1e9;
+        groups[b.g] = (groups[b.g] || 0) + 1;
+      });
+      return { parts: idx.length, w: x1 - x0, d: y1 - y0, h: z1 - z0, volume: vol, groups };
+    });
+  }
+
+  // ── profil materiala po dolžini (v3.84) ─────────────────────────────────
+  // Sklenjenih teles NE štejemo kot delov: sestav je eno telo, ker se deli
+  // dotikajo (preveri clusterBoxes). Namesto tega obe strani razrežemo na enake
+  // odseke po daljši osi in primerjamo PROSTORNINO v vsakem odseku — to pove,
+  // KJE se model in sestav razlikujeta (npr. manjka 3 deske na koncu).
+  function clipTri(t, lo, hi, ax) {
+    // trikotnik odrežemo na pas lo ≤ x[ax] ≤ hi (Sutherland–Hodgman po eni osi)
+    const res = [];
+    const cut = (poly, keep) => {
+      const out = [];
+      for (let i = 0; i < poly.length; i++) {
+        const A = poly[i], B = poly[(i + 1) % poly.length];
+        const da = A[ax] - keep, db = B[ax] - keep;
+        const ina = keep === lo ? da >= 0 : da <= 0;
+        const inb = keep === lo ? db >= 0 : db <= 0;
+        if (ina) out.push(A);
+        if (ina !== inb) {
+          const k = da / (da - db);
+          out.push([A[0] + (B[0] - A[0]) * k, A[1] + (B[1] - A[1]) * k, A[2] + (B[2] - A[2]) * k]);
+        }
+      }
+      return out;
+    };
+    let poly = [t.a, t.b, t.c];
+    poly = cut(poly, lo);
+    if (!poly.length) return res;
+    poly = cut(poly, hi);
+    return poly;
+  }
+
+  // prostornina odseka brez kapic: polje F vzdolž osi, ki ni os odsekov
+  // (na rezalnih ploskvah ima n_y = 0, zato jih ni treba zapirati) —
+  // prispevek ploskve = ploščina × koordinata težišča × komponenta normale
+  function polyAreaCentroid(poly) {
+    let area = 0, cy = 0;
+    for (let i = 1; i + 1 < poly.length; i++) {
+      const a = poly[0], b = poly[i], c = poly[i + 1];
+      const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+      const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+      const cx = uy * vz - uz * vy, cyy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
+      const ar = Math.hypot(cx, cyy, cz) / 2;
+      area += ar;
+      cy += ar * ((a[1] + b[1] + c[1]) / 3);
+    }
+    return { area, cy: area ? cy / area : 0 };
+  }
+
+  function volumeProfile(boxes, tris, n) {
+    const K = Math.max(3, Math.min(24, Number(n) || 10));
+    const all = meshStats(tris);
+    const fromBoxes = meshStats((boxes || []).map((b) => ({
+      a: [b.x * 1000, b.y * 1000, b.z * 1000],
+      b: [(b.x + b.w) * 1000, (b.y + b.d) * 1000, (b.z + b.h) * 1000],
+      c: [(b.x + b.w) * 1000, b.y * 1000, b.z * 1000],
+    })));
+    if (!all || !fromBoxes) return null;
+    const ax = fromBoxes.w >= fromBoxes.d ? 0 : 1;       // daljša vodoravna os
+    const k0 = (ax === 0 ? 'x' : 'y') + '0', k1 = (ax === 0 ? 'x' : 'y') + '1';
+    const lo = Math.min(all.box[k0], fromBoxes.box[k0]);
+    const hi = Math.max(all.box[k1], fromBoxes.box[k1]);
+    const step = (hi - lo) / K;
+    if (!(step > 0)) return null;
+    const ours = new Array(K).fill(0);
+    const theirs = new Array(K).fill(0);
+    (boxes || []).forEach((b) => {
+      const x0 = b.x * 1000, x1 = (b.x + b.w) * 1000;
+      const y0 = b.y * 1000, y1 = (b.y + b.d) * 1000;
+      const z0 = b.z * 1000, z1 = (b.z + b.h) * 1000;
+      const a0 = ax === 0 ? x0 : y0, a1 = ax === 0 ? x1 : y1;
+      const cross = ax === 0 ? (y1 - y0) * (z1 - z0) : (x1 - x0) * (z1 - z0);
+      for (let i = 0; i < K; i++) {
+        const s0 = lo + i * step, s1 = s0 + step;
+        const ov = Math.min(a1, s1) - Math.max(a0, s0);
+        if (ov > 0) ours[i] += ov * cross;
+      }
+    });
+    const fy = ax === 0 ? 1 : 0;          // polje teče po osi, ki ni os odsekov
+    tris.forEach((t) => {
+      const ux = t.b[0] - t.a[0], uy = t.b[1] - t.a[1], uz = t.b[2] - t.a[2];
+      const vx = t.c[0] - t.a[0], vy = t.c[1] - t.a[1], vz = t.c[2] - t.a[2];
+      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      const len = Math.hypot(nx, ny, nz) || 1;
+      const comp = (fy === 1 ? ny : nx) / len;      // komponenta enotske normale
+      if (!comp) return;                            // ploskev vzporedna z osjo polja
+      const t0 = ax === 0 ? t.a[0] : t.a[1], t1 = ax === 0 ? t.b[0] : t.b[1], t2 = ax === 0 ? t.c[0] : t.c[1];
+      const tmin = Math.min(t0, t1, t2), tmax = Math.max(t0, t1, t2);
+      for (let i = 0; i < K; i++) {
+        const s0 = lo + i * step, s1 = s0 + step;
+        if (tmax <= s0 || tmin >= s1) continue;
+        const poly = clipTri(t, s0, s1, ax);
+        if (poly.length < 3) continue;
+        const ac = polyAreaCentroid(poly);
+        theirs[i] += ac.area * ac.cy * comp;
+      }
+    });
+    const rows = [];
+    for (let i = 0; i < K; i++) {
+      const o = ours[i], th = Math.abs(theirs[i]);
+      const diff = th - o;
+      const pct = o > 0 ? (diff / o) * 100 : (th > 0 ? 100 : 0);
+      const tiny = o < 1e-6 && th < 1e-6;
+      rows.push({
+        i, from: lo + i * step, to: lo + (i + 1) * step,
+        ours: o, theirs: th, diff, pct,
+        ok: tiny || Math.abs(diff) <= Math.max(o * 0.15, 1e-3 * Math.max(1, boxes.length)),
+      });
+    }
+    const bad = rows.filter((r) => !r.ok).length;
+    return { axis: ax === 0 ? 'dolžina' : 'globina', rows, bad, ok: bad === 0 };
+  }
+
+  function shellInfo(boxes, tris) {
+    // Koliko sklenjenih teles je v sestavu in koliko otočij v mreži — pove,
+    // zakaj števila delov iz mreže ne štejemo: deli se dotikajo, zato se
+    // otočja in škatle združujejo po svoje in njihovo število ni mera kakovosti.
+    const sh = clusterBoxes(boxes, 1);
+    return { shells: sh.length, parts: (boxes || []).length, islands: tris ? meshIslands(tris).length : 0 };
+  }
+
   function boxesVolume(boxes) {
     return (boxes || []).reduce((s, b) => s + b.w * b.d * b.h * 1e9, 0); // m³ → mm³
   }
@@ -930,6 +1130,8 @@
       volume: { ours: volOurs, theirs: volTheirs, pct: volDiff, ok: volOk },
       parts: boxes.length,
       tris: tris.length,
+      kosi: shellInfo(boxes, tris),
+      profile: volumeProfile(boxes, tris, 10),
     };
   }
 
@@ -1669,6 +1871,7 @@
       const st = meshStats(tris);
       MESH = mountMesh(meshCanvas, tris);
       const f = (v) => (Math.round(Number(v) * 10) / 10).toString().replace('.', ',');
+      const ml = (v) => (Math.round(Number(v) / 100) / 10).toString().replace('.', ',').replace(/^-/, '\u2212');
       const cmp = sceneForCmp ? compareMesh(sceneForCmp, tris) : null;
       W.lastCmp = cmp ? { name, tris, format, note, scene: sceneForCmp } : null;
       meshInfo.innerHTML = `
@@ -1698,6 +1901,19 @@
         </div>
         ${cmp.ok && cmp.volume.ok ? '' : `<p class="sub" style="margin-top:8px;color:#92400e">Razlika je večja od tolerance (2 % ali 50 mm; prostornina 10 %).
         Preveri, ali je SOMA modelirala drugo revizijo ali drugačen obseg — priloga je zapis, Roksal ostane vir resnice.</p>`}
+        ${cmp.profile ? `
+        <div class="sub" style="margin-top:14px;border-top:1px solid var(--line);padding-top:10px">Kje se razlikuje — material po ${e(cmp.profile.axis === 'globina' ? 'globini' : 'dolžini')}</div>
+        <div style="margin-top:4px"><span class="badge ${cmp.profile.ok ? 'b-green' : 'b-amber'}">${cmp.profile.ok ? 'profil se ujema' : 'razhaja v ' + n(cmp.profile.bad) + ' odsekih'}</span></div>
+        <div style="margin-top:6px">
+          ${cmp.profile.rows.map((r) => `<div style="display:flex;gap:6px;justify-content:space-between;align-items:baseline;padding:3px 0;border-bottom:1px solid var(--line);font-size:11.5px;white-space:nowrap">
+            <span class="sub" style="font-size:11.5px">${ml(r.from)}–${ml(r.to)} m</span>
+            <span style="text-align:right"><b>${f(r.theirs / 1e6)}</b> <span class="sub">/ ${f(r.ours / 1e6)} L</span>
+              <span class="badge ${r.ok ? 'b-green' : 'b-amber'}" style="margin-left:5px">${r.diff > 0 ? '+' : ''}${f(r.pct)} %</span></span>
+          </div>`).join('')}
+        </div>
+        ${cmp.profile.ok ? '' : `<p class="sub" style="margin-top:8px;color:#92400e">Odseki, ki razhajajo, kažejo, <b>kje</b> model ni enak sestavu — poglej, ali manjka kos, ali je SOMA modelirala drugačen obseg. Priloga je zapis; Roksal ostane vir resnice.</p>`}
+        <p class="sub" style="margin-top:8px"><b>Delov iz mreže ne štejemo:</b> ker se deli dotikajo, se otočja združujejo — ta sestav ima <b>${n(cmp.kosi.islands)}</b> otočij za <b>${n(cmp.kosi.parts)}</b> delov, zato število otočij <b>ni mera</b>. Mera je material v odsekih (L = dm³, toleranca 15 %).</p>
+        ` : ''}
         <p class="sub" style="margin-top:8px">Trikotnikov <b>${n(cmp.tris)}</b> ne primerjamo s kosi (<b>${n(cmp.parts)}</b> delov v sestavu) — mreža in razrez nista ista mera.</p>` : ''}
         <p class="sub" style="margin-top:10px">To je <b>mreža iz priloge</b>, ne Roksalov sestav — vidiš natanko to, kar je vrnila SOMA.
         Zapisi se ne prepišejo v risbo.</p>`;
@@ -1821,6 +2037,6 @@
   window.renderSoma = renderSoma;
   window.SOMA = {
     HANDOFF_SCHEMA, buildHandoff, packageFiles, zip, readSomaJson, compareWithModel, srcInfo,
-    somaScene, dxfOf, stlOf, GROUPS, groupOf,
+    somaScene, dxfOf, stlOf, GROUPS, groupOf, meshIslands, clusterBoxes, volumeProfile, shellInfo, polyAreaCentroid,
   };
 })();

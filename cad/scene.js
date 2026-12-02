@@ -228,6 +228,17 @@ function boxesForDeck(fm) {
     });
     boxes.length = 0;
     sheared.forEach((b) => boxes.push(b));
+    // v3.68: oznaki višin — pri steni in na prostem robu stoji pokončen
+    // označevalnik v velikosti padea, da je razlika vidna tudi brez merjenja
+    const dropM = (tan * (D || 0)) / 1000;        // padec v m (D je v mm)
+    if (dropM > 0.005) {
+      const mx = Math.max(0.02, ((W || 0) / 1000) * 0.02);
+      const md = Math.min(0.06, (D || 0) / 1000);
+      // ob steni: merilo od spodnje ploskve navzdol; na robu: enako merilo, a
+      // za padec nižje — razlika med njima je natanko padec
+      boxes.push({ x: 0, y: 0, z: -dropM, w: mx, d: md, h: dropM, mat: 'dark' });
+      boxes.push({ x: 0, y: ((D || 0) / 1000) - md, z: -2 * dropM, w: mx, d: md, h: dropM, mat: 'dark' });
+    }
   }
 
   return { boxes, counts, multi: false, outline: hasOutline,
@@ -257,7 +268,7 @@ function sceneOf(params) {
   if (fm && (fm.kind !== 'fence')) notes.push('Višina nosilca v 3D je 100 mm (v risbi je podkonstrukcija označena, ne merjena).');
   // v3.66: nagib napušča je v 3D prikazan s padec (striženje kosov)
   if (built.slope && built.slope.pct > 0) {
-    notes.push(`Nagib ${String(built.slope.pct).replace('.', ',')} % je v 3D prikazan kot padec ${String(Math.round(built.slope.dropMm) / 10).replace('.', ',')} cm proti prostemu robu.`);
+    notes.push(`Nagib ${String(built.slope.pct).replace('.', ',')} % je v 3D prikazan kot padec ${String(Math.round(built.slope.dropMm) / 10).replace('.', ',')} cm proti prostemu robu; temni merili ob steni in na robu kažeta razliko.`);
   }
   notes.push('3D prikaže deske, letve, stebre in nosilce; pritrdila so v kosovnici.');
   return {

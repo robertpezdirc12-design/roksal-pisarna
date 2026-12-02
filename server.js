@@ -1479,6 +1479,20 @@ app.get('/api/cad/:id/dxf', auth, async (req, res) => {
       });
     }
     const parts = await dbq.all('SELECT part_id, kind, profile_key, len_mm, qty FROM parts WHERE construction_id=?', c.id);
+    // v3.68: nagib iz kanoničnega modela gre tudi v DXF — žaga dobi padec in
+    // višini, ne le kose (iste številke kot lista razreza in paket)
+    const slopeLines = (() => {
+      if (!drawing) return [];
+      try {
+        const sum = canon.build(drawing).summary;
+        if (!(Number(sum.pad_pct) > 0)) return [];
+        const n2 = (v) => String(Math.round(Number(v) * 100) / 100).replace('.', ',');
+        return [
+          `Nagib ${n2(sum.pad_pct)} % · padec ${n2(sum.drop_cm)} cm (kot ${n2(sum.angle_deg)}°)`,
+          'Visje ob steni, nizje na prostem robu - obesala nastavi po padcu.',
+        ];
+      } catch (e) { return []; }
+    })();
     const dxf = dxfBuild({
       parts,
       profiles: await profileMap(),
@@ -1486,6 +1500,7 @@ app.get('/api/cad/:id/dxf', auth, async (req, res) => {
         title: c.title || (drawing && drawing.title) || 'konstrukcija',
         rev: Number(c.rev), hash: c.hash,
         date: new Date().toISOString().slice(0, 10),
+        slope_lines: slopeLines,
       },
     });
     const slug = String(c.title || 'konstrukcija').toLowerCase()

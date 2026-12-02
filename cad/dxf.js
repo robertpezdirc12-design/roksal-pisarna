@@ -79,6 +79,8 @@ function header(meta) {
     [`model R${meta.rev} · ${meta.pieces} kosov · ${meta.length_mm} mm skupaj`, 4],
     [`povezava ${String(meta.hash || '').slice(0, 8)} · ${meta.date}`, 3.5],
     ['mere v mm · 1 enota = 1 mm', 3.5],
+    // v3.68: nagib napušča gre na žago — padec in višini ob steni / na robu
+    ...((meta.slope_lines || []).map((line) => [line, 3.5])),
   ];
 }
 
@@ -133,6 +135,7 @@ function buildDxf({ parts, profiles, meta }) {
     length_mm: m.length_mm,
     rows: 0,
     layers: ['KOSI', 'OZNAKE', 'GLAVA'],
+    slope_lines: (m.slope_lines || []).length,
   };
 }
 

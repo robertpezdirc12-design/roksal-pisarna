@@ -25,6 +25,10 @@ function pkStateColor(d, model) {
   } catch (e) { return '#b91c1c'; }
 }
 
+// v3.68: kompaktna števila za nagib (2 % / 5 cm / 252,5 cm) — enaka oblika kot
+// v modelu, da se paket in aplikacija ne razhajata v zapisu
+function pkN(v) { return String(Math.round(Number(v) * 100) / 100).replace('.', ','); }
+
 function pkCoverSvg(ctx) {
   const W = 1120, H = 792;
   const e = [];
@@ -124,6 +128,12 @@ function pkBomSvg(d, model, opt = {}) {
   e.push(pkT(cols.price, y, 'Material skupaj', 10, '700', 'end'));
   e.push(pkT(cols.sum, y, money(model.material), 11, '700', 'end'));
   e.push(pkT(cols.desc, y, `Montaža: ${nf(model.montaza.qty, 1)} ${model.montaza.unit} → ${money(model.montaza.sum)}`, 9.2, '400', 'start', PK_MUT));
+  y += 20;
+  // v3.68: nagib napušča tudi na kosovnici — monter in stranka vidita padec
+  if (model.slope && Number(model.slope.pct) > 0) {
+    e.push(pkT(cols.desc, y, `Nagib ${pkN(model.slope.pct)} % · padec ${pkN(model.slope.dropCm)} cm na ${Math.round(model.slope.depthCm)} cm globine`
+      + ` · ob steni ${pkN(model.slope.highCm)} cm, na robu ${pkN(model.slope.lowCm)} cm`, 9.2, '600', 'start', PK_ACC));
+  }
   y += 22;
   e.push(pkT(cols.price, y, 'Skupaj ocena', 10.6, '700', 'end'));
   e.push(pkT(cols.sum, y, money(model.total), 12, '700', 'end', PK_ACC));
@@ -166,6 +176,8 @@ function pkBomSvg(d, model, opt = {}) {
 // ── 3. montažna shema ───────────────────────────────────────────────────────
 function pkMountSvg(d, model, opt = {}) {
   const W = 1120, H = 792;
+  // v3.68: oblika števil za pas nagiba (nf je lokalna v pkBomSvg)
+  const nf = (v, dd = 2) => (Math.round((Number(v) || 0) * 10 ** dd) / 10 ** dd).toFixed(dd).replace('.', ',');
   const e = [];
   e.push(`<rect width="${W}" height="${H}" fill="#fff"/>`);
   e.push(`<rect x="16" y="16" width="${W - 32}" height="${H - 32}" fill="none" stroke="${PK_LINE}" stroke-width="1.5"/>`);
@@ -218,8 +230,27 @@ function pkMountSvg(d, model, opt = {}) {
   e.push(pkT(bx, ty, `Skupaj: ${segs.length} odsekov · ${model.posts} stebrov · ${model.n} polj · ${(model.lineM).toFixed(2).replace('.', ',')} m`, 9.6, '700'));
   ty += 22;
 
+  // v3.68: prerez s padecem — shema mora pokazati, za koliko je rob nižje
+  if (model.slope && Number(model.slope.pct) > 0) {
+    const sx = bx; const sw = W - 88; const sh = 70; const sy = ty + 10;
+    const x0 = sx + 14; const x1 = sx + sw - 14;
+    const dropPx = 26;                       // poudarjeno (na shemi ni v merilu)
+    const yTop = sy + 12;
+    e.push(`<rect x="${sx}" y="${sy}" width="${sw}" height="${sh}" fill="#fdf6ec" stroke="#e7c79a"/>`);
+    e.push(`<line x1="${x0}" y1="${yTop}" x2="${x1}" y2="${yTop + dropPx}" stroke="#b45309" stroke-width="3"/>`);
+    e.push(`<line x1="${x0}" y1="${yTop}" x2="${x1}" y2="${yTop}" stroke="#b8b1a8" stroke-width="1" stroke-dasharray="4 3"/>`);
+    e.push(`<line x1="${x1}" y1="${yTop}" x2="${x1}" y2="${yTop + dropPx}" stroke="#b45309" stroke-width="1"/>`);
+    e.push(pkT(x0, yTop - 6, `ob steni ${pkN(model.slope.highCm)} cm`, 8.6, '600', 'start', PK_ACC));
+    e.push(pkT(x1, yTop + dropPx + 12, `na prostem robu ${pkN(model.slope.lowCm)} cm`, 8.6, '600', 'end', PK_ACC));
+    e.push(pkT((x0 + x1) / 2, sy + sh - 8, `nagib ${pkN(model.slope.pct)} % · padec ${pkN(model.slope.dropCm)} cm na ${Math.round(model.slope.depthCm)} cm (poudarjeno)`, 8.8, '700', 'middle', PK_ACC));
+    ty = sy + sh + 16;
+  }
+
   const notes = [
     `Stebri ${model.post || 68} mm, pritrjeni na podlago s pritrdilnim kompletom (${(model.bars['pritrdilo'] || {}).totalPieces || 0} kos).`,
+    ...((model.slope && Number(model.slope.pct) > 0)
+      ? [`Napušč pada stran od hiše: ${pkN(model.slope.pct)} % = ${pkN(model.slope.dropCm)} cm na ${Math.round(model.slope.depthCm)} cm. Obešala nastavite po padcu, najnižja točka je na prostem robu.`]
+      : []),
     'Vogal med odsekoma je en skupni steber — ne podvajajte ga pri razporedu.',
     model.vertical ? 'Deske pokončno, reža med deskami po načrtu.' : 'Deske vodoravno, reža med deskami po načrtu.',
     'Višino prve deske od tal preverite z libelo po celotni dolžini; razlika naj bo pod 5 mm.',

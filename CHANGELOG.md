@@ -5,6 +5,15 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.68.0 — 29. 11. 2026
+**Nagib je tudi v tehničnem paketu, v DXF za žago in kot oznaki višin v 3D sceni.**
+
+- **Tehnični paket — montažna shema:** nov pas s prerezom padea: poševna črta `ob steni 252,5 cm` → `na prostem robu 247,5 cm`, podpis `nagib 2 % · padec 5 cm na 250 cm (poudarjeno)`; v opombah za montažo `Napušč pada stran od hiše: 2 % = 5 cm na 250 cm. Obešala nastavite po padcu, najnižja točka je na prostem robu.`
+- **Tehnični paket — kosovnica:** vrstica `Nagib 2 % · padec 5 cm na 250 cm globine · ob steni 252,5 cm, na robu 247,5 cm`. Ravna izvedba (0 %) ne dobi ne pasa ne vrstice.
+- **DXF za žago:** glava datoteke dobi dve vrstici iz kanoničnega modela — `Nagib 2 % - padec 5 cm (kot 1,15)` in `Visje ob steni, nizje na prostem robu - obesala nastavi po padcu.` Datoteka ostane **ASCII** (R12), terasa brez nagiba ostane brez vrstic.
+- **3D scena:** pri nagibu se dodata **dve temni merili** — ob steni in na prostem robu, vsako visoko natanko padec (5 cm) in zamaknjeno za padec; opomba pove `… padec 5 cm proti prostemu robu; temni merili ob steni in na robu kažeta razliko`. Višina scene zraste le za padec (iz 0,125 m na 0,169 m).
+- **Preverjeno:** nov `tests/v368.test.js` (DXF enota: 2 vrstici, ASCII; kanon: 5 cm in hash; 3D: 2 merili po 5 cm z zamikom 5 cm, ravna izvedba 0; paket: shema z višinama in opombo, kosovnica z vrstico, ravna brez; DXF iz shranjene konstrukcije prek `cad-migrate` vsebuje nagib, terasa ne), vsi izdajni testi v338–v368 ✔, rollback ponudbe ✔, `pg-smoke` 152 ✔ / 0 ✘.
+
 ## v3.67.0 — 29. 11. 2026
 **Nagib napušča gre z risbe v izvoze za delavnico — tisk liste razreza, CSV in Excel.**
 

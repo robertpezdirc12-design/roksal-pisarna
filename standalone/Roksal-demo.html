@@ -15507,18 +15507,28 @@ async function wsToQuote(row, model) {
         elFiles.innerHTML = '<p class="sub">K temu načrtu še ni prilog. Spodaj priloži STEP/DXF/PDF, ki ga izdela namizna SOMA.</p>';
         return;
       }
-      elFiles.innerHTML = `<table class="tbl">
+      // v3.86: priloga iz druge revizije ni enaka napaki — a mora biti vidna
+      const older = list.filter((f) => Number(f.rev) < cur).length;
+      const newer = list.filter((f) => Number(f.rev) > cur).length;
+      const summary = (older || newer)
+        ? `<div class="notice" style="margin:10px 0;border-left:3px solid #b45309">
+            <div>${older ? `<b>${older}</b> ${older === 1 ? 'priloga je iz starejše revizije' : 'prilog je iz starejših revizij'}` : ''}${older && newer ? ' · ' : ''}${newer ? `<b>${newer}</b> iz novejše revizije od načrta` : ''}.
+            Načrt je <b>R${cur}</b> — priloga je zapis tistega trenutka; preden se nanjo opreš, jo izvozi znova.</div></div>`
+        : '';
+      elFiles.innerHTML = summary + `<table class="tbl">
         <thead><tr><th>Datoteka</th><th>Vrsta</th><th>Revizija</th><th class="num">Velikost</th><th>Kdo · kdaj</th><th></th></tr></thead>
         <tbody>${list.map((f) => {
-          const stale = Number(f.rev) !== cur;
+          const fr = Number(f.rev) || 1;
+          const isOld = fr < cur, isNew = fr > cur;
           return `<tr data-file="${f.id}">
-            <td><b>${e(f.name)}</b>${stale ? `<div class="sub" style="color:#92400e">nastalo pri R${Number(f.rev)} — načrt je zdaj R${cur}; preveri, ali se ujema</div>` : ''}</td>
+            <td><b>${e(f.name)}</b>${isOld ? `<div class="sub" style="color:#92400e">nastalo pri R${fr} — načrt je zdaj R${cur}; <b>model je starejši od načrta</b></div>`
+              : isNew ? `<div class="sub" style="color:#92400e">nastalo pri R${fr} — načrt je R${cur}; <b>datoteka je novejša od načrta</b></div>` : ''}</td>
             <td><span class="badge b-gray">${e(String(f.kind || '').toUpperCase())}</span></td>
             <td>R${Number(f.rev) || 1}</td>
             <td class="num">${kb(f.size)}</td>
             <td class="sub">${e(f.uploaded_by || '—')} · ${e(String(f.created_at || '').slice(0, 16))}</td>
             <td class="right" style="white-space:nowrap">
-              ${['stl', '3mf', 'step'].includes(String(f.kind)) ? `<button class="btn btn-ghost btn-sm" data-file-view="${f.id}" data-file-kind="${f.kind}" data-file-name="${e(f.name)}">${icon('box', 13)} Poglej</button>` : ''}
+              ${['stl', '3mf', 'step'].includes(String(f.kind)) ? `<button class="btn btn-ghost btn-sm" data-file-view="${f.id}" data-file-kind="${f.kind}" data-file-name="${e(f.name)}" data-file-rev="${fr}" data-file-cur="${cur}">${icon('box', 13)} Poglej</button>` : ''}
               <button class="btn btn-ghost btn-sm" data-file-get="${f.id}">${icon('file', 13)} Prenesi</button>
               <button class="btn btn-ghost btn-sm" data-file-del="${f.id}" title="odstrani prilogo">${icon('trash', 13)}</button>
             </td>
@@ -15572,6 +15582,18 @@ async function wsToQuote(row, model) {
       if (last) showMesh(last.name, last.tris, last.format, last.note, (W.cache && W.cache.scene) || null);
     });
 
+    function revNoteHtml() {
+      const ri = W.revInfo;
+      if (!ri) return '';
+      const older = ri.rev < ri.cur;
+      return `<div class="notice" style="margin-bottom:10px;border-left:3px solid #b45309;background:#fffbeb">
+        <div><b>${older ? 'Priloga je starejša od načrta' : 'Priloga je novejša od načrta'}</b> — datoteka je nastala pri
+        <b>R${ri.rev}</b>, načrt je <b>R${ri.cur}</b>. ${older
+          ? 'Model je bil izdelan iz prejšnje revizije: kar tu vidiš, ni nujno današnja risba. Izvozi ga znova, preden se nanj opreš.'
+          : 'Preveri, ali je bila ta revizija objavljena (ali je bila pomotoma priložena druga risba).'}
+        <b>Roksal ostane vir resnice.</b></div></div>`;
+    }
+
     function showMesh(name, tris, format, note, sceneForCmp) {
       if (!meshCard || !meshCanvas) return;
       if (MESH && MESH.destroy) MESH.destroy();
@@ -15585,6 +15607,7 @@ async function wsToQuote(row, model) {
       const cmp = sceneForCmp ? compareMesh(sceneForCmp, tris) : null;
       W.lastCmp = cmp ? { name, tris, format, note, scene: sceneForCmp } : null;
       meshInfo.innerHTML = `
+        ${revNoteHtml()}
         <div class="sub">Kaj je v prilogi</div>
         <div style="margin-top:8px">
           ${[['Trikotnikov', n(tris.length)], ['Gabarit', st ? f(st.w) + ' × ' + f(st.d) + ' × ' + f(st.h) + ' mm' : '—'], ['Oblika', format]]
@@ -15630,7 +15653,9 @@ async function wsToQuote(row, model) {
       meshCard.scrollIntoView({ block: 'center', behavior: 'smooth' });
     }
 
-    async function viewAttachment(id, kind, name) {
+    async function viewAttachment(id, kind, name, rev, cur) {
+      // v3.86: iz katere revizije je datoteka — pove se v pogledu, ne le v seznamu
+      W.revInfo = (rev && cur && Number(rev) !== Number(cur)) ? { rev: Number(rev), cur: Number(cur) } : null;
       try {
         const r = await fetch('/api/drawings/' + Number(W.drawingId) + '/files/' + id, {
           headers: S && S.token ? { Authorization: 'Bearer ' + S.token } : {},
@@ -15670,6 +15695,7 @@ async function wsToQuote(row, model) {
           rows.push(['Gabarit', sb.bbox ? f(sb.bbox.w) + ' × ' + f(sb.bbox.d) + ' × ' + f(sb.bbox.h) + ' mm' : '—']);
           rows.push(['Oblika', 'STEP (B-rep)']);
           meshInfo.innerHTML = `
+            ${revNoteHtml()}
             <div class="sub">Kaj je v prilogi</div>
             <div style="margin-top:8px">
               ${rows.map((r) => `<div style="display:flex;gap:8px;justify-content:space-between;align-items:baseline;padding:7px 0;border-bottom:1px solid var(--line)">
@@ -15692,7 +15718,8 @@ async function wsToQuote(row, model) {
 
     if (elFiles) elFiles.addEventListener('click', async (ev) => {
       const viewBtn = ev.target.closest('[data-file-view]');
-      if (viewBtn) return viewAttachment(Number(viewBtn.dataset.fileView), viewBtn.dataset.fileKind, viewBtn.dataset.fileName);
+      if (viewBtn) return viewAttachment(Number(viewBtn.dataset.fileView), viewBtn.dataset.fileKind, viewBtn.dataset.fileName,
+        Number(viewBtn.dataset.fileRev) || 0, Number(viewBtn.dataset.fileCur) || 0);
       const get = ev.target.closest('[data-file-get]');
       const del = ev.target.closest('[data-file-del]');
       if (get) {
@@ -17604,7 +17631,7 @@ const store = {
 };
 
 // ── stanje ───────────────────────────────────────────────────────────────────
-const APP_VERSION = 'v3.85.0';
+const APP_VERSION = 'v3.86.0';
 
 const S = {
   token: store.get('roksal_token') || null,

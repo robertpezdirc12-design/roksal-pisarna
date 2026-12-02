@@ -5,6 +5,15 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.86.0 — 29. 11. 2026
+**Priloga iz druge revizije se ne skriva več: opozorilo je v seznamu IN ob pogledu na model.**
+
+- **Izhodišče:** seznam prilog je od v3.79 kazal »nastalo pri R2 — načrt je zdaj R3«, a ko si prilogo odprl, so se gabariti, primerjava in žični model prikazali, kot da so današnji. Opozorilo je ostalo v seznamu.
+- **Zdaj:** revizija potuje s prilogo v pogled (`data-file-rev`, `data-file-cur`). Če se razlikuje, je na vrhu pogleda **rumen pas**: *»Priloga je starejša od načrta — datoteka je nastala pri R2, načrt je R3 … izvozi ga znova, preden se nanj opreš. Roksal ostane vir resnice.«* Enako za obratni primer (datoteka novejša od načrta → preveri, ali je bila revizija objavljena).
+- **Povzetek nad seznamom:** *»1 priloga je iz starejše revizije. Načrt je R3 — priloga je zapis tistega trenutka.«* Vrstica pri datoteki zdaj loči **starejšo** (»model je starejši od načrta«) od **novejše** (»datoteka je novejša od načrta«); prej je bil vsak drugačen R označen enako.
+- **Ni lepljivo:** pri prilogi iz trenutne revizije opozorila ni; ko odpreš drugo prilogo, se prejšnje opozorilo ne prenese (preverjeno v testu).
+- **Test `tests/v386.test.js`:** ista revizija → brez opozorila v seznamu in pogledu; načrt R+1 → povzetek + vrstica + pas v pogledu z obema revizijama in »Roksal ostane vir resnice«; priloga novejša od načrta → opozorilo stoji **ob** izpisani primerjavi; vrnitev na isto revizijo → opozorilo izgine; izračun 44 palic · 116 kosov nespremenjen. Test revizijo načrta dvigne in v `finally` vrne nazaj.
+
 ## v3.85.0 — 29. 11. 2026
 **STEP ni več samo okvir: iz oglišč in robov v datoteki se sestavi žični model.**
 

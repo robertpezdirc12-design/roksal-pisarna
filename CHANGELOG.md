@@ -5,6 +5,22 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.66.0 — 29. 11. 2026
+**Napušč ima nagib — isti padec v izmeri, količinah, prerezu, Delavnici, 3D in terenskem paketu.**
+
+- **Nagib je parameter modela (`pad_pct`).** Napušč ima privzeto **2 %**, terasa **0 %**; izrecno vpisan nagib velja pri obeh. Padec = **globina × nagib**: pri napušču 500 × 250 cm z izrezom 9,25 m² je to **5,0 cm na 250 cm** (kot 1,15°), ob steni 252,5 cm / na prostem robu 247,5 cm.
+- **Opozorilo zunaj priporočila:** pod 1,5 % ali nad 5 % model doda opozorilo »Nagib X % je zunaj priporočila 1,5–5 % — preveri odvod vode.«
+- **Izmera:** novo polje **Nagib (%)** (privzeto 2, korak 0,5, obseg 0–20), shranjeno v bazi; pri terasi polja ni.
+- **Količine:** opis postavke pove padec — `Nosilci in obešala (m²) · 13 vrst, 23,4 m · 45 obešal · nagib 2 % (padec 5 cm)`; enota **m²** in cena **22 €** ostaneta.
+- **Prerez meritvenega lista:** deska in nosilec sta narisana poševno (poligona), z rdečo oznako `nagib 2 % · padec 5 cm`, puščico padca in oznako »višje ob steni«; kjer je padec na risbi premajhen, se poudari in dopiše »(poudarjeno)« — mere ostanejo prave.
+- **Delavnica:** polje **Nagib (%)** v obrazcu (prenese se z izmere) in vrstica v izračunu `Nagib 2 % · padec 5 cm na 250 cm (kot 1,15°)`.
+- **3D scena:** padec je viden — kosi se po globini razdelijo in spustijo za padec (striženje, ker so kosi poravnani z osmi); višina modela zraste za ~5 cm, opomba pove »Nagib 2 % je v 3D prikazan kot padec 5 cm«.
+- **Terenski paket:** `Napušč 9,25 m² · 13 vrst nosilcev · razmik 40 cm · 45 obešal · nagib 2 % (padec 5 cm)`.
+- **Kanonski model:** `pad_pct`, `drop_cm` in `angle_deg` so v povzetku in v hashu (`pad_pct` je med `PARAMS`) — sprememba nagiba je nova revizija.
+- **Popravek iz v3.65:** `wsDeckModel` je obešala in privzeti nagib vezal na ime sistema kot besedo, modelFor/kanon pa pošiljata opis sistema — obešala so bila v kanonu **0**. Zdaj se odloča po ključu (`napusc`), zato kanon in 3D vidita **45 obešal** in **2 %**.
+- **Baza:** `pad_pct` v `measurements` in `drawings` (SQLite migracija v3.66 + `pg-schema.sql`).
+- **Preverjeno:** nov `tests/v366.test.js` (privzetek 2 % / 5,0 cm / 1,15°, 0 % = ravno, 3,5 % = 8,8 cm, terasa 0 %, opozorila pri 1 % in 6 %, 3D padec, polje in količine v izmeri, prerez, paket, prenos v Delavnico, shranjen načrt s pad_pct, hash), vsi izdajni testi v338–v366 ✔, rollback ponudbe ✔, `pg-smoke` 152 ✔ / 0 ✘.
+
 ## v3.65.0 — 29. 11. 2026
 **Napušč: obešala so v razrezu, na meritvenem listu in na pakirni listi.**
 

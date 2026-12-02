@@ -14,7 +14,9 @@ const labelOf = (i, s) => (s && s.label) || 'ABCDEFGHIJKL'[i] || String(i + 1);
 const PARAMS = ['system', 'length_cm', 'height_cm', 'post_spacing', 'post_size',
   'board_w', 'board_gap', 'board_dir', 'segments',
   // v3.64: terasa/napušč — izmerjen oris in površina sta del modela (3D in razrez)
-  'area_m2', 'outline'];
+  'area_m2', 'outline',
+  // v3.66: nagib napušča (%) — padec stran od hiše, del modela in 3D
+  'pad_pct'];
 
 function segmentsOf(d) {
   if (Array.isArray(d.segments)) return d.segments;
@@ -164,6 +166,10 @@ function build(drawing) {
       area_rect_m2: round((fm && fm.areaRectM2) || 0, 2),
       board_m: round((fm && fm.boardM) || 0, 2),
       joist_m: round((fm && fm.joistM) || 0, 2),
+      // v3.66: nagib napušča — padec in kot sta del modela (terasa = 0)
+      pad_pct: round((fm && fm.slope && fm.slope.pct) || 0, 2),
+      drop_cm: round((fm && fm.slope && fm.slope.dropCm) || 0, 1),
+      angle_deg: round((fm && fm.slope && fm.slope.angleDeg) || 0, 2),
       outline_points: outlineOf(d).length,
       posts: parts.filter((p) => p.kind === 'post').length,
       cuts: parts.filter((p) => p.kind === 'cut').length,

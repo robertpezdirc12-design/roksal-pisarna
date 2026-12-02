@@ -202,6 +202,8 @@ const MEASURE_KINDS = {
     label: 'Napušč / strop', area: true, views: ['tloris', 'prerez'],
     hLabel: 'Višina napušča (cm)', sLabel: 'Razmik nosilcev (cm)',
     defaultHeight: 40, spacing: 40,
+    // v3.66: napušč pada stran od hiše — 2 % je privzetek, monter ga lahko popravi
+    pad: 2, hasPad: true,
   },
 };
 const kindCfg = (k) => MEASURE_KINDS[k] || MEASURE_KINDS.ograja;
@@ -226,6 +228,9 @@ function openMeasureEditor(sheet) {
     heightGiven: Number(sheet?.height_cm) > 0,
     lengthCm: Number(sheet?.length_cm) || 0,   // v3.56: rezerva, ko ni ne orisa ne odsekov
     spacing: Number(sheet?.post_spacing) || kindCfg(k0).spacing,
+    // v3.66: nagib (%) — 0 pomeni ravno (terasa), prazno pomeni privzetek vrste
+    pad: (sheet?.pad_pct === null || sheet?.pad_pct === undefined || sheet?.pad_pct === '')
+      ? (kindCfg(k0).pad || 0) : Number(sheet.pad_pct),
     boardDir: sheet?.board_dir || 'vzdolz',
     // v3.55: prazno = samodejno (iz oblike orisa); izrecna izbira uporabnika ostane
     lengthBasis: sheet?.length_basis === 'najdaljsa' ? 'najdaljsa'
@@ -339,6 +344,9 @@ function openMeasureEditor(sheet) {
               <div class="field"><label id="m-spacing-label">${kindCfg(st.kind).sLabel}</label>
                 <input class="input" id="m-spacing" type="number" min="20" step="5" value="${st.spacing}" /></div>
             </div>
+            <div class="field" id="m-pad-field" style="${kindCfg(st.kind).hasPad ? '' : 'display:none'}"><label>Nagib (%)</label>
+              <input class="input" id="m-pad" type="number" min="0" max="20" step="0.5" value="${st.pad}" />
+              <div class="hint">napušč pada stran od hiše — priporočilo 1,5–5 %</div></div>
             <div class="field" id="m-dir-field"><label>Smer desk</label>
               <select class="input" id="m-dir">
                 <option value="vzdolz" ${st.boardDir === 'vzdolz' ? 'selected' : ''}>vzdolž daljše stranice</option>
@@ -1280,6 +1288,8 @@ function openMeasureEditor(sheet) {
     st.height = Number(m.querySelector('#m-height').value) || kindCfg(st.kind).defaultHeight;
     st.heightGiven = true;
     st.spacing = Number(m.querySelector('#m-spacing').value) || kindCfg(st.kind).spacing;
+    const padEl = m.querySelector('#m-pad');
+    if (padEl) st.pad = Math.max(0, Math.min(20, Number(padEl.value) || 0));
     renderDrawing();
   };
   ['#m-height', '#m-spacing'].forEach((sel) => m.querySelector(sel).addEventListener('input', syncNumbers));
@@ -1291,8 +1301,12 @@ function openMeasureEditor(sheet) {
     m.querySelector('#m-spacing-label').textContent = cfg.sLabel;
     m.querySelector('#m-height').value = cfg.defaultHeight;
     m.querySelector('#m-spacing').value = cfg.spacing;
+    const padField = m.querySelector('#m-pad-field');
+    if (padField) padField.style.display = cfg.hasPad ? '' : 'none';
+    const padIn = m.querySelector('#m-pad');
+    if (padIn) padIn.value = cfg.pad || 0;
     m.querySelector('#m-dir-field').classList.toggle('hidden', !cfg.area);
-    st.height = cfg.defaultHeight; st.spacing = cfg.spacing;
+    st.height = cfg.defaultHeight; st.spacing = cfg.spacing; st.pad = cfg.pad || 0;
     renderDrawing();
   });
   m.querySelector('#m-dir').addEventListener('change', (e) => { st.boardDir = e.target.value; renderDrawing(); });
@@ -1361,6 +1375,8 @@ function openMeasureEditor(sheet) {
       outline: (['terasa', 'napusc'].includes(st.kind) && geo.cm && geo.cm.length >= 3)
         ? geo.cm.map((q) => ({ x: Math.round(q.x), y: Math.round(q.y) }))
         : [],
+      // v3.66: nagib napušča gre z izmere v načrt in Delavnico
+      pad_pct: kindCfg(st.kind).hasPad ? (Math.round((Number(st.pad) || 0) * 100) / 100) : null,
     };
     closeModal();
     openWorkshopEditor(null, payload);
@@ -1737,6 +1753,9 @@ function sheetState(sheet) {
     // pri pogledu od strani raje uporabi izmerjeno višino odsekov
     heightGiven: Number(sheet && sheet.height_cm) > 0,
     spacing: Number(sheet && sheet.post_spacing) || cfg.spacing,
+    // v3.66: nagib iz shranjene izmere (prazno = privzetek vrste)
+    pad: (sheet && sheet.pad_pct !== null && sheet.pad_pct !== undefined && sheet.pad_pct !== '')
+      ? Number(sheet.pad_pct) : (cfg.pad || 0),
     lengthCm: Number(sheet && sheet.length_cm) || 0,
     // v3.59: fotografija, sličica in dimenzije slike — brez tega je paket za teren
     // (ki liste gradi iz vrstic baze) kazal »brez fotografije« in ni narisal meritev
@@ -1884,6 +1903,8 @@ function measureModel(st, g) {
       // v3.62: model dobi izmerjen oris (L/U) — brez njega bi 3D risba in
       // terenski paket kazala pravokotnik (12 m²) namesto izmere (8,25 m²)
       outline: (g.cm && g.cm.length >= 3) ? g.cm.map((q) => ({ x: Math.round(q.x), y: Math.round(q.y) })) : [],
+      // v3.66: nagib (%) — isti padec v količinah, 3D in terenskem paketu
+      pad_pct: Number(st.pad) || 0,
     });
   } catch (e) { return null; }
 }
@@ -1971,6 +1992,9 @@ const KIND_BOQ = {
     const parts = [];
     if (joistN) parts.push(`${joistN} vrst, ${String(joistM.toFixed(1)).replace('.', ',')} m`);
     if (hangN) parts.push(`${hangN} obešal`);
+    // v3.66: nagib in padec — monter ve, za koliko mora biti rob nižje od stene
+    const sl = m && m.slope;
+    if (sl && sl.pct > 0) parts.push(`nagib ${String(sl.pct).replace('.', ',')} % (padec ${String(sl.dropCm).replace('.', ',')} cm)`);
     return {
       rows: [
         { desc: 'Stropna deska WoodCore (m², +8 % rezerve)', qty: A * 1.08, unit: 'm²', price: 78 },
@@ -2068,7 +2092,15 @@ function buildSheetSvg(st) {
   el += `<rect x="${second.x}" y="${second.y}" width="${second.w}" height="${second.h}" fill="none" stroke="${LINE}"/>`;
   const secondView = cfg.views[1];
   let secSvg = '';
-  if (secondView === 'prerez') secSvg = sectionGroup(st, second.x + 20, second.y + 26, second.w - 40, second.h - 40);
+  if (secondView === 'prerez') {
+    // v3.66: padec na prerezu se računa z isto globino kot v modelu (ne z višino),
+    // da se »padec 5 cm« na risbi ujema s količinami in 3D
+    const mmSlope = (() => { try { return measureModel(st, geo); } catch (e) { return null; } })();
+    const stSec = mmSlope && mmSlope.slope && mmSlope.slope.pct > 0
+      ? Object.assign({}, st, { slopeDropCm: mmSlope.slope.dropCm })
+      : st;
+    secSvg = sectionGroup(stSec, second.x + 20, second.y + 26, second.w - 40, second.h - 40);
+  }
   else if (secondView === 'tloris') {
     secSvg = geo && geo.cm.length
       ? planGroup(st, geo, second.x + 16, second.y + 22, second.w - 32, second.h - 34, false)
@@ -2466,13 +2498,39 @@ function sectionGroup(st, x, y, w, h) {
   for (let xx = left - 26; xx < right + 40; xx += 11) el += `<line x1="${xx}" y1="${groundY + 2}" x2="${xx - 6}" y2="${groundY + 8}"/>`;
   el += `</g>`;
 
-  // podpore / distančniki
+  // v3.66: NAGIB — prerez nariše padec. Napušč pada stran od hiše (levo je
+  // višje ob steni, desno nižje na prostem robu), zato deska in nosilec nista
+  // več vodoravna: premakneta se za padec (v px), oznaka pove % in cm.
+  const padPct = Math.max(0, Number(st.pad) || 0);
+  const slopeOn = padPct > 0 && (st.kind === 'napusc' || st.kind === 'terasa');
+  const dropRealCm = slopeOn
+    ? (Number(st.slopeDropCm) > 0 ? Number(st.slopeDropCm) : Math.round((padPct / 100) * Hcm * 10) / 10)
+    : 0;
+  // padec je pri 2 % na tlorisu le nekaj pikslov — na prerezu ga poudarimo na
+  // najmanj 8 px in to tudi napišemo (mere ostanejo prave, oznaka pove, da je
+  // naklon na risbi poudarjen)
+  const dropRealPx = Math.round(dropRealCm * k * 10) / 10;
+  const dropPx = slopeOn ? Math.max(8, dropRealPx) : 0;
+  const dropEmph = slopeOn && dropPx > dropRealPx + 0.05;
+  const xA = left - 8; const xB = right + 8;
+  const yAt = (xx) => deckTop + (slopeOn ? ((xx - xA) / Math.max(1, xB - xA)) * dropPx : 0);
+
+  // podpore / distančniki (pri nagibu se začnejo na nagnjenem nosilcu)
   for (let xx = left + 20; xx < right; xx += 74) {
-    el += `<rect x="${xx}" y="${joistBot}" width="8" height="${Math.max(2, groundY - joistBot)}" fill="#f1ece5" stroke="#b8b1a8" stroke-width="0.7"/>`;
+    const jb = yAt(xx) + tb + jh;
+    el += `<rect x="${xx}" y="${jb.toFixed(1)}" width="8" height="${Math.max(2, groundY - jb).toFixed(1)}" fill="#f1ece5" stroke="#b8b1a8" stroke-width="0.7"/>`;
   }
-  // nosilec in deska
-  el += `<rect x="${left}" y="${joistTop}" width="${right - left}" height="${jh}" fill="#c8a97a" stroke="#8a6a45" stroke-width="0.9"/>`;
-  el += `<rect x="${left - 8}" y="${deckTop}" width="${(right - left) + 16}" height="${tb}" fill="#e0c49a" stroke="#8a6a45" stroke-width="0.9"/>`;
+  // nosilec in deska (poligona — z nagibom se zgornji rob spusti proti robu)
+  const joistPoly = slopeOn
+    ? `${left},${(yAt(left) + tb).toFixed(1)} ${right},${(yAt(right) + tb).toFixed(1)} ${right},${(yAt(right) + tb + jh).toFixed(1)} ${left},${(yAt(left) + tb + jh).toFixed(1)}`
+    : null;
+  if (joistPoly) {
+    el += `<polygon points="${joistPoly}" fill="#c8a97a" stroke="#8a6a45" stroke-width="0.9"/>`;
+    el += `<polygon points="${xA},${yAt(xA).toFixed(1)} ${xB},${yAt(xB).toFixed(1)} ${xB},${(yAt(xB) + tb).toFixed(1)} ${xA},${(yAt(xA) + tb).toFixed(1)}" fill="#e0c49a" stroke="#8a6a45" stroke-width="0.9"/>`;
+  } else {
+    el += `<rect x="${left}" y="${joistTop}" width="${right - left}" height="${jh}" fill="#c8a97a" stroke="#8a6a45" stroke-width="0.9"/>`;
+    el += `<rect x="${left - 8}" y="${deckTop}" width="${(right - left) + 16}" height="${tb}" fill="#e0c49a" stroke="#8a6a45" stroke-width="0.9"/>`;
+  }
 
   // višina
   el += `<g stroke="#1c1917" stroke-width="0.8">
@@ -2490,5 +2548,13 @@ function sectionGroup(st, x, y, w, h) {
   el += `<text x="${lx}" y="${joistTop + jh + 1}" ${F} font-size="8.8" fill="#57534e">podložna letev 40×30 mm</text>`;
   el += `<text x="${lx}" y="${joistTop + jh + 13}" ${F} font-size="8.2" fill="#8a6a45">razmik ${Math.round(Number(st.spacing) || 40)} cm</text>`;
   el += `<text x="${left}" y="${groundY + 18}" ${F} font-size="8.5" fill="#8a8f96">pritrditev v podlago / distančniki</text>`;
+  // v3.66: oznaka nagiba na prerezu — monter vidi, za koliko je rob nižje
+  if (slopeOn && dropPx >= 1) {
+    const dropCm = dropRealCm;
+    el += `<g stroke="#b45309" stroke-width="0.9" stroke-dasharray="3 2">
+      <line x1="${xA}" y1="${yAt(xA).toFixed(1)}" x2="${xB}" y2="${(yAt(xA) + 1).toFixed(1)}"/></g>`;
+    el += `<text x="${(xB + 6)}" y="${(yAt(xB) - 6).toFixed(1)}" ${F} font-size="8.6" font-weight="600" fill="#b45309">nagib ${String(padPct).replace('.', ',')} % · padec ${String(dropCm).replace('.', ',')} cm${dropEmph ? ' (poudarjeno)' : ''}</text>`;
+    el += `<text x="${xA}" y="${(yAt(xA) - 6).toFixed(1)}" ${F} font-size="8.2" fill="#b45309">višje ob steni</text>`;
+  }
   return el;
 }

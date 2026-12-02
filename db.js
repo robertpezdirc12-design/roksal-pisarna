@@ -125,6 +125,7 @@ CREATE TABLE IF NOT EXISTS measurements (
   segments TEXT NOT NULL DEFAULT '[]',
   kind TEXT NOT NULL DEFAULT 'ograja',
   outline TEXT NOT NULL DEFAULT '[]',
+  pad_pct REAL DEFAULT 0,
   board_dir TEXT NOT NULL DEFAULT 'vzdolz',
   height_cm REAL NOT NULL DEFAULT 100,
   post_spacing REAL NOT NULL DEFAULT 120,
@@ -206,6 +207,7 @@ CREATE TABLE IF NOT EXISTS drawings (
   issued_at TEXT NOT NULL DEFAULT '',
   ready TEXT NOT NULL DEFAULT '',
   snapshot TEXT NOT NULL DEFAULT '',
+  pad_pct REAL DEFAULT 0,
   notes TEXT DEFAULT '',
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -1290,6 +1292,15 @@ try {
   if (!dcols62.includes('area_m2')) db.exec('ALTER TABLE drawings ADD COLUMN area_m2 REAL DEFAULT 0');
   if (!dcols62.includes('outline')) db.exec("ALTER TABLE drawings ADD COLUMN outline TEXT DEFAULT '[]'");
 } catch (e) { console.error('migracija v3.62:', e.message); }
+
+// migracija v3.66: nagib napušča (%) — padec stran od hiše gre z izmere v načrt,
+// v 3D in na terenski paket; 0 pomeni ravno (terasa)
+try {
+  const dcols66 = db.prepare('PRAGMA table_info(drawings)').all().map((c) => c.name);
+  if (!dcols66.includes('pad_pct')) db.exec('ALTER TABLE drawings ADD COLUMN pad_pct REAL DEFAULT 0');
+  const mcols66 = db.prepare('PRAGMA table_info(measurements)').all().map((c) => c.name);
+  if (!mcols66.includes('pad_pct')) db.exec('ALTER TABLE measurements ADD COLUMN pad_pct REAL DEFAULT 0');
+} catch (e) { console.error('migracija v3.66:', e.message); }
 
 // migracija v3.40: nespremenljiv posnetek izračuna ob izdaji (izvoz za delavnico
 // bere posnetek, ne živih podatkov — cene se medtem lahko spremenijo)

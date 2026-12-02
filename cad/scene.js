@@ -211,7 +211,27 @@ function boxesForDeck(fm) {
       }
     });
   }
-  return { boxes, counts, multi: false, outline: hasOutline };
+  // v3.66: NAGIB — napušč pada stran od hiše. 3D kose po globini razdeli in jih
+  // spusti za padec (striženje; kosi v 3D so poravnani s koordinatnimi osmi, zato
+  // vrtenja ne moremo uporabiti). Terasa ima nagib 0 in ostane nespremenjena.
+  const pad = (!vertical && fm.slope && Number(fm.slope.pct) > 0) ? Number(fm.slope.pct) : 0;
+  if (pad > 0) {
+    const tan = pad / 100;
+    const sheared = [];
+    boxes.forEach((b) => {
+      const parts = Math.max(1, Math.ceil(b.d / 0.6));
+      const step = b.d / parts;
+      for (let i = 0; i < parts; i++) {
+        const y = b.y + i * step;
+        sheared.push(Object.assign({}, b, { y, d: step, z: b.z - tan * (y + step / 2) }));
+      }
+    });
+    boxes.length = 0;
+    sheared.forEach((b) => boxes.push(b));
+  }
+
+  return { boxes, counts, multi: false, outline: hasOutline,
+    slope: { pct: pad, dropMm: Math.round((pad / 100) * (D || 0) * 10) / 10 } };
 }
 
 // `params` = shranjeni parametri modela (params_json); scena je zato iz iste
@@ -235,9 +255,14 @@ function sceneOf(params) {
   const notes = [];
   if (built.multi) notes.push('Nizi so postavljeni v ravno vrsto — kota med nizi risba še ne hrani.');
   if (fm && (fm.kind !== 'fence')) notes.push('Višina nosilca v 3D je 100 mm (v risbi je podkonstrukcija označena, ne merjena).');
+  // v3.66: nagib napušča je v 3D prikazan s padec (striženje kosov)
+  if (built.slope && built.slope.pct > 0) {
+    notes.push(`Nagib ${String(built.slope.pct).replace('.', ',')} % je v 3D prikazan kot padec ${String(Math.round(built.slope.dropMm) / 10).replace('.', ',')} cm proti prostemu robu.`);
+  }
   notes.push('3D prikaže deske, letve, stebre in nosilce; pritrdila so v kosovnici.');
   return {
     boxes, counts: built.counts, extent, note: notes.join(' '),
+    slope: built.slope || { pct: 0, dropMm: 0 },
     kind: (fm && fm.system && fm.system.kind) || '', system: (fm && fm.system && fm.system.label) || '',
   };
 }

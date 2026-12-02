@@ -730,7 +730,7 @@ const RESOURCES = {
     table: 'measurements',
     fields: ['project_id', 'title', 'image', 'scale', 'segments', 'kind', 'outline', 'board_dir', 'height_cm', 'post_spacing',
       'persp', 'notes', 'length_cm', 'system', 'substrate', 'payload', 'status', 'created_by', 'drawing_id', 'quote_id',
-      'length_basis', 'accuracy_pct', 'checked_at'],
+      'length_basis', 'accuracy_pct', 'checked_at', 'pad_pct'],
     required: ['title'],
     label: 'izmero',
     join: `SELECT m.*, p.title AS project_title FROM measurements m LEFT JOIN projects p ON p.id=m.project_id`,
@@ -755,7 +755,7 @@ const RESOURCES = {
     // da popravek načrta ne bi izbrisal QR kode s papirja. issued_at določi strežnik ob izdaji.
     fields: ['project_id', 'measurement_id', 'title', 'system', 'length_cm', 'height_cm', 'post_spacing',
       'post_size', 'board_w', 'board_gap', 'board_dir', 'status', 'rev', 'rev_note', 'rev_log', 'segments',
-      'issued_at', 'notes', 'area_m2', 'outline'],
+      'issued_at', 'notes', 'area_m2', 'outline', 'pad_pct'],
     required: ['title'],
     label: 'načrt',
     join: `SELECT d.*, p.title AS project_title FROM drawings d LEFT JOIN projects p ON p.id=d.project_id`,

@@ -75,6 +75,7 @@ CREATE TABLE IF NOT EXISTS drawings (
   snapshot text DEFAULT '',
   area_m2 double precision DEFAULT 0,
   outline text DEFAULT '[]',
+  pad_pct double precision DEFAULT 0,
   notes text,
   created_at text DEFAULT to_char(now() AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI:SS'),
   updated_at text
@@ -176,6 +177,7 @@ CREATE TABLE IF NOT EXISTS measurements (
   segments text,
   kind text,
   outline text,
+  pad_pct double precision DEFAULT 0,
   board_dir text,
   height_cm double precision,
   post_spacing double precision,

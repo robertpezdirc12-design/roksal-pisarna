@@ -118,8 +118,10 @@ const WS_SYSTEMS = {
   napusc: {
     label: 'Napušč / strop', kind: 'deck',
     dims: { l: 'Dolžina (cm)', h: 'Globina (cm)', s: 'Razmik nosilcev (cm)' },
-    defaults: { length_cm: 500, height_cm: 250, post_spacing: 40, board_w: 150, board_gap: 5, post_size: 30, board_dir: 'vzdolz' },
+    // v3.66: nagib — napušč pada stran od hiše, da voda ne teče nazaj po steni
+    defaults: { length_cm: 500, height_cm: 250, post_spacing: 40, board_w: 150, board_gap: 5, post_size: 30, board_dir: 'vzdolz', pad_pct: 2 },
     montaza: { unit: 'm²', price: 30 },
+    padDefault: 2,
   },
 };
 const wsSys = (k) => WS_SYSTEMS[k] || WS_SYSTEMS.ograja;
@@ -2077,6 +2079,11 @@ function wsDeckJoistPlan(outline, count, boardDir) {
 
 // ── model: terasa / napušč ──────────────────────────────────────────────────
 function wsDeckModel(d, system) {
+  // v3.66: `system` pride včasih kot ključ (»napusc« iz obrazca/izmere), včasih
+  // kot opis sistema (wsSys objekt iz modelFor/kanona) — obešala in privzeti
+  // nagib se morata odločiti po ključu, sicer ju kanon ni videl
+  const sysKey = typeof system === 'string' ? system : String((system && system.key) || d.system || '');
+  const isNapusc = sysKey === 'napusc' || (system && system.label === 'Napušč / strop');
   const L = Math.max(50, Number(d.length_cm) || 400);
   const D = Math.max(50, Number(d.height_cm) || 300);
   const S = Math.max(20, Number(d.post_spacing) || 40);
@@ -2122,7 +2129,7 @@ function wsDeckModel(d, system) {
   // v3.65: napušč visi — obešala na vsak nosilec, na ≤ 100 cm dolžine
   // (terasa leži na podkonstrukciji, zato obešal nima)
   const hangers = (() => {
-    if (system !== 'napusc') return { qty: 0, perJoist: 0 };
+    if (!isNapusc) return { qty: 0, perJoist: 0 };
     const runs = plan ? plan.positions : [];
     let qty = 0;
     runs.forEach((pos) => {
@@ -2135,6 +2142,32 @@ function wsDeckModel(d, system) {
     if (!plan) qty = joistCount * 2;
     return { qty, perJoist: joistCount ? Math.round((qty / joistCount) * 10) / 10 : 0 };
   })();
+  // v3.66: NAGIB — napušč pada stran od hiše. Višina se meri po globini, zato je
+  // padec = globina × nagib; tloris (površina, deske, nosilci) se s tem ne
+  // spremeni, ker so to projekcije — spremeni se višina ob steni in na robu.
+  const padDef = isNapusc ? 2 : 0;
+  const padPct = (() => {
+    const raw = d.pad_pct;
+    if (raw === null || raw === undefined || raw === '') return padDef;
+    const n = Number(raw);
+    if (!Number.isFinite(n)) return padDef;
+    return Math.max(0, Math.min(20, Math.round(n * 100) / 100));
+  })();
+  // globina, po kateri teče padec: pri orisu dejanski tloris, sicer globina načrta
+  const slopeDepthCm = plan ? Math.round(plan.hCm) : D;
+  const dropCm = Math.round(slopeDepthCm * padPct) / 100;
+  const slope = {
+    pct: padPct,
+    depthCm: slopeDepthCm,
+    dropCm: Math.round(dropCm * 10) / 10,
+    angleDeg: Math.round(Math.atan(padPct / 100) * (180 / Math.PI) * 100) / 100,
+    // ob steni je deska višje, na prostem robu nižje (globina + padec nazaj gor)
+    highCm: Math.round((D + dropCm / 2) * 10) / 10,
+    lowCm: Math.round((D - dropCm / 2) * 10) / 10,
+    warn: padPct > 0 && (padPct < 1.5 || padPct > 5)
+      ? `Nagib ${String(padPct).replace('.', ',')} % je zunaj priporočila 1,5–5 % — preveri odvod vode.`
+      : '',
+  };
   const pieces = [
     ...boardPieces,
     ...joistPieces,
@@ -2144,7 +2177,7 @@ function wsDeckModel(d, system) {
     { key: 'distancnik', len: 1, qty: (joistCount - 1) * (joistSegs + 1) },
   ];
   return {
-    kind: 'deck', system, L, D, Wmm, Dmm, rows, cols: joistCount, bw, gap, usedD,
+    kind: 'deck', system, systemKey: sysKey, L, D, Wmm, Dmm, rows, cols: joistCount, bw, gap, usedD,
     // v3.22: pritrdila, izračunana iz geometrije (koda = enaka kot na risbi)
     fx: [
       { k: 'V1', qty: Math.max(0, rows - 1) * joistCount + rows * WS_FIX.sponaPerRowEnd },
@@ -2157,7 +2190,7 @@ function wsDeckModel(d, system) {
     outlineMm: plan ? plan.pts.map((p) => ({ x: p.x * 10, y: p.y * 10 })) : null,
     joistM, joistPlan: plan, lineM: 0,
     bars: wsBars(pieces, { snap: Math.round((S || 0) * 10) }),   // spoj na nosilcu
-    boardPlan, hangers,
+    boardPlan, hangers, slope, padPct,
     boardM: boardPlan ? boardPlan.totalM : Math.round((rows * segs * segLen) / 1000 * 100) / 100,
     notes: [
       boardPlan
@@ -2167,6 +2200,8 @@ function wsDeckModel(d, system) {
         ? `Nosilci: ${joistCount} vrst po tlorisu — ${wsNum2(plan.totalM)} m (očrtano bi bilo ${wsNum2(plan.rectM)} m), razmik ${Math.round(Wmm / Math.max(1, joistCount - 1))} mm.`
         : `Nosilci: ${joistCount} × ${joistLen} mm, razmik ${Math.round(Wmm / Math.max(1, joistCount - 1))} mm (prečno na deske).`,
       ...(hangers.qty ? [`Obešala: ${hangers.qty} kos (na ≤ 100 cm vsakega nosilca, ${hangers.perJoist} na nosilec).`] : []),
+      ...(slope.pct > 0 ? [`Nagib: ${wsNum2(slope.pct)} % — padec ${wsNum2(slope.dropCm)} cm na ${slope.depthCm} cm globine (kot ${String(slope.angleDeg).replace('.', ',')}°), ob steni ${wsNum2(slope.highCm)} cm, na robu ${wsNum2(slope.lowCm)} cm.`] : []),
+      ...(slope.warn ? [slope.warn] : []),
     ],
     warning: Dmm - usedD > bw ? [] : [],
   };
@@ -3621,6 +3656,8 @@ function openWorkshopPicker() {
       post_spacing: Number(mm.post_spacing) || 0,
       segments: segs,
       accuracy_pct: Number(mm.accuracy_pct) || 0,
+      // v3.66: nagib gre z izmere v Delavnico (napušč privzeto 2 %)
+      pad_pct: mm.pad_pct == null || mm.pad_pct === '' ? undefined : Number(mm.pad_pct),
     });
   }));
 }
@@ -3665,6 +3702,7 @@ function openWorkshopEditor(row = null, preset = null) {
         ${numField('post_size', 'Steber / profil (mm)', base.post_size, 1)}
         ${numField('board_w', 'Širina deske (mm)', base.board_w, 1)}
         ${numField('board_gap', 'Reža med deskami (mm)', base.board_gap, 0.5)}
+        ${numField('pad_pct', 'Nagib (%)', base.pad_pct != null ? base.pad_pct : (wsSys(system0).padDefault || 0), 0.5, 'napušč: padec stran od hiše, priporočilo 1,5–5 %')}
         ${numField('tread_cm', 'Gaz stopnice (cm)', base.tread_cm != null ? base.tread_cm : 30, 1, 'samo stopnice: 26–30 cm')}
         ${numField('back_cm', 'Višina naslona (cm)', base.back_cm != null ? base.back_cm : 28, 1, 'samo klop: 0 = brez naslona')}
         <div class="field"><label>Smer desk</label>
@@ -3790,7 +3828,7 @@ function openWorkshopEditor(row = null, preset = null) {
   });
 
   // v3.32: polje sprejme formulo »=L/5+20« (L = dolžina, H = višina, S = razmik stebrov)
-  const FORMULA_FIELDS = ['length_cm', 'height_cm', 'post_spacing', 'post_size', 'board_w', 'board_gap', 'tread_cm', 'back_cm'];
+  const FORMULA_FIELDS = ['length_cm', 'height_cm', 'post_spacing', 'post_size', 'board_w', 'board_gap', 'tread_cm', 'back_cm', 'pad_pct'];
   const evalFields = () => {
     const raw = {};
     FORMULA_FIELDS.forEach((k) => { const el = form.querySelector(`[name="${k}"]`); raw[k] = el ? el.value : ''; });
@@ -3816,6 +3854,7 @@ function openWorkshopEditor(row = null, preset = null) {
     const v = {};
     ['title', 'system', 'project_id', 'length_cm', 'height_cm', 'post_spacing', 'post_size', 'board_w', 'board_gap', 'board_dir', 'status', 'rev_note', 'notes', 'tread_cm', 'back_cm']
       .forEach((k) => { const el = form.querySelector(`[name="${k}"]`); v[k] = el ? el.value : ''; });
+    v.pad_pct = Number(form.querySelector('[name="pad_pct"]')?.value) || 0;
     const ev = evalFields();
     FORMULA_FIELDS.forEach((k) => { v[k] = Number(ev[k]) || 0; });
     v.measurement_id = src.measurement_id || null;
@@ -3859,6 +3898,7 @@ function openWorkshopEditor(row = null, preset = null) {
       ...(sys.kind === 'deck' ? [['Površina', `${num(model.areaM2)} m²${(model.joistPlan && model.joistPlan.clipped) ? ` (očrtano ${num(model.areaRectM2)} m²)` : ''}`]] : []),
       ...((model.boardPlan) ? [['Deske po tlorisu', `${num(model.boardM)} m · ${model.boardPlan.pieces} kosov (${num(model.boardPlan.areaM2)} m²)`]] : []),
       ...((model.hangers && model.hangers.qty) ? [['Obešala', `${num(model.hangers.qty)} kos · na ≤ 100 cm (${num(model.hangers.perJoist)} / nosilec)`]] : []),
+      ...((model.slope && model.slope.pct > 0) ? [['Nagib', `${num(model.slope.pct)} % · padec ${num(model.slope.dropCm)} cm na ${model.slope.depthCm} cm (kot ${String(model.slope.angleDeg).replace('.', ',')}°)`]] : []),
       ...((model.joistPlan && model.joistPlan.clipped) ? [['Nosilci po tlorisu', `${num(model.joistM)} m (očrtano ${num(model.joistPlan.rectM)} m)`]] : []),
       ['Kosi / palice', `${model.piecesCount} / ${model.barsCount}`],
       ['Odpad', `${model.wastePct.toFixed(1).replace('.', ',')} % · ${money(model.wasteEur)}`],

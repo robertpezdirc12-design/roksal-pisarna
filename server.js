@@ -3497,6 +3497,7 @@ app.post('/api/materials/:id/adjust', auth, guard('materials', 'write'), async (
 const DRAWING_FILE_KINDS = {
   step: ['step', 'stp'],
   stl: ['stl'],
+  '3mf': ['3mf'],
   dxf: ['dxf'],
   pdf: ['pdf'],
   json: ['json'],
@@ -3564,7 +3565,7 @@ app.post('/api/drawings/:id/files', auth, async (req, res) => {
   const kind = drawingFileKind(name);
   if (!kind) {
     return res.status(400).json({
-      error: 'Ta vrsta datoteke ne gre k načrtu. Dovoljeno: STEP/STP, STL, DXF, PDF, JSON, slika.',
+      error: 'Ta vrsta datoteke ne gre k načrtu. Dovoljeno: STEP/STP, STL, 3MF, DXF, PDF, JSON, slika.',
     });
   }
   if (!data) return res.status(400).json({ error: 'Datoteka je prazna.' });

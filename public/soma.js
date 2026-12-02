@@ -782,6 +782,206 @@
     ].join('\n');
   }
 
+  // ═══ v3.81 · pogled na priloženi model (STL / 3MF / STEP) ═══════════════
+  // Priloga, ki jo vrne namizna SOMA, se ne le shrani — iz nje se izriše
+  // mreža, da vidiš ISTO, kar je prišlo nazaj, ne le naše škatle.
+
+  function parseStl(buf) {
+    const tris = [];
+    const dv = new DataView(buf.buffer ? buf.buffer : buf, buf.byteOffset || 0, buf.byteLength);
+    const n = dv.byteLength >= 84 ? dv.getUint32(80, true) : 0;
+    if (n > 0 && 84 + n * 50 === dv.byteLength) {
+      // binarni STL
+      let off = 84;
+      for (let i = 0; i < n; i++) {
+        off += 12; // normala
+        const a = [dv.getFloat32(off, true), dv.getFloat32(off + 4, true), dv.getFloat32(off + 8, true)];
+        const b = [dv.getFloat32(off + 12, true), dv.getFloat32(off + 16, true), dv.getFloat32(off + 20, true)];
+        const c = [dv.getFloat32(off + 24, true), dv.getFloat32(off + 28, true), dv.getFloat32(off + 32, true)];
+        off += 38;
+        tris.push({ a, b, c });
+      }
+      return { tris, format: 'STL (binarni)' };
+    }
+    // ASCII STL
+    const text = new TextDecoder('utf-8').decode(new Uint8Array(buf));
+    if (!/vertex/i.test(text)) return { tris: [], format: 'STL' };
+    const nums = text.match(/vertex\s+(-?[\d.eE+]+)\s+(-?[\d.eE+]+)\s+(-?[\d.eE+]+)/g) || [];
+    const pts = nums.map((l) => l.trim().split(/\s+/).slice(1).map(Number));
+    for (let i = 0; i + 2 < pts.length; i += 3) tris.push({ a: pts[i], b: pts[i + 1], c: pts[i + 2] });
+    return { tris, format: 'STL (ASCII)' };
+  }
+
+  // minimalno branje ZIP-a: shranjene (0) in stisnjene (8) datoteke
+  async function unzipEntries(buf) {
+    const dv = new DataView(buf);
+    const u8 = new Uint8Array(buf);
+    const eocd = (() => {
+      for (let i = u8.length - 22; i >= 0; i--) if (u8[i] === 0x50 && u8[i + 1] === 0x4b && u8[i + 2] === 0x05 && u8[i + 3] === 0x06) return i;
+      return -1;
+    })();
+    if (eocd < 0) throw new Error('to ni zip');
+    const count = dv.getUint16(eocd + 10, true);
+    let off = dv.getUint32(eocd + 16, true);
+    const out = {};
+    for (let i = 0; i < count; i++) {
+      const method = dv.getUint16(off + 10, true);
+      const csize = dv.getUint32(off + 20, true);
+      const nameLen = dv.getUint16(off + 28, true);
+      const extraLen = dv.getUint16(off + 30, true);
+      const commentLen = dv.getUint16(off + 32, true);
+      const localOff = dv.getUint32(off + 42, true);
+      const name = new TextDecoder('utf-8').decode(u8.slice(off + 46, off + 46 + nameLen));
+      const lNameLen = dv.getUint16(localOff + 26, true);
+      const lExtraLen = dv.getUint16(localOff + 28, true);
+      const start = localOff + 30 + lNameLen + lExtraLen;
+      const raw = u8.slice(start, start + csize);
+      if (method === 0) out[name] = raw;
+      else if (method === 8 && typeof DecompressionStream !== 'undefined') {
+        const ds = new DecompressionStream('deflate-raw');
+        const stream = new Blob([raw]).stream().pipeThrough(ds);
+        out[name] = new Uint8Array(await new Response(stream).arrayBuffer());
+      }
+      off += 46 + nameLen + extraLen + commentLen;
+    }
+    return out;
+  }
+
+  async function parse3mf(buf) {
+    const files = await unzipEntries(buf);
+    const key = Object.keys(files).find((k) => /3dmodel\.model$/i.test(k)) || Object.keys(files).find((k) => /\.model$/i.test(k));
+    if (!key) throw new Error('v 3MF ni datoteke .model');
+    const xml = new TextDecoder('utf-8').decode(files[key]);
+    const doc = new DOMParser().parseFromString(xml, 'application/xml');
+    const vs = [...doc.getElementsByTagName('vertex')].map((v) => [
+      Number(v.getAttribute('x')) || 0, Number(v.getAttribute('y')) || 0, Number(v.getAttribute('z')) || 0,
+    ]);
+    const ts = [...doc.getElementsByTagName('triangle')];
+    const tris = ts.map((t) => ({
+      a: vs[Number(t.getAttribute('v1'))], b: vs[Number(t.getAttribute('v2'))], c: vs[Number(t.getAttribute('v3'))],
+    })).filter((t) => t.a && t.b && t.c);
+    const unit = (doc.documentElement.getAttribute('unit') || 'millimeter');
+    return { tris, format: '3MF (' + unit + ')' };
+  }
+
+  // STEP: B-repa v brskalniku ne izrisujemo; iz točk povemo le gabarite.
+  function stepBbox(buf) {
+    const text = new TextDecoder('utf-8').decode(new Uint8Array(buf));
+    const pts = [];
+    const re = /CARTESIAN_POINT\s*\(\s*'[^']*'\s*,\s*\(\s*(-?[\d.eE+-]+)\s*,\s*(-?[\d.eE+-]+)\s*,\s*(-?[\d.eE+-]+)/g;
+    let m;
+    while ((m = re.exec(text)) !== null) pts.push([Number(m[1]), Number(m[2]), Number(m[3])]);
+    return { points: pts.length, bbox: meshStats(pts.map((p) => ({ a: p, b: p, c: p }))) };
+  }
+
+  function meshStats(tris) {
+    const b = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity, z0: Infinity, z1: -Infinity };
+    tris.forEach((t) => [t.a, t.b, t.c].forEach((p) => {
+      b.x0 = Math.min(b.x0, p[0]); b.x1 = Math.max(b.x1, p[0]);
+      b.y0 = Math.min(b.y0, p[1]); b.y1 = Math.max(b.y1, p[1]);
+      b.z0 = Math.min(b.z0, p[2]); b.z1 = Math.max(b.z1, p[2]);
+    }));
+    if (!tris.length) return null;
+    return { w: b.x1 - b.x0, d: b.y1 - b.y0, h: b.z1 - b.z0, box: b };
+  }
+
+  // izris mreže (trikotniki, slikarjev algoritem) — brez knjižnic
+  function mountMesh(canvas, tris, opts) {
+    const ctx = canvas.getContext('2d');
+    const st = meshStats(tris);
+    if (!st) return null;
+    const cx = (st.box.x0 + st.box.x1) / 2, cy = (st.box.y0 + st.box.y1) / 2, cz = (st.box.z0 + st.box.z1) / 2;
+    const radius = Math.max(1, Math.hypot(st.w, st.d, st.h) / 2);
+    const cam = { yaw: -0.55, pitch: 0.32, zoom: 1 };
+    let fitScale = Math.min(canvas.clientWidth || 640, canvas.clientHeight || 320) * 0.42 / radius;
+    let size = { w: canvas.clientWidth || 640, h: canvas.clientHeight || 320 };
+    let drag = false, lx = 0, ly = 0, raf = 0, running = true, idle = 0;
+
+    function project(x, y, z) {
+      const x0 = x - cx, y0 = y - cy, z0 = z - cz;
+      const ca = Math.cos(cam.yaw), sa = Math.sin(cam.yaw);
+      const xr = x0 * ca - y0 * sa, yr = x0 * sa + y0 * ca;
+      const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+      const ys = z0 * cp - yr * sp;
+      const depth = yr * cp + z0 * sp;
+      const focal = radius * 3.2;
+      const f = focal / (focal + depth);
+      const s = fitScale * cam.zoom * f;
+      return { x: size.w / 2 + xr * s, y: size.h / 2 - ys * s, d: depth };
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, size.w, size.h);
+      const faces = [];
+      const L = [-0.45, -0.55, 0.7];
+      tris.forEach((t) => {
+        const p = [project(t.a[0], t.a[1], t.a[2]), project(t.b[0], t.b[1], t.b[2]), project(t.c[0], t.c[1], t.c[2])];
+        const ux = t.b[0] - t.a[0], uy = t.b[1] - t.a[1], uz = t.b[2] - t.a[2];
+        const vx = t.c[0] - t.a[0], vy = t.c[1] - t.a[1], vz = t.c[2] - t.a[2];
+        const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+        const nl = Math.hypot(nx, ny, nz) || 1;
+        const lam = Math.max(0, (nx * L[0] + ny * L[1] + nz * L[2]) / nl);
+        const k = 0.45 + 0.55 * lam;
+        faces.push({ p, d: (p[0].d + p[1].d + p[2].d) / 3, fill: 'rgb(' + Math.round(150 * k) + ',' + Math.round(130 * k) + ',' + Math.round(105 * k) + ')' });
+      });
+      faces.sort((a, b) => b.d - a.d);
+      faces.forEach((f) => {
+        ctx.beginPath();
+        ctx.moveTo(f.p[0].x, f.p[0].y);
+        ctx.lineTo(f.p[1].x, f.p[1].y);
+        ctx.lineTo(f.p[2].x, f.p[2].y);
+        ctx.closePath();
+        ctx.fillStyle = f.fill;
+        ctx.fill();
+      });
+    }
+
+    // merilo iz gabarita: dolg in plitek sestav (18 m ograja) mora zapolniti platno
+    function fitToBox() {
+      fitScale = Math.min(size.w, size.h) * 0.42 / radius;
+      const corners = [];
+      [st.box.x0, st.box.x1].forEach((x) => [st.box.y0, st.box.y1].forEach((y) => [st.box.z0, st.box.z1].forEach((z) => corners.push(project(x, y, z)))));
+      const xs = corners.map((c) => c.x), ys = corners.map((c) => c.y);
+      const extX = Math.max(1e-6, Math.max.apply(null, xs) - Math.min.apply(null, xs));
+      const extY = Math.max(1e-6, Math.max.apply(null, ys) - Math.min.apply(null, ys));
+      const base = Math.min(size.w, size.h) * 0.42 / radius;
+      const factor = Math.min((size.w * 0.88) / extX, (size.h * 0.82) / extY);
+      fitScale = base * Math.max(0.05, Math.min(factor, 14));
+    }
+
+    function resize() {
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      size = { w: canvas.clientWidth || 640, h: canvas.clientHeight || 320 };
+      canvas.width = Math.round(size.w * dpr);
+      canvas.height = Math.round(size.h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      fitToBox();
+      draw();
+    }
+
+    canvas.style.cursor = 'grab';
+    canvas.addEventListener('pointerdown', (e) => { drag = true; lx = e.clientX; ly = e.clientY; try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* brez zajema */ } canvas.style.cursor = 'grabbing'; });
+    canvas.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      cam.yaw += (e.clientX - lx) * 0.008;
+      cam.pitch = Math.max(0.05, Math.min(0.95, cam.pitch + (e.clientY - ly) * 0.005));
+      lx = e.clientX; ly = e.clientY; idle = performance.now(); draw();
+    });
+    const stop = () => { drag = false; canvas.style.cursor = 'grab'; idle = performance.now(); };
+    canvas.addEventListener('pointerup', stop);
+    canvas.addEventListener('pointercancel', stop);
+    canvas.addEventListener('wheel', (e) => { e.preventDefault(); cam.zoom = Math.max(0.5, Math.min(2.6, cam.zoom * (e.deltaY > 0 ? 0.92 : 1.08))); draw(); }, { passive: false });
+    function loop(t) {
+      if (!running) return;
+      if (canvas.isConnected === false) { running = false; return; }
+      if (!drag && t - idle > 1800) { cam.yaw += 0.003; draw(); }
+      raf = requestAnimationFrame(loop);
+    }
+    resize();
+    raf = requestAnimationFrame(loop);
+    return { stats: st, tris: tris.length, destroy: () => { running = false; cancelAnimationFrame(raf); } };
+  }
+
   // ── stanje strani ────────────────────────────────────────────────────────
   const W = { drawingId: null, overrides: {}, focus: null, view: null, cache: {} };
 
@@ -983,8 +1183,26 @@
         <div class="card-head"><h3>3 · Priloge načrta</h3><span class="sub">STEP · DXF · PDF · JSON — hrani se revizija, pri kateri je datoteka nastala</span></div>
         <div id="soma-files"><p class="sub">Nalagam …</p></div>
         <div style="display:flex;gap:10px;align-items:center;margin-top:12px;flex-wrap:wrap">
-          <input class="input" type="file" id="soma-attach" accept=".step,.stp,.stl,.dxf,.pdf,.json,.png,.jpg,.jpeg" style="max-width:360px" />
+          <input class="input" type="file" id="soma-attach" accept=".step,.stp,.stl,.3mf,.dxf,.pdf,.json,.png,.jpg,.jpeg" style="max-width:360px" />
           <span class="sub">največ 6 MB · priloga ne spremeni risbe ne izračuna</span>
+        </div>
+      </div>
+
+      <div class="card" id="soma-mesh-card" style="display:none">
+        <div class="card-head">
+          <h3>Pogled na priloženi model</h3>
+          <span class="sub" id="soma-mesh-title"></span>
+          <div style="margin-left:auto;display:flex;gap:8px">
+            <button class="btn btn-ghost btn-sm" id="soma-mesh-reset">${icon('arrow', 14)} Osveži pogled</button>
+            <button class="btn btn-ghost btn-sm" id="soma-mesh-close">${icon('x', 14)} Zapri</button>
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:minmax(0,1fr) 280px">
+          <div style="position:relative;background:#faf9f7;border-right:1px solid var(--line)">
+            <canvas id="soma-mesh" style="display:block;width:100%;height:400px;touch-action:none"></canvas>
+            <div class="sub" style="position:absolute;left:12px;bottom:8px;pointer-events:none">vleci = vrtenje · kolesce = približaj</div>
+          </div>
+          <div style="padding:12px" id="soma-mesh-info"></div>
         </div>
       </div>
 
@@ -1340,6 +1558,7 @@
             <td class="num">${kb(f.size)}</td>
             <td class="sub">${e(f.uploaded_by || '—')} · ${e(String(f.created_at || '').slice(0, 16))}</td>
             <td class="right" style="white-space:nowrap">
+              ${['stl', '3mf', 'step'].includes(String(f.kind)) ? `<button class="btn btn-ghost btn-sm" data-file-view="${f.id}" data-file-kind="${f.kind}" data-file-name="${e(f.name)}">${icon('box', 13)} Poglej</button>` : ''}
               <button class="btn btn-ghost btn-sm" data-file-get="${f.id}">${icon('file', 13)} Prenesi</button>
               <button class="btn btn-ghost btn-sm" data-file-del="${f.id}" title="odstrani prilogo">${icon('trash', 13)}</button>
             </td>
@@ -1370,7 +1589,100 @@
       attachInput.value = '';
     });
 
+    // ── pogled na priloženi model (v3.81) ───────────────────────────────
+    const meshCard = view.querySelector('#soma-mesh-card');
+    const meshCanvas = view.querySelector('#soma-mesh');
+    const meshInfo = view.querySelector('#soma-mesh-info');
+    const meshTitle = view.querySelector('#soma-mesh-title');
+    let MESH = null;
+
+    function closeMesh() {
+      if (MESH && MESH.destroy) { try { MESH.destroy(); } catch (err) { /* pogled je že končan */ } }
+      MESH = null;
+      if (meshCard) meshCard.style.display = 'none';
+    }
+    const meshClose = view.querySelector('#soma-mesh-close');
+    if (meshClose) meshClose.addEventListener('click', closeMesh);
+    const meshReset = view.querySelector('#soma-mesh-reset');
+    if (meshReset) meshReset.addEventListener('click', () => {
+      if (!meshCard || meshCard.style.display === 'none') return;
+      if (MESH && MESH.destroy) MESH.destroy();
+      MESH = null;
+      const last = W.lastMesh;
+      if (last) showMesh(last.name, last.tris, last.format, last.note);
+    });
+
+    function showMesh(name, tris, format, note) {
+      if (!meshCard || !meshCanvas) return;
+      if (MESH && MESH.destroy) MESH.destroy();
+      MESH = null;
+      meshCard.style.display = '';
+      if (meshTitle) meshTitle.textContent = name + ' · ' + format;
+      const st = meshStats(tris);
+      MESH = mountMesh(meshCanvas, tris);
+      const f = (v) => (Math.round(Number(v) * 10) / 10).toString().replace('.', ',');
+      meshInfo.innerHTML = `
+        <div class="sub">Kaj je v prilogi</div>
+        <div style="margin-top:8px">
+          ${[['Trikotnikov', n(tris.length)], ['Gabarit', st ? f(st.w) + ' × ' + f(st.d) + ' × ' + f(st.h) + ' mm' : '—'], ['Oblika', format]]
+            .map((r) => `<div style="display:flex;gap:8px;justify-content:space-between;align-items:baseline;padding:7px 0;border-bottom:1px solid var(--line)">
+              <span class="sub">${e(r[0])}</span><b style="text-align:right;overflow-wrap:anywhere">${e(r[1])}</b></div>`).join('')}
+        </div>
+        ${note ? `<p class="sub" style="margin-top:10px">${note}</p>` : ''}
+        <p class="sub" style="margin-top:10px">To je <b>mreža iz priloge</b>, ne Roksalov sestav — vidiš natanko to, kar je vrnila SOMA.
+        Zapisi se ne prepišejo v risbo.</p>`;
+      meshCard.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
+
+    async function viewAttachment(id, kind, name) {
+      try {
+        const r = await fetch('/api/drawings/' + Number(W.drawingId) + '/files/' + id, {
+          headers: S && S.token ? { Authorization: 'Bearer ' + S.token } : {},
+        });
+        if (!r.ok) throw new Error('priloge ni bilo mogoče prebrati (' + r.status + ')');
+        const buf = await r.arrayBuffer();
+        if (kind === 'stl') {
+          const p = parseStl(new Uint8Array(buf));
+          if (!p.tris.length) throw new Error('v STL ni trikotnikov');
+          W.lastMesh = { name, tris: p.tris, format: p.format, note: '' };
+          showMesh(name, p.tris, p.format, '');
+          return ok('Pogled: ' + n(p.tris.length) + ' trikotnikov iz priloge.');
+        }
+        if (kind === '3mf') {
+          const p = await parse3mf(buf);
+          if (!p.tris.length) throw new Error('v 3MF ni mreže');
+          W.lastMesh = { name, tris: p.tris, format: p.format, note: '' };
+          showMesh(name, p.tris, p.format, '');
+          return ok('Pogled: ' + n(p.tris.length) + ' trikotnikov iz 3MF.');
+        }
+        // STEP: teles ne izrisujemo, povemo pa gabarite iz točk
+        const sb = stepBbox(buf);
+        const f = (v) => (Math.round(Number(v) * 10) / 10).toString().replace('.', ',');
+        if (meshCard) {
+          meshCard.style.display = '';
+          if (MESH && MESH.destroy) { MESH.destroy(); MESH = null; }
+          if (meshCanvas) { const c2 = meshCanvas.getContext('2d'); c2.clearRect(0, 0, meshCanvas.width, meshCanvas.height); }
+          if (meshTitle) meshTitle.textContent = name + ' · STEP';
+          meshInfo.innerHTML = `
+            <div class="sub">Kaj je v prilogi</div>
+            <div style="margin-top:8px">
+              ${[['Točk v datoteki', n(sb.points)], ['Gabarit', sb.bbox ? f(sb.bbox.w) + ' × ' + f(sb.bbox.d) + ' × ' + f(sb.bbox.h) + ' mm' : '—'], ['Oblika', 'STEP (B-rep)']]
+                .map((r) => `<div style="display:flex;gap:8px;justify-content:space-between;align-items:baseline;padding:7px 0;border-bottom:1px solid var(--line)">
+                  <span class="sub">${e(r[0])}</span><b style="text-align:right;overflow-wrap:anywhere">${e(r[1])}</b></div>`).join('')}
+            </div>
+            <p class="sub" style="margin-top:10px"><b>B-rep teles brskalnik ne izriše</b> — za trdno geometrijo je potrebno jedro
+            CadQuery/OpenCascade v namizni SOMA. Tu so prikazani le gabariti iz točk v datoteki.</p>`;
+          meshCard.scrollIntoView({ block: 'center', behavior: 'smooth' });
+          return ok('STEP: gabariti prebrani (' + n(sb.points) + ' točk); telesa se v pisarni ne izrisujejo.');
+        }
+      } catch (err) { ok('Pogleda ni bilo mogoče pripraviti: ' + err.message, 'err'); }
+    }
+    const meshCardDefault = meshCard;
+    if (meshCardDefault) meshCardDefault.style.display = 'none';
+
     if (elFiles) elFiles.addEventListener('click', async (ev) => {
+      const viewBtn = ev.target.closest('[data-file-view]');
+      if (viewBtn) return viewAttachment(Number(viewBtn.dataset.fileView), viewBtn.dataset.fileKind, viewBtn.dataset.fileName);
       const get = ev.target.closest('[data-file-get]');
       const del = ev.target.closest('[data-file-del]');
       if (get) {

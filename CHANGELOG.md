@@ -5,6 +5,16 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.81.0 — 29. 11. 2026
+**Priloga, ki jo vrne namizna SOMA, se izriše: STL in 3MF kot mreža, STEP kot gabariti — vidiš točno, kaj je prišlo nazaj.**
+
+- **Izhodišče:** priloge (v3.79) so se znale shraniti, ne pa pokazati. Lastnik je želel, da vidi **isti model**, ki ga je SOMA vrnila, ne le Roksalovega sestava.
+- **Zdaj:** pri prilogi **STL** in **3MF** je gumb **Poglej** — datoteka se prebere v brskalniku (binarni in ASCII STL, 3MF kot zip z `3D/3dmodel.model`, tudi stisnjen) in se **izriše kot mreža**: vrtenje z vlečenjem, približevanje s kolescem, senčenje po normalah. Ob pogledu piše **število trikotnikov**, **gabarit v mm** in **oblika zapisa**.
+- **Primer iz testa:** priložen STL in 3MF iz pisarne → oba 1.488 trikotnikov, gabarit **18.088 × 88 × 1.120 mm**, izrisanih 119 odtenkov (ni prazno platno).
+- **STEP:** B-rep teles brskalnik ne izriše, zato se za STEP pokažejo **gabariti iz `CARTESIAN_POINT`** in jasno opozorilo, da je za trdno geometrijo potrebno jedro CadQuery/OpenCascade v namizni SOMA. Ni lažnega izrisa.
+- **3MF gre zdaj tudi kot priloga** (strežnik ga je prej zavrnil kot neznano vrsto): `3mf` je dodan med dovoljene vrste, vnos pa ga ponuja.
+- **Preverjeno:** nov `tests/v381.test.js` — obe prilogi imata gumb Poglej, STL izriše 1.488 trikotnikov z gabaritom ~18 m, 3MF prebran z enako mrežo, zapiranje pogleda, STEP pokaže 4 točke in gabarit 120 × 68 × 1.100 mm z opozorilom o B-rep, priloge se počistijo, Delavnica dela, brez napak v konzoli.
+
 ## v3.80.0 — 29. 11. 2026
 **SOMA v pisarni dobi vse funkcije, ki jih brskalnik zmore: Model · Preveri · Kosovnica · Risbe · Izvozi · Agent.**
 

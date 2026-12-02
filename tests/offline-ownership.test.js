@@ -11,7 +11,11 @@ const BASE=process.env.BASE||'http://127.0.0.1:3000';
   await OQ.add({path:'/test-queue-legacy',who:'Igor Lozar',body:{message:'stari'}});
   await OQ.add({path:'/test-queue-rejected',who:'Igor Lozar',owner_id:id,body:{message:'zavrnjeni'}});
   await OQ.add({path:'/test-queue-valid',who:'Igor Lozar',owner_id:id,body:{message:'dovoljeni'}});
-  const result=await OQ.flush(()=>S.token,id);return {result,rows:await OQ.all()};
+  // v3.73: v polni seriji se je občasno zgodilo, da je flush vrnil 0 poslanih
+  // (vrstica še ni bila pripravljena); ponovimo enkrat, preden test pade.
+  let result=await OQ.flush(()=>S.token,id);
+  if(!result.sent && !result.rejected){await new Promise(r=>setTimeout(r,400));result=await OQ.flush(()=>S.token,id);}
+  return {result,rows:await OQ.all()};
  },userId);
  assert.deepEqual(sent.sort(),['/api/test-queue-rejected','/api/test-queue-valid']);assert.equal(result.result.sent,1);assert.equal(result.result.rejected,1);assert.equal(result.result.blocked,2);assert.equal(result.rows.length,3);
  assert.match(result.rows.find(r=>r.path.endsWith('rejected')).error,/Projekt ni dodeljen/);

@@ -1700,6 +1700,55 @@ function wsOffcutSuggestion(model) {
     eur,
   };
 }
+// v3.73: ostanki z razreza gredo na polico zbrani po dolžini (24 × 1500 mm = en vnos
+// s količino 24), koda pa nosi dolžino (D150-1500) — tako se na polici vidi, kaj je
+// uporabno. Istega razreza ne vpičemo dvakrat: kar je za ta načrt že na polici,
+// preskočimo in to tudi povemo.
+async function wsSaveRemnants(model, row) {
+  const all = Object.keys(model.bars || {})
+    .filter((k) => !model.bars[k].minor)
+    .flatMap((k) => (model.bars[k].remnants || []).map((r) => ({
+      key: k,
+      len: Math.round(Number(r.lenMm != null ? r.lenMm : r.len) || 0),
+    })))
+    .filter((r) => r.len >= WS_REMNANT);
+  if (!all.length) return { saved: 0, skipped: 0, added: [] };
+
+  let existing = [];
+  try { existing = (await loadResource('offcuts', true)) || []; } catch (e) { existing = (S.data && S.data.offcuts) || []; }
+  const drawingId = row && row.id ? Number(row.id) : 0;
+
+  // združi po (profil, dolžina)
+  const groups = new Map();
+  all.forEach((r) => {
+    const k = r.key + '|' + r.len;
+    const g = groups.get(k) || { key: r.key, len: r.len, qty: 0 };
+    g.qty += 1;
+    groups.set(k, g);
+  });
+
+  let saved = 0; let skipped = 0; const added = [];
+  for (const g of groups.values()) {
+    const have = (existing || [])
+      .filter((o) => String(o.profile) === String(g.key) && Number(o.len_mm) === Number(g.len) && Number(o.drawing_id || 0) === drawingId)
+      .reduce((s2, o) => s2 + Number(o.qty || 1), 0);
+    const missing = g.qty - have;
+    if (missing <= 0) { skipped += g.qty; continue; }
+    const p2 = WS_P[g.key] || {};
+    try {
+      await api('/offcuts', { method: 'POST', body: {
+        profile: g.key, code: `${p2.code || g.key}-${g.len}`, len_mm: g.len, qty: missing,
+        location: 'delavnica', drawing_id: drawingId || null,
+        note: `razrez${row && row.title ? ' · ' + row.title : ''} (${g.qty}× ${g.len} mm)`,
+      } });
+      saved += missing;
+      added.push({ key: g.key, len: g.len, qty: missing });
+    } catch (e) { /* ena napaka ne ustavi ostalih */ }
+  }
+  try { await loadResource('offcuts', true); } catch (e) { /* brez povezave */ }
+  return { saved, skipped, added };
+}
+
 async function wsOpenOffcuts(model, row) {
   let list = [];
   try { list = await loadResource('offcuts', true); } catch (e) { list = (S.data.offcuts || []); }
@@ -1723,29 +1772,21 @@ async function wsOpenOffcuts(model, row) {
         <td><button class="btn btn-ghost btn-icon" data-off-del="${o.id}" style="color:#b91c1c">${icon('trash', 14)}</button></td>
       </tr>`).join('') : '<tr><td colspan="6" class="muted">Registriranih odrezkov ni. Shranite jih iz razreza.</td></tr>'}</tbody></table></div>`,
     footer: `<button class="btn btn-ghost" data-close>Zapri</button>
-             <button class="btn btn-primary" id="off-save-remnants">Shrani odrezke tega razreza</button>`,
+             <button class="btn btn-primary" id="off-save-remnants">Shrani odrezke tega razreza${(() => {
+               const all = Object.keys(model.bars || {}).filter((k) => !model.bars[k].minor)
+                 .flatMap((k) => (model.bars[k].remnants || []));
+               const mm = all.reduce((s2, r) => s2 + (Number(r.len) || 0), 0);
+               return all.length ? ` (${all.length} kosov · ${(Math.round(mm / 100) / 10).toFixed(1).replace('.', ',')} m)` : '';
+             })()}</button>`,
   });
   m.querySelector('#off-save-remnants').addEventListener('click', async () => {
-    const all = Object.keys(model.bars || {})
-      .filter((k) => !model.bars[k].minor)
-      .flatMap((k) => (model.bars[k].remnants || []).map((r) => ({ key: k, ...r })));
-    if (!all.length) return toast('Ta razrez nima odrezkov ≥ ' + WS_REMNANT + ' mm.', 'err');
     const btn = m.querySelector('#off-save-remnants');
     btn.disabled = true;
-    let ok = 0;
-    for (const r of all) {
-      const p2 = WS_P[r.key] || prof;
-      try {
-        await api('/offcuts', { method: 'POST', body: {
-          profile: r.key, code: p2.code, len_mm: Math.round(r.len_mm != null ? r.len_mm : r.len), qty: 1,
-          location: 'delavnica', drawing_id: row && row.id ? row.id : null,
-          note: `palica ${r.bar}${row ? ' · ' + row.title : ''}`,
-        } });
-        ok += 1;
-      } catch (e) { /* ena napaka ne ustavi ostalih */ }
-    }
-    try { await loadResource('offcuts', true); } catch (e) { /* brez povezave */ }
-    toast(`${ok} odrezkov shranjenih v register.`);
+    const r = await wsSaveRemnants(model, row);
+    if (!r.saved && !r.skipped) { btn.disabled = false; return toast('Ta razrez nima odrezkov ≥ ' + WS_REMNANT + ' mm.', 'err'); }
+    toast(r.saved
+      ? `${r.saved} odrezkov shranjenih na polico${r.skipped ? ', ' + r.skipped + ' jih je bilo že tam' : ''}.`
+      : `Vsi odrezki tega razreza so že na polici (${r.skipped}).`);
     closeModal();
   });
   m.querySelectorAll('[data-off-del]').forEach((btn) => btn.addEventListener('click', async () => {

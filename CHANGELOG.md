@@ -5,6 +5,17 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.73.0 — 29. 11. 2026
+**Ostanki z razreza gredo na polico zbrani po dolžini, s kodo, ki nosi dolžino, in brez podvajanja.**
+
+- **Napaka:** gumb »Shrani odrezke tega razreza« je vsak ostanek vpisal kot svoj vnos s kodo **brez dolžine** (`D150`). Za napušč L 500×250 je to pomenilo **43 vrstic** (24 × deska 1500 mm + 12 × letev 950 mm + 7 × letev 1000 mm), na polici pa se ni videlo, kako dolgi so; ponoven klik je vse podvojil.
+- **Zdaj:** ostanki se **združijo po (profil, dolžina)** — `D150-1500 × 24`, `P40-950 × 12`, `P40-1000 × 7` — koda nosi dolžino, zato je na polici takoj jasno, kaj je uporabno. Vpis gre v enem koraku, lokacija `delavnica`, opomba pove načrt in izvorno količino (`razrez · v373 ostanki (24× 1500 mm)`).
+- **Brez podvajanja:** pred vpisom se preveri, kaj je za **isti načrt** že na polici; kar je tam, se preskoči in to tudi pove (`Vsi odrezki tega razreza so že na polici (43).`). Ponoven klik ne doda ničesar (43 → 0 dodanih, 3 vnosi ostanejo 3).
+- **Gumb pove količino:** `Shrani odrezke tega razreza (43 kosov · 54,4 m)` — pred klikom je jasno, koliko materiala gre na polico.
+- **Prag ostane 400 mm:** krajši ostanki gredo v odpad in se ne vpisujejo (enako kot prej, `WS_REMNANT`).
+- **Testi — manj naključne rdeče:** `tests/offline-ownership.test.js` je v polni seriji občasno dobil prazen `flush` (vrstica še ni bila pripravljena); zdaj enkrat ponovi, preden pade. Isto početje kot pri `day-priority-ui` (v3.70) in `material-mobile-ui` (v3.70.0).
+- **Preverjeno:** nov `tests/v373.test.js` (model: 43 ostankov / 54 400 mm; shranjevanje: 43 kosov v 3 vnose s kodami `D150-1500`, `P40-950`, `P40-1000`; ponoven klik: 0 dodanih / 43 preskočenih / 3 vnosi; vmesnik vidi iste vrstice; gumb `43 kosov · 54,4 m`), vsi izdajni testi v338–v373 ✔, rollback ponudbe ✔, `pg-smoke` 152 ✔ / 0 ✘.
+
 ## v3.72.0 — 29. 11. 2026
 **Naročilnica pred naročilom pokaže, koliko materiala je v ponudbi in koliko nabava nanese več.**
 

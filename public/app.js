@@ -12,7 +12,7 @@ const store = {
 };
 
 // ── stanje ───────────────────────────────────────────────────────────────────
-const APP_VERSION = 'v3.66.0';
+const APP_VERSION = 'v3.67.0';
 
 const S = {
   token: store.get('roksal_token') || null,
@@ -1134,6 +1134,10 @@ async function openQuote3D(quote) {
   const fmt2 = (m) => Number(m || 0).toFixed(2).replace('.', ',') + ' m';
   m.querySelector('#v3-office-meta').textContent = scena
     ? `${parts.join(' · ')} · model R${scena.rev} · ${fmt2(scena.extent.w)} × ${fmt2(scena.extent.h)}`
+      // v3.67: nagib je v opisu 3D tudi s številkami (padec, višina ob steni/na robu)
+      + (scena.slope && scena.slope.pct > 0
+        ? ` · nagib ${String(scena.slope.pct).replace('.', ',')} % (padec ${String(Math.round(scena.slope.dropMm) / 10).replace('.', ',')} cm)`
+        : '')
       + (scena.note ? ' · ' + scena.note : '')
       + (scena.stale ? ' · POZOR: model je zastarel, risba je novejša — obnovite ga v Delavnici.' : '')
     : parts.join(' · ') + ` · risba R${model.rev}`;

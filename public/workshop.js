@@ -497,6 +497,8 @@ function wsXlsxBlob(row, model, opt = {}) {
   ((opt && opt.drift) || []).forEach((d) => {
     rows1.push([{ v: `Sprememba od izdaje: ${d.label} ${d.was} → ${d.now}`, s: 7 }]);
   });
+  // v3.67: nagib v glavi razrezne liste (ista vrstica kot na tisku)
+  wsSlopeLines(model).forEach((line) => rows1.push([{ v: line, s: 7 }]));
   rows1.push([]);
   const head = ['Koda', 'Profil', 'Dolžina (mm)', 'Kosov', 'Skupaj (m)', 'Masa (kg/m)', 'Masa (kg)', 'Cena (€/m)', 'Vrednost (€)'];
   rows1.push(head.map((h) => ({ v: h, s: 3 })));
@@ -568,6 +570,18 @@ function wsXlsxBlob(row, model, opt = {}) {
   kv.forEach(([label, cell, unit]) => {
     rows2.push([{ v: label, s: 0 }, cell, { v: unit, t: 'str', s: 7 }]);
   });
+  // v3.67: nagib tudi v povzetku (Excel) — monter ga bere iz zadnjega lista
+  if (model.slope && Number(model.slope.pct) > 0) {
+    rows2.push([]);
+    rows2.push([{ v: 'Nagib in padec', s: 3 }, { v: 'Vrednost', s: 3 }, { v: 'Enota', s: 3 }]);
+    rows2.push([{ v: 'Nagib', s: 0 }, { v: Math.round(model.slope.pct * 100) / 100, s: 2 }, { v: '%', t: 'str', s: 7 }]);
+    rows2.push([{ v: 'Padec na globini', s: 0 }, { v: Math.round(model.slope.dropCm * 10) / 10, s: 2 }, { v: 'cm', t: 'str', s: 7 }]);
+    rows2.push([{ v: 'Globina (tek padea)', s: 0 }, { v: Math.round(model.slope.depthCm), s: 6 }, { v: 'cm', t: 'str', s: 7 }]);
+    rows2.push([{ v: 'Kot', s: 0 }, { v: Math.round(model.slope.angleDeg * 100) / 100, s: 2 }, { v: '°', t: 'str', s: 7 }]);
+    rows2.push([{ v: 'Višina ob steni', s: 0 }, { v: Math.round(model.slope.highCm * 10) / 10, s: 2 }, { v: 'cm', t: 'str', s: 7 }]);
+    rows2.push([{ v: 'Višina na prostem robu', s: 0 }, { v: Math.round(model.slope.lowCm * 10) / 10, s: 2 }, { v: 'cm', t: 'str', s: 7 }]);
+    if (model.slope.warn) rows2.push([{ v: 'Opozorilo', s: 0 }, { v: model.slope.warn, t: 'str', s: 7 }]);
+  }
   rows2.push([]);
   rows2.push([{ v: 'Pakiranja in postavke so ocena; pakiranje je predpostavka (†) — potrdi pri dobavitelju.', s: 7 }]);
 
@@ -4393,6 +4407,18 @@ async function openWorkshopSheet(row) {
 }
 
 // ── v3.16: lista razreza po palicah + nalepke kosov (A4) ────────────────────
+// v3.67: nagib za izvoze (tisk, CSV, XLSX) — en vir, iste številke kot na
+// meritvenem listu, v izračunu in v 3D (nobena datoteka ne sme imeti svojega padea)
+function wsSlopeLines(model) {
+  const s = model && model.slope;
+  if (!s || !(Number(s.pct) > 0)) return [];
+  const n2 = (v) => String(Math.round(Number(v) * 100) / 100).replace('.', ',');
+  return [
+    `Nagib ${n2(s.pct)} % · padec ${n2(s.dropCm)} cm na ${s.depthCm} cm globine (kot ${n2(s.angleDeg)}°)`,
+    `Ob steni ${n2(s.highCm)} cm, na prostem robu ${n2(s.lowCm)} cm — obešala nastavi po padcu.`,
+  ].concat(s.warn ? [s.warn] : []);
+}
+
 function wsCutSheetHtml(row, model, opt = {}) {
   const esc2 = (v) => String(v == null ? '' : v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const f1 = (v) => (Math.round(v * 10) / 10).toFixed(1).replace('.', ',');
@@ -4457,6 +4483,9 @@ function wsCutSheetHtml(row, model, opt = {}) {
   td.rem { color: #b45309; font-weight: 600 }
   .cut { display: inline-block; border: 1px solid #d6d2cc; border-radius: 3px; padding: 1px 4px; margin: 0 3px 3px 0; background: #fafaf9 }
   .cut b { margin-left: 4px }
+  .slope { margin: 8px 0 0; padding: 6px 9px; border: 1px solid #e7c79a; background: #fdf6ec; font-size: 9px; color: #92400e }
+  .slope b { display: block; font-size: 10px; margin-bottom: 2px; color: #b45309 }
+  .slope .warn { color: #b91c1c; font-weight: 600 }
   ul.san { margin: 8px 0 0; padding-left: 16px; font-size: 9px }
   ul.san li { margin-bottom: 3px }
   ul.san li.bad { color: #b91c1c }
@@ -4511,6 +4540,13 @@ ${(() => {
   <div class="kpi"><span>Odrezki (uporabno)</span><b>${num(model.remnantCount)} kosov · ${(model.remnantMm / 1000).toFixed(1).replace('.', ',')} m</b></div>
   <div class="kpi"><span>Nerabni odpad</span><b>${num(model.scrapMm)} mm · ${(model.scrapPct || 0).toFixed(1).replace('.', ',')} %</b></div>
 </div>
+${(() => {
+  const sl = wsSlopeLines(model);
+  if (!sl.length) return '';
+  return `<div class="slope"><b>Nagib in padec</b>` +
+    sl.map((x, i) => `<div class="${i === sl.length - 1 && model.slope.warn ? 'warn' : ''}">${esc2(x)}</div>`).join('') +
+    `</div>`;
+})()}
 <table>
   <thead><tr><th>#</th><th>Rezi po vrsti (koda + mm)</th><th>Izraba</th><th>%</th><th>Ostanek</th></tr></thead>
   <tbody>${barsHtml || '<tr><td colspan="5">Ni palic.</td></tr>'}</tbody>
@@ -4574,6 +4610,14 @@ function wsDownloadCsv(row, model, opt = {}) {
   const metaRows = [['Stanje', wsPaperShort(row, model), 'Revizija', 'R' + (Number(row.rev) || 1),
     'Vir', (opt && opt.snap) ? 'posnetek ob potrditvi' : 'zivi izracun']];
   ((opt && opt.drift) || []).forEach((d) => metaRows.push(['Sprememba od izdaje', d.label, 'izdano', d.was, 'zdaj', d.now]));
+  // v3.67: nagib gre tudi v CSV — monter po njem nastavi višino obešal
+  const sl = wsSlopeLines(model);
+  if (sl.length) {
+    metaRows.push(['Nagib (%)', String(model.slope.pct).replace('.', ','), 'padec (cm)', String(model.slope.dropCm).replace('.', ','),
+      'globina (cm)', model.slope.depthCm, 'kot (°)', String(model.slope.angleDeg).replace('.', ',')]);
+    metaRows.push(['Višina', 'ob steni', String(model.slope.highCm).replace('.', ','), 'na robu', String(model.slope.lowCm).replace('.', ',')]);
+    if (model.slope.warn) metaRows.push(['Opozorilo', model.slope.warn]);
+  }
   Object.keys(model.bars).forEach((k) => {
     const b = model.bars[k];
     if (b.minor) {

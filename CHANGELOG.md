@@ -5,6 +5,16 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.67.0 — 29. 11. 2026
+**Nagib napušča gre z risbe v izvoze za delavnico — tisk liste razreza, CSV in Excel.**
+
+- **En vir besedila (`wsSlopeLines`):** `Nagib 2 % · padec 5 cm na 250 cm globine (kot 1,15°)` + `Ob steni 252,5 cm, na prostem robu 247,5 cm — obešala nastavi po padcu.` Nobena datoteka si ne izmišlja svojega padea; ravna izvedba (0 %) bloka **ne** dobi.
+- **Lista razreza (tisk/PDF):** nov okvir **»Nagib in padec«** nad tabelo rezov, z opozorilom rdeče, kadar je nagib zunaj 1,5–5 %.
+- **CSV (Excel):** v glavi `Nagib (%);2;padec (cm);5;globina (cm);250;kot (°);1,15` in `Višina;ob steni;252,5;na robu;247,5`.
+- **Excel s formulami:** vrstici nagiba v glavi lista **Razrez** in nov razdelek **»Nagib in padec«** na listu **Povzetek** (nagib %, padec cm, globina, kot, višina ob steni, višina na robu, opozorilo).
+- **3D:** opis pod sceno doda `nagib 2 % (padec 5 cm)`; scena iz shranjenega načrta vrne `slope { pct, dropMm }` in opombo o padcu.
+- **Preverjeno:** nov `tests/v367.test.js` (besedilo za vse izvoze, blok na tisku + odsotnost pri 0 %, dejanski prenos CSV in Excel iz Delavnice z branjem datoteke, 3D padec 50 mm iz shranjenega načrta), vsi izdajni testi v338–v367 ✔, rollback ponudbe ✔, `pg-smoke` 152 ✔ / 0 ✘.
+
 ## v3.66.0 — 29. 11. 2026
 **Napušč ima nagib — isti padec v izmeri, količinah, prerezu, Delavnici, 3D in terenskem paketu.**
 

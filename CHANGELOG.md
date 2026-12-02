@@ -5,6 +5,20 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.70.0 — 29. 11. 2026
+**Obešala za napušč so naročljiva pri dobavitelju — z materialom, zalogo in ceno, ne več kot slepi `OB-BAR`.**
+
+- **Napaka:** v naročilnici so obešala obstajala le na videz. `SKU_MAP` v `public/orders.js` ni poznal kode `OB`, zato je `needFromDrawing()` ustvaril vrstico `OB-BAR` brez materiala: **brez dobavitelja, zaloga 0, cena `0,00 €`**. V delavniški specifikaciji je pakiranje pisalo prazno (`45 kos —`), ker `WS_PACK` ni imel ključa `obesalo`, čeprav je `wsPacks` količino že zaokrožil.
+- **Material:** novo blago `OB-PAK` · **Obešalo za napušč – nastavljivo (paket 50 kosov)** · enota `paket` (50 kosov † dogovor z dobaviteljem) · nabavna **210,00 €/paket** (50 × 4,20 €) · prodajna **340,20 €** · dobavitelj **Inox Line d.o.o.** (`supplier_id 3`). V demo bazo ga doda idempotentna migracija `v3.70`; vmesna vrstica `OB-KOS` iz razvoja se počisti.
+- **Naročilnica (pred → po):** `OB-BAR` · `—` dobavitelj · `0,00 €` → `OB` · **Obešalo za napušč – nastavljivo (paket 50 kosov)** · potreba **45 kos** → **naročiti 1 paket (50 kos)** · **210,00 €**.
+- **Enota je paket, ne kos:** zaloga, naročanje in prevzem se morajo šteti v isti enoti, drugače se kos in paket seštejeta (npr. 32 kosov zaloge bi »pojedlo« 32 paketov potrebe in naročilo bi padlo na 0). Zato je enota materiala `paket`, enako kot pri `V50-100`. Odpravljeno tudi v testih: `purchase-create`, `purchase-receipt`, `purchase-receipt-ui`, `purchase-concurrency` in `stock-adjust` ne jemljejo več »prvega materiala s seznama«, ampak fiksni `D140-BAR`, da nov material v registru ne postane njihova tarča.
+- **Naročilnica — potreba v kosih:** stolpec `Potreba` pri pakiranju > 1 pokaže oboje — `45 kos · 1 paket` (prej samo `1 paket`), da so številke enake kot v Delavnici in na papirju za monterja.
+- **Testi — deterministično:** `tests/day-priority-ui.test.js` je v polni seriji občasno padel, ker je service worker prevzel nadzor nad stranjo (`clients.claim`) in fetch ni več šel skozi `page.route`; test zdaj teče z `serviceWorkers: 'block'`, zato je prestrezanje `/api/schedule` zanesljivo.
+- **Delavnica — specifikacija in tisk:** vrstica se glasi `Obešalo za napušč (nastavljivo) † · 1 × 50 (50 kos)` s potrebo `45` in naročilom `50` (prej `45 kos —`).
+- **Cena ponudbe se ne spremeni:** obešalo ostaja v postavki `Nosilci in obešala (m²)` (`eurKos = 0`), zato je kosovnica še vedno `material 1 188 €`, `total 1 466 €` in `tests/v370.test.js` to preveri (brez podvajanja).
+- **Preverjeno:** nov `tests/v370.test.js` (material `OB-PAK` z enoto `paket`, dobaviteljem in ceno 210,00 €; vrstica naročilnice iz `#po-new` → `#po-dr` s količino 1 paket in 210,00 €; `wsCompute` 45 obešal po 0 €; tisk `1 × 50 (50 kos) †`; zaloga se pred testom normalizira, da test ni odvisen od prejšnjih prevzemov), vsi izdajni testi v338–v370 ✔, rollback ponudbe ✔, `pg-smoke` 152 ✔ / 0 ✘.
+- **Odprto:** `vijak39` (`V39`, 234 kos na tem napušču) še nima vnosa v `SKU_MAP` in pade na `V39-BAR` (neznan material, brez dobavitelja) — kandidat za preslikavo na `V50-100` ali lastno blago.
+
 ## v3.69.0 — 29. 11. 2026
 **Obešala so vidna v 3D, javna povezava za stranko pa pokaže padec in obešala. Ni več sirot v modelu.**
 

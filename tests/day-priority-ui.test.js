@@ -1,7 +1,10 @@
 // Izolirana baza; navidezni termini se prestrežejo v brskalniku, ne zapisujejo v bazo.
 const {chromium}=require('playwright');const assert=require('assert');const BASE=process.env.BASE||'http://127.0.0.1:3000';
 (async()=>{const br=await chromium.launch();for(const viewport of [{width:390,height:844},{width:768,height:1024},{width:1440,height:900}]){
- const ctx=await br.newContext({viewport});const p=await ctx.newPage();const errs=[];p.on('pageerror',e=>errs.push(e.message));await p.goto(BASE);await p.fill('#email','igor@roksal.si');await p.fill('#password','demo123');await p.click('#login-btn');await p.waitForSelector('#day-msg-quick');
+ // Service worker prevzame nadzor nad stranjo (clients.claim) in takrat fetch
+ // ne gre več skozi page.route — zato je v tem testu onemogočen, da je
+ // prestrezanje /api/schedule deterministično.
+ const ctx=await br.newContext({viewport,serviceWorkers:'block'});const p=await ctx.newPage();const errs=[];p.on('pageerror',e=>errs.push(e.message));await p.goto(BASE);await p.fill('#email','igor@roksal.si');await p.fill('#password','demo123');await p.click('#login-btn');await p.waitForSelector('#day-msg-quick');
  const day=await p.evaluate(()=>dayAdd(14));let mode='next';let messageFail=false;
  await p.route('**/api/schedule',r=>{if(r.request().method()!=='GET')return r.continue();if(mode==='fail')return r.fulfill({status:503,contentType:'application/json',body:'{"error":"zasedeno"}'});return r.fulfill({status:200,contentType:'application/json',body:JSON.stringify(mode==='empty'?[]:[{id:9999,date:day,time:'07:00',title:'Preizkus naslednjega objekta',project_address:'Testna 1, Kranj',client_phone:'041123456',status:'planirano'}])})});
  await p.route('**/api/field_messages',r=>{if(r.request().method()!=='GET')return r.continue();return messageFail?r.fulfill({status:503,contentType:'application/json',body:'{"error":"zasedeno"}'}):r.fulfill({status:200,contentType:'application/json',body:'[]'})});

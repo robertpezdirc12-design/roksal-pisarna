@@ -1094,6 +1094,10 @@ function seedSupply() {
       ['Spona za desko (kos)', 'SP-KOS', 'Pribor', 2400, 'kos', 0.24, 0, 'Pribor'],
       ['Pritrdilni komplet za steber (kos)', 'PK-KOS', 'Pribor', 40, 'kos', 6.2, 0, 'Pribor'],
       ['Distančnik podkonstrukcije (kos)', 'DS-KOS', 'Pribor', 900, 'kos', 0.6, 0, 'Pribor'],
+      // v3.70: obešalo se kupuje v paketu 50 kosov († dogovor z dobaviteljem).
+      // Enota materiala je »paket« — tako so zaloga, naročanje in prevzem v isti
+      // enoti kot pri V50-100 (10 % marža ostane v postavki »Nosilci in obešala (m²)«).
+      ['Obešalo za napušč – nastavljivo (paket 50 kosov)', 'OB-PAK', 'Pribor', 0, 'paket', 210, 0, 'Inox'],
     ];
     const insMat = db.prepare(`INSERT INTO materials (name, sku, category, stock, unit, price, min_stock, supplier_id, cost, bar_mm)
       VALUES (?,?,?,?,?,?,?,?,?,?)`);
@@ -1292,6 +1296,23 @@ try {
   if (!dcols62.includes('area_m2')) db.exec('ALTER TABLE drawings ADD COLUMN area_m2 REAL DEFAULT 0');
   if (!dcols62.includes('outline')) db.exec("ALTER TABLE drawings ADD COLUMN outline TEXT DEFAULT '[]'");
 } catch (e) { console.error('migracija v3.62:', e.message); }
+
+// migracija v3.70: material za obešala (kupljen paket 50 kosov) — brez njega
+// naročilnica obešal ni imela dobavitelja, zaloge in cene
+try {
+  const hasOB = db.prepare("SELECT id FROM materials WHERE sku='OB-PAK'").get();
+  const supOB = db.prepare("SELECT id FROM suppliers WHERE name LIKE '%Inox%'").get();
+  // prazna baza: dobaviteljev še ni, zato tu ne vsiljujemo vrstice —
+  // seme (seedSupply) jo doda z istim dobaviteljem in nabavno ceno
+  if (!hasOB && supOB) {
+    db.prepare(`INSERT INTO materials (name, sku, category, stock, unit, price, min_stock, supplier_id, cost, bar_mm)
+      VALUES (?,?,?,?,?,?,?,?,?,?)`).run('Obešalo za napušč – nastavljivo (paket 50 kosov)', 'OB-PAK', 'Pribor', 0, 'paket', 340.2, 0, supOB.id, 210, 0);
+  }
+  // v3.70 še ni bila izdana: v razvojnih bazah počistimo vmesno vrstico OB-KOS
+  // (kos), ki bi seštela zalogo v napačni enoti; naročil, ki bi jo že vsebovale, ne brišemo
+  db.prepare(`DELETE FROM materials WHERE sku='OB-KOS'
+    AND id NOT IN (SELECT material_id FROM purchase_order_items WHERE material_id IS NOT NULL)`).run();
+} catch (e) { console.error('migracija v3.70:', e.message); }
 
 // migracija v3.66: nagib napušča (%) — padec stran od hiše gre z izmere v načrt,
 // v 3D in na terenski paket; 0 pomeni ravno (terasa)

@@ -10,7 +10,9 @@ const key = () => crypto.randomBytes(16).toString('hex');
 (async () => {
   const token = (await call('/auth/login', null, 'POST', { email: 'rok@roksal.si', password: 'demo123' })).body.token;
   assert.ok(token);
-  const mat = (await call('/materials', token)).body[0];
+  // fiksni SKU: nov material v registru ne sme postati tarča prevzema tega testa
+  const mat = (await call('/materials', token)).body.find((m) => m.sku === 'D140-BAR');
+  assert.ok(mat, 'material D140-BAR obstaja');
   const stock = async () => Number((await call('/materials/' + mat.id, token)).body.stock);
   const create = async () => {
     const r = await call('/purchase_orders', token, 'POST', { request_key: key(), items: [{ material_id: mat.id, name: 'TEST dirka', qty: 10, price: 1, unit: 'kos' }] });

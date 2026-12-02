@@ -13,7 +13,9 @@ const key = () => crypto.randomBytes(16).toString('hex');
   const office = (await call('/auth/login', null, 'POST', { email: 'rok@roksal.si', password: 'demo123' })).body.token;
   const monter = (await call('/auth/login', null, 'POST', { email: 'igor@roksal.si', password: 'demo123' })).body.token;
   assert.ok(office && monter, 'potrebna je izolirana demo baza');
-  const material = (await call('/materials', office)).body[0];
+  // fiksni SKU: prevzem ne sme knjižiti na material, ki ga doda nova izdaja
+  const material = (await call('/materials', office)).body.find((m) => m.sku === 'D140-BAR');
+  assert.ok(material, 'material D140-BAR obstaja');
   const initial = Number(material.stock);
   const order = await call('/purchase_orders', office, 'POST', { request_key: key(), items: [{ material_id: material.id, name: 'TEST-PREVZEM', qty: 10, unit: 'kos' }] });
   assert.strictEqual(order.status, 201);

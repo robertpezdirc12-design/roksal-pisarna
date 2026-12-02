@@ -9,7 +9,10 @@ async function call(path, token, method = 'GET', body) {
 }
 (async () => {
   const token = (await call('/auth/login', null, 'POST', { email: 'rok@roksal.si', password: 'demo123' })).token;
-  const mat = (await call('/materials', token))[0], before = Number(mat.stock);
+  // fiksni SKU: nov material v registru ne sme postati tarča tega prevzema
+  const mat = (await call('/materials', token)).find((m) => m.sku === 'D140-BAR');
+  assert.ok(mat, 'material D140-BAR obstaja');
+  const before = Number(mat.stock);
   const po = await call('/purchase_orders', token, 'POST', { request_key: crypto.randomBytes(16).toString('hex'), items: [{ material_id: mat.id, name: 'TEST UI prevzem', qty: 2, unit: 'kos' }] });
   const browser = await chromium.launch();
   try {

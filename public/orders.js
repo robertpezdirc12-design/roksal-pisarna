@@ -19,6 +19,10 @@
   var SKU_MAP = {
     V50: { sku: 'V50-100', pack: 100 },
     SP: { sku: 'SP-KOS' }, PK: { sku: 'PK-KOS' }, DS: { sku: 'DS-KOS' },
+    // v3.70: obešala za napušč — kupljen kos, ne palica; pakiranje 50 kosov je
+    // PREDPOSTAVKA (†), enako kot pri drugih pakiranjih, in jo potrdi dobavitelj
+    // enota materiala je paket (50 kosov), zato sta zaloga in naročanje v istih enotah
+    OB: { sku: 'OB-PAK', pack: 50 },
   };
 
   function num(v) { return Number(v) || 0; }
@@ -319,7 +323,11 @@
             '<th class="num">Naročiti</th><th class="num">Cena</th><th class="num">Skupaj</th></tr></thead><tbody>' +
           g.rows.map(function (r) {
             return '<tr><td><div class="strong">' + esc(r.code) + '</div><div class="sub">' + esc(r.name) + '</div></td>' +
-              '<td class="num">' + fmtQty(r.need) + ' <span class="sub">' + esc(unitLabel(r.unit, r.need)) + '</span></td>' +
+              // potreba je v enoti materiala (paket), zato pri pakiranju > 1 pokažemo
+              // še kose iz razrezne liste — iste številke kot v Delavnici (45 kos = 1 paket)
+              '<td class="num">' + (r.pack > 1
+                ? fmtQty(r.pieces) + ' <span class="sub">kos · ' + fmtQty(r.need) + ' ' + esc(unitLabel(r.unit, r.need)) + '</span>'
+                : fmtQty(r.need) + ' <span class="sub">' + esc(unitLabel(r.unit, r.need)) + '</span>') + '</td>' +
               '<td class="num">' + (r.material ? fmtQty(r.stock) : '<span class="muted">—</span>') + '</td>' +
               '<td class="num">' + (r.onOrder ? fmtQty(r.onOrder) : '<span class="muted">—</span>') + '</td>' +
               '<td class="num"><input class="input po-qty" data-idx="' + r.idx + '" type="number" min="0" step="1" value="' + r.toOrder + '" /></td>' +

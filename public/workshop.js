@@ -271,6 +271,9 @@ const WS_PACK = {
   distancnik:{ pack: 50,  half: 25 },
   klip:      { pack: 100, half: 50 },
   pritrdilo: { pack: 10,  half: 5 },
+  // v3.70: obešala se kupijo v paketih po 50 kosov († predpostavka, enaka kot
+  // pri drugih pakiranjih — potrdi pri dobavitelju); 45 kosov = 1 paket
+  obesalo:   { pack: 50,  half: 25 },
 };
 
 // najmanjše naročilo, ki pokrije količino (velika + pol pakiranja)

@@ -11,7 +11,9 @@ async function call(path, token, method = 'GET', body) {
   const office = (await call('/auth/login', null, 'POST', { email: 'rok@roksal.si', password: 'demo123' })).body.token;
   const monter = (await call('/auth/login', null, 'POST', { email: 'igor@roksal.si', password: 'demo123' })).body.token;
   assert.ok(office && monter);
-  const mat = (await call('/materials', office)).body[0];
+  // fiksni SKU: nov material v registru ne sme postati tarča tega testa
+  const mat = (await call('/materials', office)).body.find((m) => m.sku === 'D140-BAR');
+  assert.ok(mat, 'material D140-BAR obstaja');
   const item = { material_id: mat.id, name: 'TEST ustvarjanje', qty: 1, price: 1 };
   const same = { request_key: key(), items: [item] };
   assert.strictEqual((await call('/purchase_orders', office, 'POST', { items: [item] })).status, 400);

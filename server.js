@@ -3526,6 +3526,7 @@ function ensureDrawingFiles() {
          size integer NOT NULL DEFAULT 0,
          data text NOT NULL,
          uploaded_by text NOT NULL DEFAULT '',
+         handoff text NOT NULL DEFAULT '',
          created_at text NOT NULL DEFAULT to_char(now() AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI:SS'))`
     : `CREATE TABLE IF NOT EXISTS drawing_files (
          id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -3537,8 +3538,13 @@ function ensureDrawingFiles() {
          size INTEGER NOT NULL DEFAULT 0,
          data TEXT NOT NULL,
          uploaded_by TEXT DEFAULT '',
+         handoff TEXT DEFAULT '',
          created_at TEXT NOT NULL DEFAULT (datetime('now')))`;
-  drawingFilesReady = Promise.resolve(dbq.exec(sql)).catch((e) => { drawingFilesReady = null; throw e; });
+  drawingFilesReady = Promise.resolve(dbq.exec(sql))
+    // v3.87: podpis paketa ob prilogi — na obstoječih bazah stolpec dodamo;
+    // če že je, baza javi napako in jo namenoma prezremo (sprememba je aditivna)
+    .then(() => dbq.exec("ALTER TABLE drawing_files ADD COLUMN handoff text DEFAULT ''").catch(() => {}))
+    .catch((e) => { drawingFilesReady = null; throw e; });
   return drawingFilesReady;
 }
 
@@ -3549,7 +3555,7 @@ app.get('/api/drawings/:id/files', auth, async (req, res) => {
   const drawing = await dbq.get('SELECT id, rev FROM drawings WHERE id=?', id);
   if (!drawing) return res.status(404).json({ error: 'Te risbe ni.' });
   const rows = await dbq.all(
-    'SELECT id, rev, kind, name, mime, size, uploaded_by, created_at FROM drawing_files WHERE drawing_id=? ORDER BY id DESC', id);
+    'SELECT id, rev, kind, name, mime, size, uploaded_by, handoff, created_at FROM drawing_files WHERE drawing_id=? ORDER BY id DESC', id);
   res.json({ drawing_id: id, rev: Number(drawing.rev) || 1, files: rows });
 });
 
@@ -3578,11 +3584,15 @@ app.post('/api/drawings/:id/files', auth, async (req, res) => {
   // revizija se zabeleži po risbi na strežniku, ne po tem, kar pošlje odjemalec
   const rev = Number(drawing.rev) || 1;
   const mime = String((req.body && req.body.mime) || '').slice(0, 100) || 'application/octet-stream';
+  // v3.87: podpis paketa, iz katerega je model nastal — obliko preverimo, da v bazo
+  // ne gre kar koli; brez podpisa je priloga še vedno veljavna, le označena
+  const handoff = String((req.body && req.body.handoff) || '').trim().slice(0, 64);
+  const handoffOk = /^RH-\d+-R\d+-[0-9a-f]{8}$/.test(handoff) ? handoff : '';
   const r = await dbq.run(
-    'INSERT INTO drawing_files (drawing_id, rev, kind, name, mime, size, data, uploaded_by) VALUES (?,?,?,?,?,?,?,?)',
-    id, rev, kind, name, mime, buf.length, data, (req.user && req.user.name) || '');
+    'INSERT INTO drawing_files (drawing_id, rev, kind, name, mime, size, data, uploaded_by, handoff) VALUES (?,?,?,?,?,?,?,?,?)',
+    id, rev, kind, name, mime, buf.length, data, (req.user && req.user.name) || '', handoffOk);
   res.status(201).json({
-    ok: true, id: Number(r.lastInsertRowid) || null, rev, kind, name, size: buf.length,
+    ok: true, id: Number(r.lastInsertRowid) || null, rev, kind, name, size: buf.length, handoff: handoffOk,
     warning: kind === 'step' ? 'STEP je priloga; Roksalov izračun se s tem ne spremeni.' : '',
   });
 });

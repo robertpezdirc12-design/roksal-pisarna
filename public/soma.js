@@ -70,6 +70,34 @@
   }
 
   // ── sestava handoff datoteke ──────────────────────────────────────────────
+  // ── podpis paketa (v3.87) ────────────────────────────────────────────────
+  // Paket gre iz pisarne, model se vrne — in takrat mora biti jasno, IZ KATEREGA
+  // paketa je nastal. Podpis je kratek in ponovljiv: izpeljan iz mer in virov
+  // (ne iz ure), zato je isti na obeh straneh in ga človek lahko prepiše.
+  function fnv8(str) {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = (h + (h << 1) + (h << 4) + (h << 7) + (h << 8) + (h << 24)) >>> 0;
+    }
+    return h.toString(16).padStart(8, '0');
+  }
+
+  function handoffSignature(d) {
+    const drawingId = Number(d && d.id) || 0;
+    const rev = Number(d && d.rev) || 1;
+    let dims = [];
+    try { dims = dimsOf(d) || []; } catch (e) { dims = []; }
+    const basis = JSON.stringify({
+      drawing: drawingId,
+      rev,
+      system: String((d && d.system) || ''),
+      values: dims.map((x) => [x.id, x.value, x.source]),
+    });
+    const hash = fnv8(basis);
+    return { id: 'RH-' + drawingId + '-R' + rev + '-' + hash, hash, rev, drawing_id: drawingId || null };
+  }
+
   function buildHandoff(d) {
     const m = (typeof wsCompute === 'function') ? wsCompute(d) : {};
     const sys = (typeof wsSys === 'function' ? wsSys(d.system) : { label: d.system || '' });
@@ -92,6 +120,7 @@
     const srcCount = dims.reduce((acc, x) => { acc[x.source] = (acc[x.source] || 0) + 1; return acc; }, {});
     return {
       schema: HANDOFF_SCHEMA,
+      signature: handoffSignature(d),
       product: `${sys.label || d.system} ${Math.round(Number(d.length_cm) || 0)} × ${Math.round(Number(d.height_cm) || 0)} cm`,
       unit: 'mm',
       project: {
@@ -250,6 +279,16 @@
       handoff,
       files: [
         { name: 'inputs/roksal.json', content: JSON.stringify(handoff, null, 2) },
+        // v3.87: podpis stoji tudi kot ločena datoteka — namizna SOMA ga lahko
+        // prepiše v glavo izvoza in Roksal ob vrnitvi ve, iz katerega paketa je
+        { name: 'signature.json', content: JSON.stringify({
+          schema: 'roksal.soma-signature/1',
+          signature: handoff.signature ? handoff.signature.id : '',
+          hash: handoff.signature ? handoff.signature.hash : '',
+          drawing_id: handoff.project ? handoff.project.roksal_drawing_id : null,
+          revision: handoff.project ? handoff.project.revision : 1,
+          note: 'Podpis je izpeljan iz mer in njihovih virov. Če se mere spremenijo, se podpis spremeni.',
+        }, null, 2) },
         { name: 'NOTES.md', content: notesMd(d, handoff) },
         { name: 'AGENTS.md', content: AGENTS_MD },
         { name: 'parts.csv', content: partsCsv(d) },
@@ -1604,7 +1643,8 @@
             const m = (typeof wsCompute === 'function') ? wsCompute(d) : {};
             const sys = (typeof wsSys === 'function' ? wsSys(d.system) : { label: d.system });
             return `<tr>
-              <td><b>${e(d.title || '')}</b><div class="sub">${e(d.project_title || 'brez naročila')}</div></td>
+              <td><b>${e(d.title || '')}</b><div class="sub">${e(d.project_title || 'brez naročila')}</div>
+                <div class="sub" style="font-family:ui-monospace,Menlo,monospace">${e(handoffSignature(d).id)}</div></td>
               <td>${e(sys.label || '')}</td>
               <td>R${Number(d.rev) || 1}</td>
               <td class="num">${n(m.piecesCount || 0)}</td>
@@ -1940,10 +1980,16 @@
       // v3.86: priloga iz druge revizije ni enaka napaki — a mora biti vidna
       const older = list.filter((f) => Number(f.rev) < cur).length;
       const newer = list.filter((f) => Number(f.rev) > cur).length;
-      const summary = (older || newer)
+      const curSig = (W.cache && W.cache.d) ? handoffSignature(W.cache.d).id : '';
+      const otherPkg = list.filter((f) => f.handoff && curSig && f.handoff !== curSig).length;
+      const bits = [];
+      if (older) bits.push(`<b>${older}</b> ${older === 1 ? 'priloga je iz starejše revizije' : 'prilog je iz starejših revizij'}`);
+      if (newer) bits.push(`<b>${newer}</b> iz novejše revizije od načrta`);
+      if (otherPkg) bits.push(`<b>${otherPkg}</b> iz drugega paketa (mere ali revizija so se od takrat spremenile)`);
+      const summary = bits.length
         ? `<div class="notice" style="margin:10px 0;border-left:3px solid #b45309">
-            <div>${older ? `<b>${older}</b> ${older === 1 ? 'priloga je iz starejše revizije' : 'prilog je iz starejših revizij'}` : ''}${older && newer ? ' · ' : ''}${newer ? `<b>${newer}</b> iz novejše revizije od načrta` : ''}.
-            Načrt je <b>R${cur}</b> — priloga je zapis tistega trenutka; preden se nanjo opreš, jo izvozi znova.</div></div>`
+            <div>${bits.join(' · ')}.
+            Načrt je <b>R${cur}</b>${curSig ? `, trenutni paket <code>${e(curSig)}</code>` : ''} — priloga je zapis tistega trenutka; preden se nanjo opreš, jo izvozi znova.</div></div>`
         : '';
       elFiles.innerHTML = summary + `<table class="tbl">
         <thead><tr><th>Datoteka</th><th>Vrsta</th><th>Revizija</th><th class="num">Velikost</th><th>Kdo · kdaj</th><th></th></tr></thead>
@@ -1952,13 +1998,16 @@
           const isOld = fr < cur, isNew = fr > cur;
           return `<tr data-file="${f.id}">
             <td><b>${e(f.name)}</b>${isOld ? `<div class="sub" style="color:#92400e">nastalo pri R${fr} — načrt je zdaj R${cur}; <b>model je starejši od načrta</b></div>`
-              : isNew ? `<div class="sub" style="color:#92400e">nastalo pri R${fr} — načrt je R${cur}; <b>datoteka je novejša od načrta</b></div>` : ''}</td>
+              : isNew ? `<div class="sub" style="color:#92400e">nastalo pri R${fr} — načrt je R${cur}; <b>datoteka je novejša od načrta</b></div>` : ''}
+              ${f.handoff ? `<div class="sub" style="font-family:ui-monospace,Menlo,monospace;${curSig && f.handoff !== curSig ? 'color:#92400e' : ''}">
+                ${curSig && f.handoff !== curSig ? 'iz drugega paketa: ' : 'iz paketa: '}${e(f.handoff)}</div>`
+                : (curSig ? `<div class="sub">brez podpisa paketa (priloženo brez povezave)</div>` : '')}</td>
             <td><span class="badge b-gray">${e(String(f.kind || '').toUpperCase())}</span></td>
             <td>R${Number(f.rev) || 1}</td>
             <td class="num">${kb(f.size)}</td>
             <td class="sub">${e(f.uploaded_by || '—')} · ${e(String(f.created_at || '').slice(0, 16))}</td>
             <td class="right" style="white-space:nowrap">
-              ${['stl', '3mf', 'step'].includes(String(f.kind)) ? `<button class="btn btn-ghost btn-sm" data-file-view="${f.id}" data-file-kind="${f.kind}" data-file-name="${e(f.name)}" data-file-rev="${fr}" data-file-cur="${cur}">${icon('box', 13)} Poglej</button>` : ''}
+              ${['stl', '3mf', 'step'].includes(String(f.kind)) ? `<button class="btn btn-ghost btn-sm" data-file-view="${f.id}" data-file-kind="${f.kind}" data-file-name="${e(f.name)}" data-file-rev="${fr}" data-file-cur="${cur}" data-file-handoff="${e(f.handoff || '')}">${icon('box', 13)} Poglej</button>` : ''}
               <button class="btn btn-ghost btn-sm" data-file-get="${f.id}">${icon('file', 13)} Prenesi</button>
               <button class="btn btn-ghost btn-sm" data-file-del="${f.id}" title="odstrani prilogo">${icon('trash', 13)}</button>
             </td>
@@ -1976,7 +2025,11 @@
       try {
         const r = await api('/drawings/' + Number(W.drawingId) + '/files', {
           method: 'POST',
-          body: { name: file.name, mime: file.type || 'application/octet-stream', data: btoa(binary) },
+          body: {
+            name: file.name, mime: file.type || 'application/octet-stream', data: btoa(binary),
+            // v3.87: s prilogo gre podpis paketa, iz katerega je model nastal
+            handoff: (W.cache && W.cache.d) ? handoffSignature(W.cache.d).id : '',
+          },
         });
         ok('Priloga »' + file.name + '« je shranjena k R' + (Number(r && r.rev) || 1) + '.');
         await loadFiles();
@@ -2012,6 +2065,16 @@
       if (last) showMesh(last.name, last.tris, last.format, last.note, (W.cache && W.cache.scene) || null);
     });
 
+    function pkgNoteHtml() {
+      const pi = W.pkgInfo;
+      if (!pi) return '';
+      return `<div class="notice" style="margin-bottom:10px;border-left:3px solid ${pi.other ? '#b45309' : '#15803d'};background:${pi.other ? '#fffbeb' : '#f0fdf4'}">
+        <div>${pi.other
+          ? `<b>Priloga je iz drugega paketa</b> — model je nastal iz paketa <code>${e(pi.file)}</code>, trenutni paket načrta je <code>${e(pi.cur)}</code>.
+             Mere ali revizija so se od takrat spremenili: primerjaj z razlogom ali izvozi model znova.`
+          : `<b>Isti paket</b> — model je nastal iz paketa <code>${e(pi.file)}</code>, ki je še vedno trenutni.`}</div></div>`;
+    }
+
     function revNoteHtml() {
       const ri = W.revInfo;
       if (!ri) return '';
@@ -2037,7 +2100,7 @@
       const cmp = sceneForCmp ? compareMesh(sceneForCmp, tris) : null;
       W.lastCmp = cmp ? { name, tris, format, note, scene: sceneForCmp } : null;
       meshInfo.innerHTML = `
-        ${revNoteHtml()}
+        ${revNoteHtml()}${pkgNoteHtml()}
         <div class="sub">Kaj je v prilogi</div>
         <div style="margin-top:8px">
           ${[['Trikotnikov', n(tris.length)], ['Gabarit', st ? f(st.w) + ' × ' + f(st.d) + ' × ' + f(st.h) + ' mm' : '—'], ['Oblika', format]]
@@ -2083,9 +2146,12 @@
       meshCard.scrollIntoView({ block: 'center', behavior: 'smooth' });
     }
 
-    async function viewAttachment(id, kind, name, rev, cur) {
+    async function viewAttachment(id, kind, name, rev, cur, handoff) {
       // v3.86: iz katere revizije je datoteka — pove se v pogledu, ne le v seznamu
       W.revInfo = (rev && cur && Number(rev) !== Number(cur)) ? { rev: Number(rev), cur: Number(cur) } : null;
+      // v3.87: in iz katerega paketa
+      const curSig = (W.cache && W.cache.d) ? handoffSignature(W.cache.d).id : '';
+      W.pkgInfo = handoff ? { file: String(handoff), cur: curSig, other: !!(curSig && String(handoff) !== curSig) } : null;
       try {
         const r = await fetch('/api/drawings/' + Number(W.drawingId) + '/files/' + id, {
           headers: S && S.token ? { Authorization: 'Bearer ' + S.token } : {},
@@ -2125,7 +2191,7 @@
           rows.push(['Gabarit', sb.bbox ? f(sb.bbox.w) + ' × ' + f(sb.bbox.d) + ' × ' + f(sb.bbox.h) + ' mm' : '—']);
           rows.push(['Oblika', 'STEP (B-rep)']);
           meshInfo.innerHTML = `
-            ${revNoteHtml()}
+            ${revNoteHtml()}${pkgNoteHtml()}
             <div class="sub">Kaj je v prilogi</div>
             <div style="margin-top:8px">
               ${rows.map((r) => `<div style="display:flex;gap:8px;justify-content:space-between;align-items:baseline;padding:7px 0;border-bottom:1px solid var(--line)">
@@ -2149,7 +2215,7 @@
     if (elFiles) elFiles.addEventListener('click', async (ev) => {
       const viewBtn = ev.target.closest('[data-file-view]');
       if (viewBtn) return viewAttachment(Number(viewBtn.dataset.fileView), viewBtn.dataset.fileKind, viewBtn.dataset.fileName,
-        Number(viewBtn.dataset.fileRev) || 0, Number(viewBtn.dataset.fileCur) || 0);
+        Number(viewBtn.dataset.fileRev) || 0, Number(viewBtn.dataset.fileCur) || 0, viewBtn.dataset.fileHandoff || '');
       const get = ev.target.closest('[data-file-get]');
       const del = ev.target.closest('[data-file-del]');
       if (get) {
@@ -2219,5 +2285,6 @@
   window.SOMA = {
     HANDOFF_SCHEMA, buildHandoff, packageFiles, zip, readSomaJson, compareWithModel, srcInfo,
     somaScene, dxfOf, stlOf, GROUPS, groupOf, meshIslands, clusterBoxes, volumeProfile, shellInfo, polyAreaCentroid, parseStepWire,
+    handoffSignature, fnv8,
   };
 })();

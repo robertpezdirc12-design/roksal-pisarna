@@ -5,6 +5,16 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.87.0 — 29. 11. 2026
+**Paket gre iz pisarne s podpisom — in model se vrne s podpisom. Roksal ve, iz katerega paketa je.**
+
+- **Izhodišče:** paket za namizno SOMA je nosil mere in vire, a ko se je model vrnil, ni bilo nobene zveze med prilogo in paketom, iz katerega je nastala. Ostala je le primerjava geometrije.
+- **Podpis paketa:** `RH-<risba>-R<revizija>-<hash8>`, izpeljan iz **mer in njihovih virov** (FNV-1a), ne iz ure — zato je isti na obeh straneh in ga človek lahko prepiše. Primer: `RH-1-R2-e50572c3`. Sprememba ene mere ali revizije spremeni podpis (preverjeno v testu).
+- **V paketu:** `inputs/roksal.json` dobi polje `signature`, dodan je **`signature.json`** (`roksal.soma-signature/1`), da ga namizna SOMA lahko prepiše v glavo izvoza. Podpis je viden tudi v seznamu paketov v pisarni.
+- **Ob prilogi:** podpis se pošlje s prilogo in shrani (`drawing_files.handoff`; stolpec se doda tudi na obstoječih bazah, aditivno). V seznamu piše **»iz paketa: RH-…«** ali **»iz drugega paketa: RH-…«**; v pogledu na model je pas **»Isti paket«** (zeleno) ali **»Priloga je iz drugega paketa«** (jantarno, z obema podpisoma in nasvetom).
+- **Brez podpisa ni napake:** priloga, priložena brez povezave, je označena »brez podpisa paketa« in ostane veljavna. Neveljaven podpis (napačna oblika) se v bazo ne shrani — preverjeno na strežniku z regexom.
+- **Test `tests/v387.test.js`:** podpis ponovljiv in občutljiv na mero/revizijo; paket vsebuje `signature.json` (tudi v prenesenem .zip); priloga iz istega paketa → »Isti paket«; priloga s tujim podpisom → opozorilo v seznamu in pogledu z obema podpisoma; brez/neveljaven podpis → označeno, ne zavrnjeno; izračun 44 palic · 116 kosov nespremenjen.
+
 ## v3.86.0 — 29. 11. 2026
 **Priloga iz druge revizije se ne skriva več: opozorilo je v seznamu IN ob pogledu na model.**
 

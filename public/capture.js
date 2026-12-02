@@ -804,10 +804,27 @@ function capCollect() {
   const ti = v('cap-title'); if (ti != null) CAP.title = ti;
   const len = v('cap-length'); if (len != null && len !== '') { if (Number(len) !== Number(CAP.length_cm)) CAP.sources.length_cm = 'rocno'; CAP.length_cm = Number(len); }
   const h = v('cap-height'); if (h != null && h !== '') { if (Number(h) !== Number(CAP.height_cm)) CAP.sources.height_cm = 'rocno'; CAP.height_cm = Number(h); }
-  const p = v('cap-post'); if (p != null && p !== '') CAP.post_spacing = Number(p);
-  const bw = v('cap-bw'); if (bw != null && bw !== '') CAP.board_w = Number(bw);
-  const g = v('cap-gap'); if (g != null && g !== '') CAP.board_gap = Number(g);
-  const dir = v('cap-dir'); if (dir) CAP.board_dir = dir;
+  // v3.76: vir zapišemo za VSAKO kritično mero, ne le za dolžino in višino —
+  // pisarna mora videti, kaj je izmerjeno in kaj je samo privzetek programa.
+  // Pravilo: če je vrednost enaka privzetku sistema, vira NE potrdimo (ostane
+  // »privzeto«); če se od privzetka razlikuje, jo je vpisal človek → »rocno«.
+  const sysDef = (CAP_SYS[CAP.system] || CAP_SYS.ograja).def;
+  const srcFor = (key, value, def) => {
+    if (value == null) return;
+    if (String(value) === String(def)) delete CAP.sources[key];
+    else CAP.sources[key] = 'rocno';
+  };
+  const p = v('cap-post');
+  if (p != null && p !== '') { CAP.post_spacing = Number(p); srcFor('post_spacing', CAP.post_spacing, sysDef.post); }
+  const bw = v('cap-bw');
+  if (bw != null && bw !== '') { CAP.board_w = Number(bw); srcFor('board_w', CAP.board_w, sysDef.bw); }
+  const g = v('cap-gap');
+  if (g != null && g !== '') { CAP.board_gap = Number(g); srcFor('board_gap', CAP.board_gap, sysDef.gap); }
+  const dir = v('cap-dir');
+  if (dir) {
+    CAP.board_dir = dir;
+    if (dir === 'vzdolz') delete CAP.sources.board_dir; else CAP.sources.board_dir = 'rocno';
+  }
   const nt = v('cap-notes'); if (nt != null) CAP.notes = nt;
 }
 

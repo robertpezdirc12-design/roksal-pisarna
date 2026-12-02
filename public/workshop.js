@@ -1275,6 +1275,7 @@ function wsSpecHtml(d, m, opt) {
     ] : []),
     ...((m.boardPlan) ? [['Deske po tlorisu', `${num2(m.boardM)} m · ${m.boardPlan.pieces} kosov (${num2(m.boardPlan.areaM2)} m²)`]] : []),
     ['Palic (kupljenih)', `${num(m.barsCount)} kos`],
+    ['Vir mer', (() => { const x = wsMereText(d); return x.text + (x.bad.length ? ` — ni izmerjeno: ${x.bad.join(', ')}` : ''); })()],
     ['Izkoristek', `${num1(m.yieldPct)} %`],
     ['Uporabni ostanki', m.remnantMm ? `${num2(m.remnantMm / 1000)} m (${num(m.remnantCount)} kosov)` : '—'],
     ['Odpadek', `${num1(m.scrapPct)} %`],
@@ -3487,6 +3488,57 @@ function wsMiniSvg(m) {
 }
 
 // ─── v3.13: ali je meritev, iz katere je načrt, preverjena (kontrolna mera)
+// v3.76: vir vsake kritične mere (issue #2, §8 — »nikoli ne izmišljuj gotovosti«).
+// Vir pride iz zajema (teren: `payload.sources`) ali iz risanja (»z risbe«); če ga
+// ni, je mera privzeta in tega ne skrivamo. Ocena (AI) nikoli ne šteje kot mera.
+const WS_SRC_LABEL = {
+  rocno: 'ročni vnos',
+  foto: 's fotografije',
+  'dimenzija na risbi': 'z risbe (dimenzija)',
+  'iz risbe (brez dimenzije)': 'z risbe (brez dimenzije)',
+  privzeto: 'privzeto (ni izmerjeno)',
+  pisarna: 'vpisano v pisarni (brez izmere)',
+  ni_zabelezen: 'vir ni zabeležen',
+  izracun: 'izračunano',
+  ai: 'AI-ocena (ni izmerjeno)',
+  meritev: 'izmerjeno',
+};
+const WS_CRIT_DIMS = [['length_cm', 'dolžina'], ['height_cm', 'višina'], ['post_spacing', 'razmik stebrov'], ['board_w', 'širina deske'], ['board_gap', 'reža med deskami']];
+function wsDimSources(d) {
+  const DATA = (typeof S !== 'undefined' && S.data) || {};
+  const all = DATA.measurements || [];
+  const parseSrc = (x) => {
+    try { return (JSON.parse((x && x.payload) || '{}').sources) || {}; } catch (e) { return {}; }
+  };
+  let mm = all.find((x) => Number(x.id) === Number(d && d.measurement_id)) || null;
+  let viaProject = false;
+  // načrt, ki ni izrecno povezan z izmero, si pomaga z izmero istega naročila —
+  // a le z tisto, ki ima zabeležen vir; sicer bi si izmislili poreklo
+  if (!mm && d && d.project_id) {
+    const cands = all.filter((x) => Number(x.project_id) === Number(d.project_id) && Object.keys(parseSrc(x)).length)
+      .sort((a, b) => Number(b.id) - Number(a.id));
+    if (cands.length) { mm = cands[0]; viaProject = true; }
+  }
+  let src = parseSrc(mm);
+  const rows = WS_CRIT_DIMS.map(([key, label]) => {
+    // brez povezane izmere mere niso izmerjene — tudi če so vpisane v pisarni
+    const raw = src[key] || (mm ? 'ni_zabelezen' : 'pisarna');
+    const text = WS_SRC_LABEL[raw] || raw;
+    return { key, label, src: raw, text, ok: !!src[key] && raw !== 'privzeto' && raw !== 'ai' };
+  });
+  return { measurement: mm, viaProject, rows, critical: rows.filter((r) => r.key === 'length_cm' || r.key === 'height_cm') };
+}
+// ena vrstica za dokumente: kaj je izmerjeno in kaj ni
+function wsMereText(d) {
+  const s = wsDimSources(d);
+  const parts = s.critical.map((c) => `${c.label} — ${c.text}`);
+  const bad = s.critical.filter((c) => !c.ok);
+  const mm = s.measurement;
+  const acc = mm && Number(mm.accuracy_pct) > 0 && mm.checked_at
+    ? `kontrolna mera ±${String(mm.accuracy_pct).replace('.', ',')} % (${String(mm.checked_at).slice(0, 10)})`
+    : 'kontrolna mera ni zabeležena';
+  return { text: parts.join(' · ') + ' · ' + acc, bad: bad.map((b) => b.label), ok: bad.length === 0 };
+}
 function wsAccuracyBadge(d) {
   const mm = (S.data.measurements || []).find((x) => Number(x.id) === Number(d.measurement_id));
   if (!mm) return `<span class="acc-badge acc-none">${d.measurement_id ? 'podatki izmere niso na voljo' : 'brez povezane izmere'}</span>`;
@@ -4189,11 +4241,13 @@ function wsReadyChecks(row, model) {
       !!proj,
       proj ? proj.title : 'Načrt ni povezan z naročilom.',
       'Uredite načrt in v polju »Naročilo« izberite projekt.'),
-    mk('izmera', 'Izmera ali kontrolna mera',
-      meas.length > 0 || Number(d.accuracy_pct) > 0 || !!d.checked_at,
-      meas.length ? `${meas.length} izmer za to naročilo` :
-        (Number(d.accuracy_pct) > 0 ? `kontrolna mera ${Number(d.accuracy_pct).toFixed(1).replace('.', ',')} %` : 'Ni izmere v aplikaciji.'),
-      'Vnesite izmero ali si zapišite, da je bila merjena na papirju (izjema z razlogom).'),
+    mk('izmera', 'Vir mer — mere niso privzete',
+      (() => { const m2 = wsMereText(d); return m2.ok; })(),
+      (() => {
+        const m2 = wsMereText(d);
+        return m2.text + (m2.bad.length ? ` — ni izmerjeno: ${m2.bad.join(', ')}` : '');
+      })(),
+      'Mere vnesite iz zajema na terenu ali jih prepišite iz izmere; privzete vrednosti programa niso meritev. Če je bila merjena na papirju, to zapišite kot izjemo z razlogom.'),
     mk('odseki', 'Vsota odsekov = skupna dolžina',
       (() => {
         let segs = [];
@@ -4600,6 +4654,7 @@ ${(() => {
     ? `meritev: kontrolna mera ±${f1(pct)} % · preverjeno ${esc2(mm.checked_at)}`
     : 'meritev: brez kontrolne mere (odstopanje ni znano) — pred razrezom preveri glavne mere';
 })()}</div>
+${(() => { const x = wsMereText(row); return `<div class="sub" style="${x.bad.length ? 'color:#b45309;font-weight:600' : ''}"><b>Mere:</b> ${esc2(x.text)}${x.bad.length ? ` — <b>ni izmerjeno: ${esc2(x.bad.join(', '))}</b>` : ''}</div>`; })()}
 <div class="sum">
   <div class="kpi"><span>Palic</span><b>${num(model.barsCount)}</b></div>
   <div class="kpi"><span>Kosov</span><b>${num(model.piecesCount)}</b></div>

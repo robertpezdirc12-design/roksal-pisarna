@@ -79,9 +79,12 @@ let browser = null;
     assert.equal(row.snapshot || '', '', 'nova revizija počisti tudi posnetek');
 
     // izmera + izdaja, da so vse točke izpolnjene
+    // v3.76: izmera mora povedati VIR vsake kritične mere — brez vira je mera
+    // »ni zabeležen« in kontrolni seznam je ne šteje kot izmerjeno.
     const meas = (await call('/measurements', token, 'POST', {
       project_id: project.id, title: 'Izmera za žig ' + tag, length_cm: 650, height_cm: 120,
       system: 'ograja', accuracy_pct: 0.8, checked_at: '2026-12-01',
+      payload: JSON.stringify({ dims: { system: 'ograja', length_cm: 650, height_cm: 120 }, sources: { length_cm: 'rocno', height_cm: 'rocno' } }),
     })).data;
     created.measurements.push(meas.id);
     await call('/drawings/' + drawing.id, token, 'PUT', { issued_at: '2026-12-01 10:00:00' });

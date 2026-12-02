@@ -5,6 +5,16 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.76.0 — 29. 11. 2026
+**Vsaka kritična mera pove svoj vir — in privzeta mera ne sprosti izdelave.**
+
+- **Izhodišče:** zajem na terenu je vir beležil le za dolžino in višino (`public/capture.js`), pisarna pa ga ni videla nikjer; kontrolni seznam »Pripravljeno za izdelavo« (`wsReadyChecks`) je preveril samo, ali za naročilo obstaja **kaka** izmera. Načrt s privzetimi merami je bil torej lahko »pripravljen za izdelavo«.
+- **Teren:** zajem zapiše vir za **vsako** kritično mero (dolžina, višina, razmik stebrov, širina deske, reža, smer). Pravilo: vrednost, enaka privzetku sistema, vira **ne** potrdi (ostane »privzeto«); vrednost, ki se od privzetka razlikuje, dobi »ročni vnos«.
+- **Pisarna:** nova vrstica `Vir mer` v pregledu izračuna in `Mere:` na vrhu liste razreza — npr. *»dolžina — ročni vnos · višina — s fotografije · kontrolna mera ±0,9 % (2026-12-01)«*; če mera ni izmerjena, dokument to pove z **»ni izmerjeno: višina«** in v isti barvi kot opozorila.
+- **Blokada:** točka `izmera` na kontrolnem seznamu zdaj zahteva, da imata dolžina in višina **zabeležen vir, ki ni privzetek in ni ocena**. Brez tega načrt ni »pripravljen za izdelavo«; izjema z razlogom ostaja mogoča in se zabeleži (obstoječa pot). Meritev, ki ni izrecno povezana z načrtom, se upošteva, če ima zabeležen vir in pripada istemu naročilu.
+- **Posledica, ki jo je treba vedeti:** načrti, ki so imeli samo privzete ali v pisarni vpisane mere, zdaj **niso več** tiho »pripravljeni« — pokažejo, koliko točk manjka, in zahtevajo izmero ali izjemo z razlogom.
+- **Preverjeno:** nov `tests/v376.test.js` — zabeležen vir šteje (in se izpiše v obeh dokumentih), privzeta višina pomeni »ni pripravljeno« z navedbo, katera mera manjka, izjema brez razloga je zavrnjena, z razlogom se zabeleži, terenski zajem pa v `CAP.sources` zapiše razmik in režo, nespremenjene širine deske pa ne potrdi. `tests/v340.test.js` dopolnjen: njegova izmera zdaj nosi vir. Vsi `v3*` testi ✔ (39), naročilniški sklop 46 ✔ / 0 ✘, rollback ✔, `pg-smoke` 152 ✔ / 0 ✘.
+
 ## v3.75.0 — 29. 11. 2026
 **Zunanji model se na Vercelu prijavi z OIDC žetonom objave — brez ključa v okolju.**
 

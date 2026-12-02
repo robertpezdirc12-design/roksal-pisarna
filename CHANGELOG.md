@@ -5,6 +5,17 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.77.0 — 29. 11. 2026
+**SOMA je dodana stran v pisarni: iz načrta naredi paket za namizno SOMA in primerja, kar ta vrne — Roksal se ne spremeni.**
+
+- **Izhodišče:** SOMA (`Kai-Jungsthoefel/SOMA`, GPL-3.0 + Model Exception) je namizna aplikacija Electron + Python/CadQuery z lastnim MCP strežnikom. Njena doktrina je *»every bridge is a file handoff«* — brez `--http`, brez demona, ki bi ga SOMA zaganjala. V brskalnik je ni mogoče vložiti (namizni runtime ~1 GB, brez peskovnika), zato **integracija ni vključitev kode, ampak izmenjava datotek**.
+- **Dodano (nič obstoječega se ne prestavi ali spremeni):** nova postavka v meniju `SOMA — pomočnik`, pot `#/soma`, drobtinica in `public/soma.js`. Obstaleče strani, izračuni in dokumenti so nedotaknjeni; test `tests/v377.test.js` to preveri na koncu (Delavnica in Nadzorna plošča se odpreta kot prej).
+- **Kaj stran naredi:** za vsak načrt iz seznama pripravi **paket `.zip`** (`roksal-soma-<načrt>-R<rev>.zip`) s `inputs/roksal.json` (shema `roksal.soma/1`: mere z `source`/`confidence`, komponente, pravila iz `wsCompute().rules`, `required_outputs`), `NOTES.md` (človeški povzetek), `AGENTS.md` (navodila za agenta: Roksal ostane vir resnice za količine in razrez, ne spreminjaj rezultatov, SOMA nima peskovnika) in `parts.csv` (kosi iz liste razreza). ZIP se sestavi v brskalniku brez knjižnic (STORE + lasten CRC32), zato dela tudi brez povezave.
+- **Viri mer se preslikajo po pravilih v3.76:** `rocno`/`meritev` → `measured`/`high`, `foto` → `measured`/`low`, `privzeto`/`ni_zabelezen`/`ai` → `assumed`/`low`. Ocena nikoli ne postane meritev; paket v `NOTES.md` in v opozorilu na strani pove, koliko mer je privzetih.
+- **Priložitev rezultata:** druga kartica sprejme `.json`, ki ga SOMA vrne (tolerantno na `parts/items/bom/components`, `dimensions/measures/bbox`), prepozna postavke in jih **primerja** s številkami iz Roksala (kosi, postavke, skupna dolžina). Nič se ne shrani — rezultat je le branje in opozorilo, kjer se številki razlikujeta. Prilaganje STEP/DXF/PDF na načrt pride v naslednji fazi, ko bo dogovorjena oblika datoteke in revizije; stran to pove tudi, če vložiš `.step`.
+- **Licenca:** koda SOMA (TypeScript/Python) se v Roksal **ne prenaša** — GPL-3.0 bi naredila GPL tudi celotno pisarno. Prenese se samo `inputs/roksal.json` in nazaj JSON/STEP/DXF, ki po Model Exception ostanejo uporabnikove.
+- **Preverjeno:** nov `tests/v377.test.js` (SOMA v meniju; paket se prenese in v njem so `inputs/roksal.json`, `NOTES.md`, `AGENTS.md`, `parts.csv`; shema `roksal.soma/1`; mere imajo vir in demo načrti pravilno dobijo `assumed`, ker nimajo zabeležene izmere; uvoz JSON-a prepozna 2 postavki in pokaže primerjavo z obema stolpcema; STEP pove, da prilaganje še ne; Delavnica in Nadzorna plošča delata; brez napak v konzoli).
+
 ## v3.76.0 — 29. 11. 2026
 **Vsaka kritična mera pove svoj vir — in privzeta mera ne sprosti izdelave.**
 

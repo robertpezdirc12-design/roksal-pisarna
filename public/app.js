@@ -12,7 +12,7 @@ const store = {
 };
 
 // ── stanje ───────────────────────────────────────────────────────────────────
-const APP_VERSION = 'v3.76.0';
+const APP_VERSION = 'v3.77.0';
 
 const S = {
   token: store.get('roksal_token') || null,
@@ -782,6 +782,7 @@ const NAV = [
   { key: 'quotes', label: 'Ponudbe', icon: 'file' },
   { key: 'measure', label: 'Izmere', icon: 'ruler' },
   { key: 'workshop', label: 'Delavnica', icon: 'layers' },
+  { key: 'soma', label: 'SOMA — pomočnik', icon: 'wrench' },
   { key: 'potek', label: 'Potek objektov', icon: 'check' },
   { key: 'schedule', label: 'Dobave in montaže', icon: 'truck' },
   { key: 'planer', label: 'Planer', icon: 'calendar' },
@@ -1442,6 +1443,7 @@ const ROUTE_VIEWS = {
   quotes: () => renderListPage(QUOTE_CFG),
   measure: () => (typeof renderMeasure === 'function' ? renderMeasure() : missingModule('measure.js')),
   workshop: () => (typeof renderWorkshop === 'function' ? renderWorkshop() : missingModule('workshop.js')),
+  soma: () => (typeof renderSoma === 'function' ? renderSoma() : missingModule('soma.js')),
   monter: () => (typeof renderMonter === 'function' ? renderMonter() : missingModule('monter.js')),
   potek: () => (typeof renderPotek === 'function' ? renderPotek() : missingModule('workflow.js')),
   schedule: () => renderListPage(SCHEDULE_CFG),
@@ -1458,6 +1460,7 @@ const CRUMBS = {
   dashboard: 'Nadzorna plošča', capture: 'Zajem s terena — fotografija, mere, material, montaža', projects: 'Naročila', clients: 'Kupci', quotes: 'Ponudbe',
   schedule: 'Dobave in montaže', planer: 'Planer — teden in ekipe', margins: 'Čas in marža — ure, stroški, marža', materials: 'Skladišče', orders: 'Naročilnice — dobava materiala', invoices: 'Računi', measure: 'Izmere iz fotografije',
   workshop: 'Delavnica — risbe in razrez',
+  soma: 'SOMA — pomočnik za dele: pripravi paket in primerjaj rezultat',
   potek: 'Potek objektov — osem korakov tehničnega paketa',
   sketch: 'Skica s terena — ročno risanje z orodji, ki vstavljajo',
   monter: 'Način Monter — izberi, vnesi mere, preveri in natisni',

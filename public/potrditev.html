@@ -374,6 +374,12 @@
                 (Number(p.height_cm) / 100).toFixed(1).replace('.', ',') + ' m');
             }
             meta.push((c.boards || 0) + ' desk', (c.joists || 0) + ' nosilcev');
+            // v3.69: stranka vidi tudi padec in obešala — iste številke kot na ponudbi
+            if (c.hangers) meta.push(c.hangers + ' obešal');
+            if (sc.slope && sc.slope.pct > 0) {
+              meta.push('nagib ' + String(sc.slope.pct).replace('.', ',') + ' % (padec '
+                + String(Math.round(sc.slope.dropMm) / 10).replace('.', ',') + ' cm)');
+            }
           } else {
             if (p.length_cm) meta.push('dolžina ' + mm(p.length_cm), 'višina ' + mm(p.height_cm));
             meta.push((c.boards || 0) + ' desk', (c.posts || 0) + ' profilov');

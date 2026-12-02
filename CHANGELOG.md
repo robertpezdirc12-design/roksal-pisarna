@@ -5,6 +5,15 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.69.0 — 29. 11. 2026
+**Obešala so vidna v 3D, javna povezava za stranko pa pokaže padec in obešala. Ni več sirot v modelu.**
+
+- **3D scena — obešala:** napušč dobi **jeklene sponke** pod nosilci (material `steel`, 30 × 30 × 30 mm), postavljene po **istem pravilu kot jih šteje model** (na ≤ 100 cm nosilca, vsaj 2) — za 9,25 m² jih je **45**, kar se ujema s kosovnico in količinami. Sponke ostanejo znotraj tlorisa (mere scene se ne razširijo) in sledijo padeu. `counts.hangers` je v sceni, opomba pove `Obešala so v 3D prikazana kot 45 jeklenih sponk pod nosilci (na ≤ 100 cm).` Terasa ostane brez njih (0).
+- **Javna scena ponudbe (QR za stranko):** `GET /api/public/quote/:token/scene` pošlje `slope { pct, dropMm }` in `counts.hangers`, opis pod 3D pa doda `45 obešal · nagib 2 % (padec 5 cm)` — stranka vidi enake številke kot monter na papirju.
+- **SVG scena (natis/PDF):** obešala so v vektorski sliki (ista geometrija kot na platnu), izhod ostaja determinističen.
+- **Popravek — sirote v modelu:** `scripts/cad-migrate.js` doslej ni čistil konstrukcij izbrisanih risb; take sirote so motile preverjanje zastarelosti (`konstrukcija 8 ni zastarela`). Zdaj migracija sirote odstrani (`· odstranjene sirote: N`) in pusti nedotaknjene konstrukcije brez risbe.
+- **Preverjeno:** nov `tests/v369.test.js` (45 sponk, 3 cm, znotraj tlorisa, sledijo padeu, opomba; terasa 0; SVG determinističen in bogatejši od plošče brez obešal; zasebna in javna scena vrneta nagib 2 % / 50 mm in 45 obešal; opis na javni strani; čiščenje sirot), vsi izdajni testi v338–v369 ✔, rollback ponudbe ✔, `pg-smoke` 152 ✔ / 0 ✘.
+
 ## v3.68.1 — 29. 11. 2026
 **Popravek: montažna shema v tehničnem paketu je za teraso in napušč kazala »undefined / NaN«.**
 

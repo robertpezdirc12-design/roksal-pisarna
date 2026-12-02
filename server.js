@@ -1234,7 +1234,7 @@ async function cadScenePayload(c) {
     system: c.system, rev: Number(c.rev), stale, kind: scene.kind,
     source: 'model',
     params, runs: runs.length,
-    boxes: scene.boxes, counts: scene.counts, extent: scene.extent,
+    boxes: scene.boxes, counts: scene.counts, extent: scene.extent, slope: scene.slope || null,
     note: scene.note, generated_at: new Date().toISOString(),
   };
 }
@@ -2539,7 +2539,7 @@ app.get('/api/public/quote/:token/scene', async (req, res) => {
     res.json({
       ok: true, source: 'model', title: p.title, system: p.system,
       rev: p.rev, stale: p.stale, kind: p.kind,
-      boxes: p.boxes, counts: p.counts, extent: p.extent, note: p.note,
+      boxes: p.boxes, counts: p.counts, extent: p.extent, slope: p.slope, note: p.note,
       params: { length_cm: drawing.length_cm, height_cm: drawing.height_cm, post_spacing: drawing.post_spacing },
     });
   } catch (e) {

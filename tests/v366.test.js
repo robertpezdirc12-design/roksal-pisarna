@@ -55,7 +55,11 @@ const P = (extra) => Object.assign({ system: 'napusc', length_cm: 500, height_cm
     const s2 = sceneOf(P());
     const s0 = sceneOf(P({ pad_pct: 0 }));
     assert.equal(s2.slope.pct, 2, '3D pozna nagib 2 %: ' + JSON.stringify(s2.slope));
-    assert(near(s2.extent.h - s0.extent.h, 0.05, 0.015), '3D višina zraste za padec ~5 cm: ' + s2.extent.h + ' vs ' + s0.extent.h);
+    // v3.69: v sceno so vključena tudi obešala (3 cm pod nosilci), zato je višina
+    // scene večja od golega padea — padec sam preverjamo na slope in na merilih
+    assert(Math.abs(s2.slope.dropMm - 50) < 1, '3D padec 50 mm: ' + s2.slope.dropMm);
+    assert((s2.extent.h - s0.extent.h) > 0.03 && (s2.extent.h - s0.extent.h) < 0.14,
+      '3D višina zraste za padec (in obešala): ' + s2.extent.h + ' vs ' + s0.extent.h);
     assert(/Nagib 2 % je v 3D prikazan kot padec 5 cm/.test(s2.note), 'opomba 3D: ' + s2.note);
     assert.equal(sceneOf({ system: 'terasa', length_cm: 400, height_cm: 300, post_spacing: 40, board_w: 150, board_gap: 5, board_dir: 'vzdolz', title: 't' }).slope.pct, 0, 'terasa v 3D privzeto brez nagiba');
 

@@ -119,6 +119,22 @@ async function migrateOne(drawing, stats) {
   const drawings = await dbq.all('SELECT * FROM drawings ORDER BY id');
   for (const d of drawings) await migrateOne(d, stats);
 
+  // v3.69: počisti konstrukcije, katerih risba je bila izbrisana — prej so
+  // ostale kot sirote in so motile preverjanje zastarelosti (»konstrukcija ni
+  // zastarela«, čeprav risbe ni več). Konstrukcije brez drawing_id (iz skic)
+  // ostanejo nedotaknjene.
+  const orphans = await dbq.all(
+    `SELECT c.id FROM constructions c
+     WHERE c.drawing_id IS NOT NULL
+       AND c.drawing_id NOT IN (SELECT id FROM drawings)`);
+  for (const o of orphans) {
+    await dbq.run('DELETE FROM parts WHERE construction_id=?', o.id);
+    await dbq.run('DELETE FROM runs WHERE construction_id=?', o.id);
+    await dbq.run('DELETE FROM derived WHERE construction_id=?', o.id);
+    await dbq.run('DELETE FROM constructions WHERE id=?', o.id);
+  }
+  if (orphans.length) stats.removed_constructions = orphans.length;
+
   // povzetek: model se mora ujemati z generatorjem (stebri) — če ne, je nekaj narobe
   const check = await dbq.all(
     `SELECT c.id, c.drawing_id, c.title,
@@ -127,6 +143,7 @@ async function migrateOne(drawing, stats) {
      FROM constructions c ORDER BY c.id`);
   console.log(`✓ risb: ${stats.drawings} · konstrukcij novih: ${stats.new_constructions}, posodobljenih: ${stats.updated_constructions}, nespremenjenih: ${stats.same_constructions}`);
   console.log(`✓ elementi: novih ${stats.new_parts}, spremenjenih ${stats.changed_parts}, nespremenjenih ${stats.same_parts}, odstranjenih ${stats.removed_parts}`);
+  if (stats.removed_constructions) console.log(`· odstranjene sirote: ${stats.removed_constructions} (risba je bila izbrisana)`);
   console.log(`· konstrukcije: ${check.length} · stebrov skupaj: ${check.reduce((a, r) => a + Number(r.posts || 0), 0)} · nizov skupaj: ${check.reduce((a, r) => a + Number(r.runs || 0), 0)}`);
   process.exit(0);
 })().catch((e) => { console.error('migracija ni uspela:', e); process.exit(1); });

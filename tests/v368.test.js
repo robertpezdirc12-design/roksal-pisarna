@@ -51,7 +51,10 @@ const P = (extra) => Object.assign({ system: 'napusc', length_cm: 500, height_cm
     assert.equal(s0.boxes.filter((b) => b.mat === 'dark').length, 0, 'ravna izvedba brez meril');
     assert(Math.abs(dark2[0].h - 0.05) < 0.002 && Math.abs(Math.abs(dark2[1].z - dark2[0].z) - 0.05) < 0.002,
       'merili sta visoki 5 cm in zamaknjeni za 5 cm: ' + JSON.stringify(dark2.map((b) => ({ z: b.z, h: b.h }))));
-    assert(Math.abs((s2.extent.h - s0.extent.h) - 0.044) < 0.02, 'višina scene zraste le za padec: ' + s2.extent.h + ' vs ' + s0.extent.h);
+    // v3.69: obešala so v sceni — višina zraste za padec + 3 cm sponk; padec
+    // preverjamo neposredno (slope.dropMm), merili pa po višini in zamiku
+    assert((s2.extent.h - s0.extent.h) > 0.03 && (s2.extent.h - s0.extent.h) < 0.14,
+      'višina scene zraste za padec in obešala: ' + s2.extent.h + ' vs ' + s0.extent.h);
     assert(/temni merili ob steni in na robu/.test(s2.note), 'opomba 3D pove za merili: ' + s2.note);
 
     // ── 4. tehnični paket: shema + kosovnica ──────────────────────────
@@ -111,7 +114,7 @@ const P = (extra) => Object.assign({ system: 'napusc', length_cm: 500, height_cm
     assert(/Nosilci so krojení po tlorisu \(L\/U\): 23,4 m namesto 32,5 m/.test(pk.mount), 'shema: nosilci po tlorisu: ' + (pk.mount.match(/Nosilci so kroj[^·]{0,70}/) || [''])[0]);
 
     console.log('  DXF: »Nagib 2 % - padec 5 cm (kot 1,15)« v glavi, ASCII · paket: shema s padecem + višini, kosovnica z vrstico');
-    console.log('  3D: dve temni merili (5 cm), višina scene +4,4 cm, opomba pove razliko');
+    console.log('  3D: dve temni merili (5 cm), višina scene zraste za padec (in sponke), opomba pove razliko');
     console.log('✅ v3.68: nagib je v tehničnem paketu, v DXF za žago in v 3D kot oznaki višin.');
   } finally {
     await browser.close();

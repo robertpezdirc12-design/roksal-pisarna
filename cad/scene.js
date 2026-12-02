@@ -36,7 +36,7 @@ function piecesOf(bars, key) {
 
 function boxesForFence(fm) {
   const boxes = [];
-  const counts = { posts: 0, rails: 0, boards: 0, joists: 0 };
+  const counts = { posts: 0, rails: 0, boards: 0, joists: 0, hangers: 0 };
   const H = Number(fm.Hmm) || 0;
   const post = Number(fm.post) || 68;
   const topRail = Number(fm.topRail) || 60;
@@ -175,6 +175,36 @@ function boxesForDeck(fm) {
     });
   }
 
+  // v3.69: OBEŠALA pri napušču — vidni kosi. Postavljena so po istem pravilu
+  // kot jih šteje model (na ≤ 100 cm vsakega nosilca, vsaj 2), zato se število
+  // v 3D ujema s kosovnico; sponke visijo pod nosilcem in so vidne od spodaj.
+  const pad2 = (!vertical && fm.slope && Number(fm.slope.pct) > 0) ? Number(fm.slope.pct) : 0;
+  const hangerSpots = [];
+  if (!vertical && fm.hangers && Number(fm.hangers.qty) > 0) {
+    const hookW = 0.03;
+    const hooks = (xM, a, b) => {
+      const lenCm = Math.max(0, b - a);
+      if (lenCm < 1) return;
+      const n = Math.max(2, Math.ceil(lenCm / 100) + 1);
+      for (let i = 0; i < n; i++) {
+        const yCm = a + (lenCm * i) / (n - 1);
+        hangerSpots.push({ x: xM, y: yCm * 10 / 1000, z: -jH / 1000 - 0.03, hookW });
+      }
+    };
+    if (hasOutline) {
+      jPlan.positions.forEach((pos) => (pos.runs || []).forEach(([a, b]) => hooks((pos.at * 10) / 1000, a, b)));
+    } else {
+      joists.forEach((j) => hooks((Number(j.x) || 0) / 1000, 0, D / 10));
+    }
+    hangerSpots.forEach((h) => {
+      // sponka ostane znotraj tlorisa (sicer bi razširila mere scene)
+      const xm = Math.min(Math.max(h.x, h.hookW / 2), W / 1000 - h.hookW / 2);
+      const ym = Math.min(Math.max(h.y, 0), D / 1000 - h.hookW);
+      const z = h.z - (pad2 / 100) * (ym + h.hookW / 2);
+      boxes.push({ x: xm - h.hookW / 2, y: ym, z, w: h.hookW, d: h.hookW, h: 0.03, mat: 'steel' });
+    });
+  }
+
   if (hasOutline && bPlan && Array.isArray(bPlan.rows)) {
     bPlan.rows.forEach((row) => {
       const y = Number(row.y || 0) / 100;   // cm → m (v3.64: prej /1000, vrste so se zlepile)
@@ -241,6 +271,7 @@ function boxesForDeck(fm) {
     }
   }
 
+  counts.hangers = hangerSpots.length;
   return { boxes, counts, multi: false, outline: hasOutline,
     slope: { pct: pad, dropMm: Math.round((pad / 100) * (D || 0) * 10) / 10 } };
 }
@@ -267,6 +298,9 @@ function sceneOf(params) {
   if (built.multi) notes.push('Nizi so postavljeni v ravno vrsto — kota med nizi risba še ne hrani.');
   if (fm && (fm.kind !== 'fence')) notes.push('Višina nosilca v 3D je 100 mm (v risbi je podkonstrukcija označena, ne merjena).');
   // v3.66: nagib napušča je v 3D prikazan s padec (striženje kosov)
+  if (built.counts && built.counts.hangers) {
+    notes.push(`Obešala so v 3D prikazana kot ${built.counts.hangers} jeklenih sponk pod nosilci (na ≤ 100 cm).`);
+  }
   if (built.slope && built.slope.pct > 0) {
     notes.push(`Nagib ${String(built.slope.pct).replace('.', ',')} % je v 3D prikazan kot padec ${String(Math.round(built.slope.dropMm) / 10).replace('.', ',')} cm proti prostemu robu; temni merili ob steni in na robu kažeta razliko.`);
   }

@@ -5,6 +5,16 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.96.0 — 3. 12. 2026
+**Iteracija 3 · temelj materiala in pritrdil: kartice V1–V7 brez povezave, revija kataloga, rezervacije in poraba (B12–B15, temelj na demo semenu).**
+
+- **B13 · kartica pritrdil:** `fastener-cards.js` zbranih sedem pravil V1–V7 (kje, kateri vijak, razmak, sveder, kratko navodilo). Modul deluje brez omrežja in je v samostojni različici; Način Monter ga uporabi pred lokalnimi konstantami.
+- **B12 · revija kataloga:** `catalog-audit.js` poveže izračun profilov (BOM) z materiali zaloge: manjkajoča vezava profila na SKU (napaka), palica z enoto `kos` (opozorilo), zaloga pod minimumom, podvojena šifra. Pravi cenik dobavitelja se vnese pozneje; modul preverja skladnost.
+- **B14 · rezervacija za termin:** nova tabela `material_reservations`; `GET/POST /api/reservations` z idempotentnim `request_key`; prosta zaloga = stanje − aktivne rezervacije; 409, če zaloga ne pokrije količine.
+- **B15 · poraba ob montaži:** `POST /:id/consume` zmanjša zalogo prek pogojnega UPDATE in vpiše `stock_adjustments` (ključ `…-poraba`); `POST /:id/release` rezervacijo sprosti brez spreminjanja zaloge.
+- **Pravice:** branje rezervacij: admin, prodaja, monter; pisanje: admin, prodaja. Cene računovodstva niso vklopljene.
+- **Testi:** `tests/iter3-fasteners.test.js`, `iter3-catalog.test.js`, `iter3-reserve.test.js` (`npm run test:iter3`); Iteracija 1 in 2 ostata zeleni; `node --check` čez vse spremenjene datoteke.
+
 ## v3.95.0 — 3. 12. 2026
 **Iteracija 2 · brez signala: čakalna vrsta za zajeme in izmere, dokazna fotografija z žigom, kontrolne meje montaže (B08–B11).**
 

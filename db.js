@@ -411,6 +411,23 @@ CREATE TABLE IF NOT EXISTS stock_adjustments (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- Iteracija 3 (B14/B15): rezervacija materiala za termin in poraba ob montaži.
+-- request_key je idempotentni ključ; statusi: rezervirano, izdano, porabljeno, sproščeno.
+CREATE TABLE IF NOT EXISTS material_reservations (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  request_key TEXT NOT NULL UNIQUE,
+  schedule_id INTEGER REFERENCES schedule(id) ON DELETE SET NULL,
+  project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
+  material_id INTEGER NOT NULL REFERENCES materials(id) ON DELETE CASCADE,
+  qty REAL NOT NULL,
+  unit TEXT DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'rezervirano',
+  created_by TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  consumed_at TEXT DEFAULT '',
+  note TEXT DEFAULT ''
+);
+
 -- v3.28: shrani in nadaljuj — monterjevo delo s kodo, ki jo vpiše pisarna
 CREATE TABLE IF NOT EXISTS monter_resume (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

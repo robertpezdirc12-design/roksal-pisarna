@@ -9,6 +9,9 @@ const settings = require('./settings');
 // Iteracija 1: čista logika kakovosti mer (enaka v brskalniku in na strežniku)
 let MQ = null;
 try { MQ = require('./public/measure-quality.js'); } catch (e) { MQ = null; }
+// Iteracija 3: čista logika rezervacij (enaka pravila v brskalniku in na strežniku)
+let RSV = null;
+try { RSV = require('./public/reserve-plan.js'); } catch (e) { RSV = null; }
 
 // ── dostop do baze (počaka — deluje enako s SQLite in s PostgreSQL/Neon) ────
 const dbq = {
@@ -898,6 +901,7 @@ const POLICY = {
   activity:       { read: ['admin', 'prodaja', 'racunovodja', 'monter'], write: [] },
   material_returns: { read: ['admin', 'prodaja', 'racunovodja', 'monter'], write: ['admin', 'prodaja', 'monter'] },
   warranty_claims:  { read: ['admin', 'prodaja', 'racunovodja', 'monter'], write: ['admin', 'prodaja', 'monter'] },
+  reservations:   { read: ['admin', 'prodaja', 'monter'], write: ['admin', 'prodaja'] },
 };
 
 // monter sme zalogo popraviti, ne pa ustvarjati ali brisati materialov
@@ -3523,6 +3527,103 @@ app.post('/api/materials/:id/adjust', auth, guard('materials', 'write'), async (
       return material;
     });
     res.json((await scopeRows('materials', [row], req))[0]);
+  } catch (err) { if (err.status) return res.status(err.status).json({ error: err.message }); throw err; }
+});
+
+// ── Iteracija 3 (B14/B15): rezervacija materiala za termin in poraba ob montaži ──
+const RSV_ACTIVE = ["'rezervirano'", "'izdano'"].join(',');
+
+app.get('/api/reservations', auth, guard('reservations', 'read'), async (req, res) => {
+  let rows;
+  if (req.query.schedule_id) {
+    rows = await dbq.all(`SELECT r.*, m.name AS material_name, m.unit AS material_unit
+      FROM material_reservations r LEFT JOIN materials m ON m.id = r.material_id
+      WHERE r.schedule_id = ? ORDER BY r.id DESC`, Number(req.query.schedule_id));
+  } else {
+    rows = await dbq.all(`SELECT r.*, m.name AS material_name, m.unit AS material_unit
+      FROM material_reservations r LEFT JOIN materials m ON m.id = r.material_id
+      ORDER BY r.id DESC`);
+  }
+  if (req.user.role === 'monter') {
+    const mine = await dbq.all('SELECT id FROM schedule WHERE LOWER(crew) LIKE ?', `%${String(req.user.name || '').toLowerCase()}%`);
+    const ids = new Set(mine.map((r) => Number(r.id)));
+    rows = rows.filter((r) => ids.has(Number(r.schedule_id)));
+  }
+  res.json(rows);
+});
+
+app.post('/api/reservations', auth, guard('reservations', 'write'), async (req, res) => {
+  const b = req.body || {};
+  const materialId = Number(b.material_id);
+  const qty = Number(b.qty);
+  if (!Number.isSafeInteger(materialId) || materialId <= 0) return res.status(400).json({ error: 'Izberite material iz zaloge.' });
+  if (!Number.isFinite(qty) || qty <= 0) return res.status(400).json({ error: 'Količina mora biti pozitivna.' });
+  const material = await dbq.get('SELECT * FROM materials WHERE id=?', materialId);
+  if (!material) return res.status(404).json({ error: 'Material ni najden.' });
+  const key = (typeof b.request_key === 'string' && /^[A-Za-z0-9_-]{16,100}$/.test(b.request_key))
+    ? b.request_key
+    : (RSV ? RSV.reserveKey('rsv', b.schedule_id, materialId, qty) : 'rsv-' + Date.now());
+  const agg = await dbq.all(`SELECT material_id, SUM(qty) AS qty FROM material_reservations WHERE status IN (${RSV_ACTIVE}) GROUP BY material_id`);
+  const reserved = (agg.find((r) => Number(r.material_id) === materialId) || {}).qty || 0;
+  const check = RSV ? RSV.canReserve(material.stock, reserved, qty) : { ok: (material.stock || 0) - reserved >= qty, free: (material.stock || 0) - reserved };
+  if (!check.ok) return res.status(409).json({ error: check.reason || 'Zaloga ne pokrije rezervacije.', available: check.free });
+
+  try {
+    const out = await db.transactionSteps(function* () {
+      const ins = yield {
+        sql: `INSERT INTO material_reservations (request_key,schedule_id,project_id,material_id,qty,unit,status,created_by,note)
+              VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT (request_key) DO NOTHING`,
+        args: [key, b.schedule_id || null, b.project_id || null, materialId, qty, material.unit || '',
+          (RSV && RSV.STATUS.RESERVED) || 'rezervirano', req.user.name || '', b.note || ''], method: 'run',
+      };
+      if (!ins.changes) {
+        const prior = yield { sql: 'SELECT * FROM material_reservations WHERE request_key=?', args: [key] };
+        return { cached: true, row: prior };
+      }
+      const row = yield { sql: 'SELECT * FROM material_reservations WHERE request_key=?', args: [key] };
+      yield { sql: 'INSERT INTO activity (user_name,text) VALUES (?,?)', args: [req.user.name || '', `rezervacija ${qty} ${material.unit || ''} → ${material.name}`], method: 'run' };
+      return { cached: false, row };
+    });
+    res.json(out.row);
+  } catch (err) { if (err.status) return res.status(err.status).json({ error: err.message }); throw err; }
+});
+
+app.post('/api/reservations/:id/release', auth, guard('reservations', 'write'), async (req, res) => {
+  const id = Number(req.params.id);
+  try {
+    const row = await db.transactionSteps(function* () {
+      const current = yield { sql: 'SELECT * FROM material_reservations WHERE id=?', args: [id] };
+      if (!current) throw Object.assign(new Error('Rezervacija ni najdena.'), { status: 404 });
+      if (current.status === (RSV && RSV.STATUS.CONSUMED)) throw Object.assign(new Error('Porabljene rezervacije ni mogoče sprostiti.'), { status: 409 });
+      yield { sql: "UPDATE material_reservations SET status='sproščeno' WHERE id=?", args: [id], method: 'run' };
+      yield { sql: 'INSERT INTO activity (user_name,text) VALUES (?,?)', args: [req.user.name || '', `sproščena rezervacija #${id}`], method: 'run' };
+      return yield { sql: 'SELECT * FROM material_reservations WHERE id=?', args: [id] };
+    });
+    res.json(row);
+  } catch (err) { if (err.status) return res.status(err.status).json({ error: err.message }); throw err; }
+});
+
+app.post('/api/reservations/:id/consume', auth, guard('reservations', 'write'), async (req, res) => {
+  const id = Number(req.params.id);
+  try {
+    const out = await db.transactionSteps(function* () {
+      const current = yield { sql: 'SELECT * FROM material_reservations WHERE id=?', args: [id] };
+      if (!current) throw Object.assign(new Error('Rezervacija ni najdena.'), { status: 404 });
+      if (current.status === (RSV && RSV.STATUS.CONSUMED)) return { cached: true, row: current };
+      const delta = RSV ? RSV.stockDelta(current, 'consume') : -(Number(current.qty) || 0);
+      const change = yield { sql: 'UPDATE materials SET stock=stock+? WHERE id=? AND stock+?>=0', args: [delta, current.material_id, delta], method: 'run' };
+      if (!change.changes) throw Object.assign(new Error('Poraba bi povzročila negativno zalogo. Preverite stanje materiala.'), { status: 409 });
+      const adjustKey = current.request_key + '-poraba';
+      yield {
+        sql: `INSERT INTO stock_adjustments (request_key,material_id,user_id,user_name,delta)
+              VALUES (?,?,?,?,?) ON CONFLICT (request_key) DO NOTHING`,
+        args: [adjustKey, current.material_id, req.user.id || null, req.user.name || '', delta], method: 'run',
+      };
+      yield { sql: "UPDATE material_reservations SET status='porabljeno', consumed_at=datetime('now') WHERE id=?", args: [id], method: 'run' };
+      yield { sql: 'INSERT INTO activity (user_name,text) VALUES (?,?)', args: [req.user.name || '', `poraba rezervacije #${id} (${Math.abs(delta)} kos enote)`], method: 'run' };
+      return { cached: false, row: yield { sql: 'SELECT * FROM material_reservations WHERE id=?', args: [id] } };
+    });
+    res.json(out.row);
   } catch (err) { if (err.status) return res.status(err.status).json({ error: err.message }); throw err; }
 });
 

@@ -271,8 +271,11 @@ function moStep3() {
         <div class="card-head" style="margin-top:14px"><h3>Pritrdila — pokaži mi</h3><span class="muted">klikni vrstico</span></div>
         <div class="mo-fxlist">
           ${fx.length ? fx.map((f) => {
-            const def = wsFx(f.k);
+            const def = (typeof FAS !== 'undefined' && FAS.get(f.k))
+              ? { ...wsFx(f.k), where: FAS.get(f.k).where, step: FAS.get(f.k).step, drill: FAS.get(f.k).drill }
+              : wsFx(f.k);
             const open = MO.fx === f.k;
+            const tipText = (typeof FAS !== 'undefined' && FAS.tip(f.k)) || MO_TIP[f.k] || '';
             return `<div class="mo-fxrow ${open ? 'open' : ''}">
               <button class="mo-fxbtn" data-fx="${f.k}">
                 <span class="code">${def.code}</span>
@@ -285,7 +288,7 @@ function moStep3() {
                   <p><b>Kje:</b> ${esc(def.where)}</p>
                   <p><b>Razmak:</b> ${esc(def.step)}</p>
                   <p><b>Sveder:</b> ${esc(def.drill)}</p>
-                  <p>${esc(MO_TIP[f.k] || '')}</p>
+                  <p>${esc(tipText)}</p>
                 </div>
                 <div class="mo-fxdraw"><svg viewBox="0 0 214 124" width="214" height="124" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Detajl pritrditve">${wsDetailA(0, 0, 210, 120, m)}</svg></div>
               </div>` : ''}

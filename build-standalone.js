@@ -43,6 +43,9 @@ const offlineq = read('offline-queue.js');
 const offrules = read('offline-rules.js');
 const evphoto = read('evidence-photo.js');
 const fieldchecks = read('field-checks.js');
+const fascards = read('fastener-cards.js');
+const catalogaudit = read('catalog-audit.js');
+const reserveplan = read('reserve-plan.js');
 
 const html = `<!DOCTYPE html>
 <html lang="sl">
@@ -100,8 +103,11 @@ ${ordersjs}
 ${accountingjs}
 ${evphoto}
 ${fieldchecks}
+${catalogaudit}
+${reserveplan}
 ${capturejs}
 ${sketchjs}
+${fascards}
 ${monterjs}
 ${formsjs}
 ${montazajs}

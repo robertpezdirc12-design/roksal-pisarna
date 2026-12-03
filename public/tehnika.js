@@ -212,6 +212,34 @@
     };
   }
 
+  /* v3.92: »kaj pomaga« — iste preverbe, a z eno spremembo naenkrat. Pisarna po
+     »145 % meje« vpraša: kaj naj naredim, da 120 cm zdrži? Variante so računske,
+     ne ponudba: cena ostane v ponudbi, tu je le meja in katera preverba jo da. */
+  function variants(d, m, sections, over) {
+    const sec = sections || {};
+    const post = sec.post || { w: 68, h: 68 };
+    const rail = sec.rail || { w: 45, h: 55 };
+    const base = maxSpacing(d, m, sections, over);
+    const list = [
+      { key: 'osnova', label: 'Kot v načrtu', changes: [], over: {}, sections },
+      { key: 'sidra3', label: '3 sidra na steber', changes: ['3 namesto 2 sider'], over: { anchorsPerPost: 3 }, sections },
+      { key: 'sidro12', label: 'Močnejše sidro', changes: ['12 kN namesto 6 kN'], over: { anchorDov: 12 }, sections },
+      { key: 'steber80', label: 'Debelejši steber', changes: [post.w + '×' + post.h + ' → 80×80 mm'], over: {}, sections: Object.assign({}, sec, { post: { w: 80, h: 80, assumed: true } }) },
+      { key: 'letva60', label: 'Močnejša letva', changes: [Math.max(rail.w, rail.h) + ' → 60 mm višine'], over: {}, sections: Object.assign({}, sec, { rail: { w: Math.min(rail.w, rail.h), h: 60, assumed: true } }) },
+      { key: 'sidra-povecana', label: '3 sidra + močnejše', changes: ['3 sidra po 12 kN'], over: { anchorsPerPost: 3, anchorDov: 12 }, sections },
+    ];
+    const items = list.map((v) => {
+      const r = maxSpacing(d, m, v.sections, Object.assign({}, over || {}, v.over));
+      return {
+        key: v.key, label: v.label, changes: v.changes,
+        s_max_cm: r.s_max_cm, governing: r.governing.label,
+        ok: r.ok, pct: r.pct,
+      };
+    });
+    const fixes = items.filter((i) => i.key !== 'osnova' && i.ok);
+    return { applicable: base.applicable, why: base.why, current_cm: base.current_cm, base, items, fixes: fixes.map((f) => f.key), anyFix: fixes.length > 0 };
+  }
+
   function assumptions(o) {
     return [
       ['Referenčna hitrost vetra', o.vRef + ' m/s'],
@@ -224,7 +252,7 @@
     ];
   }
 
-  const API = { DEFAULTS, options, compute, maxSpacing, assumptions, windPressure, applicability };
+  const API = { DEFAULTS, options, compute, maxSpacing, variants, assumptions, windPressure, applicability };
   if (typeof window !== 'undefined') window.TEHNIKA = API;
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })();

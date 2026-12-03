@@ -5,6 +5,22 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.92.0 — 3. 12. 2026
+**»Kaj pomaga«: pri razmiku, ki ne zdrži, variante z eno spremembo — in poštena sodba, kaj ne pomaga.**
+
+- **Izhodišče:** v3.91 pove »83 cm je meja, načrt ima 120 cm«. Pisarna pa vpraša: *kaj naj naredim?*
+- **Zdaj:** `TEHNIKA.variants()` preračuna iste preverbe z **eno spremembo naenkrat** (razmik ostane iz načrta):
+  - kot v načrtu **83 cm** — ne zadostuje;
+  - **3 sidra na steber 124 cm** — zadostuje;
+  - **močnejše sidro (6 → 12 kN) 127 cm** — zadostuje, a mejo prevzame **steber**;
+  - **steber 80×80 mm 97 cm** — **še vedno premalo**, ker sidro ostane merodajno;
+  - **močnejša letva (55 → 60 mm) 83 cm** — **ne premakne nič**, ker sidro omejuje, ne letva;
+  - 3 sidra + močnejše 127 cm — zadostuje.
+- **Poštena sodba:** tabela pove »zadostuje« / »še vedno premalo« in zakaj (merodajna preverba). Če nobena varianta ne doseže razmika, UI to pove in predlaga **zmanjšanje razmika**.
+- **Meja ostaja meja:** variante so **računske, ne ponudba** — cena (3042,80 €), razrez (44 palic / 116 kosov / 638 kg) in podpis paketa se **ne spremenijo** (test to zahteva). Katera rešitev je prava, odločita statik in ponudba.
+- **Blok se prikaže le, ko je načrt res nad mejo** (pri 80 cm ga ni); za fasado in teraso ga ni (ni merodajno).
+- **Zapis v paketu:** `inputs/tehnika.json` dobi `variants` (`items` s `s_max_cm`, `governing`, `ok`, `any_fix`, opozorilo »ne ponudba«). V variantah **ni polja za ceno**.
+
 ## v3.91.0 — 29. 11. 2026
 **Največji razmik stebrov: iz preverb (v3.88) izračunana meja razmika — in katera preverba jo določi.**
 

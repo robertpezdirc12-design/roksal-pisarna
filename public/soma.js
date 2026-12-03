@@ -315,6 +315,18 @@
           note: 'Meja po istem modelu in istih predpostavkah (†). Ni priporočilo za gradnjo; potrdi pri statiku.',
         };
       })(),
+      // v3.92: računske variante (ena sprememba naenkrat) — ne cena, le meja
+      variants: (() => {
+        const vr = (typeof TEHNIKA !== 'undefined' && TEHNIKA.variants) ? TEHNIKA.variants(d, m, sections, over) : null;
+        if (!vr) return null;
+        return {
+          applicable: vr.applicable,
+          current_cm: vr.current_cm,
+          any_fix: vr.anyFix,
+          items: vr.items.map((i) => ({ key: i.key, label: i.label, changes: i.changes, s_max_cm: i.s_max_cm, governing: i.governing, ok: i.ok })),
+          note: 'Računske variante, ne ponudba: cena in dobavljivost se tu ne izračunata.',
+        };
+      })(),
     };
   }
 
@@ -2063,12 +2075,14 @@
       const out = (typeof TEHNIKA !== 'undefined') ? TEHNIKA.compute(d, m, sections, TEH) : null;
       // v3.91: inverz — največji razmik stebrov, pri katerem preverbe še zdrže
       const max = (typeof TEHNIKA !== 'undefined' && TEHNIKA.maxSpacing) ? TEHNIKA.maxSpacing(d, m, sections, TEH) : null;
-      return { d, m, out, max };
+      // v3.92: kaj pomaga pri razmiku iz načrta (računske variante, ne ponudba)
+      const vars = (typeof TEHNIKA !== 'undefined' && TEHNIKA.variants) ? TEHNIKA.variants(d, m, sections, TEH) : null;
+      return { d, m, out, max, vars };
     }
 
     function renderTehnika() {
       if (!elTeh) return;
-      const { out, max } = tehnikaData();
+      const { out, max, vars } = tehnikaData();
       if (!out) { elTeh.innerHTML = '<p class="sub">Tehničnega pregleda ni mogoče izračunati.</p>'; return; }
       const f = (v) => (Math.round(Number(v) * 10) / 10).toString().replace('.', ',');
       elTeh.innerHTML = `
@@ -2109,6 +2123,22 @@
           </div>
           ${max.ok ? '' : `<p class="sub" style="margin-top:6px;color:#92400e">Razmik v načrtu je večji od te meje — bodisi zmanjšaj razmik, ojačaj profil ali predvidi več sider. <b>Končno odločitev potrdi statik.</b></p>`}
           <p class="sub" style="margin-top:6px">Meja velja ob zapisanih predpostavkah (†) in <b>ni priporočilo za gradnjo</b>; izračunana je po istem modelu kot tabela zgoraj. Ne vpliva na ceno, razrez ali risbo.</p>
+        </div>` : ''}
+        ${(vars && vars.applicable && max && !max.ok) ? `
+        <div style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px">
+          <div class="sub">Kaj pomaga pri razmiku <b>${n(vars.current_cm)} cm</b> — ena sprememba naenkrat</div>
+          <table class="tbl" style="margin-top:6px">
+            <thead><tr><th>Varianta</th><th class="num">Meja</th><th class="num">Sodba</th></tr></thead>
+            <tbody>${vars.items.map((v) => `<tr>
+              <td>${v.key === 'osnova' ? '<b>' + e(v.label) + '</b>' : e(v.label)}<div class="sub">${e(v.changes.join(' · '))}${v.key === 'osnova' ? '' : ' · merodajno: ' + e(v.governing)}</div></td>
+              <td class="num"><b>${n(v.s_max_cm)}</b> cm</td>
+              <td class="num"><span class="badge ${v.ok ? 'b-green' : 'b-gray'}">${v.key === 'osnova' ? (v.ok ? 'zadostuje' : 'ne zadostuje') : v.ok ? 'zadostuje' : 'še vedno premalo'}</span></td>
+            </tr>`).join('')}</tbody>
+          </table>
+          ${vars.anyFix
+            ? `<p class="sub" style="margin-top:6px">Zadostuje: <b>${vars.items.filter((v) => v.key !== 'osnova' && v.ok).map((v) => e(v.label)).join(' · ')}</b>. Katera rešitev je prava, je odločitev <b>statika in ponudbe</b> — tu je le meja.</p>`
+            : `<p class="sub" style="margin-top:6px;color:#92400e">Nobena od teh računskih variant ne doseže razmika iz načrta — <b>zmanjšaj razmik</b> ali poišči drugo rešitev s statikom.</p>`}
+          <p class="sub" style="margin-top:6px">Variante so <b>računske</b> in ne ponudba: cena, dobavljivost in razrez se tu ne izračunajo. Material in pritrdila potrdi dobavitelj (†), rešitev statik.</p>
         </div>` : ''}
         <details style="margin-top:10px"><summary class="sub" style="cursor:pointer">Predpostavke († — potrdi pri dobavitelju / statiku)</summary>
           <div class="sub" style="margin-top:6px">${(typeof TEHNIKA !== 'undefined' ? TEHNIKA.assumptions(out.opts) : []).map(([k, v]) => `${e(k)}: <b>${e(v)}</b>`).join(' · ')}</div>

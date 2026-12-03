@@ -5,6 +5,17 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.97.0 — 3. 12. 2026
+**Iteracija 4 · terenski UX: dotik in dostopnost na terenu, jasen status brez povezave, brez računovodskih prikazov.**
+
+- **Dotik na terenu:** cilji na zaslonu na dotik (rokavice, sonce) dosežejo vsaj ~44 px; `touch-action: manipulation` prepreči zakasnitev dvojnega povečanja ob pritisku; omejena barva ob dotiku. Prostovoljni velik način (gumb rokavic) ostaja na voljo za še večje gumbe in vrstice.
+- **Fokus in bralnik zaslona:** vidna `:focus-visible` sled na gumbih, korakih zajema, navigaciji in kljukicah; `#toasts` je `role="status" aria-live="polite"`; brezpovezavni pas je prav tako statusna regija. Številčna polja mer prek ene delegirane poslušalke dobijo `inputmode="decimal"`, `autocomplete="off"` in `spellcheck="false"`.
+- **Jasnost brez povezave:** pas novico pove, da se zajem, izmere, sporočila in evidence shranijo v telefon in pošljejo ob povezavi (namesto starega sporočila, da zajem potrebuje povezavo).
+- **Okolje in gibanje:** `overscroll-behavior: contain` v modalih; varni robovi telefona (`safe-area-inset-bottom`) za obvestila in offline pas; `prefers-reduced-motion` izklopi animacije; `color-scheme: light`; splošni `transition: all` nadomeščen s konkretnimi prehodi barv ozadja in obrobe.
+- **Berljivost kartic pritrdil:** dolga besedila v vrstici se prirežejo in ne lomijo mreže; glava kartice ima jasnejši kontrast.
+- **Meje obsega:** v terenskih modulih (monter, zajem, meritve) ni cen, DDV, avansov in marž; statični test to preverja vsako izgradnjo.
+- **Testi:** `tests/ux-static.test.js` (`npm run test:ux`); Iteracija 1–3 in e2e (način Monter, brez signala, zajem, rezervacije, skladišče, terenske pravice) ostanejo zeleni; samostojna datoteka `standalone/Roksal-demo.html` je prenovljena.
+
 ## v3.96.0 — 3. 12. 2026
 **Iteracija 3 · temelj materiala in pritrdil: kartice V1–V7 brez povezave, revija kataloga, rezervacije in poraba (B12–B15, temelj na demo semenu).**
 

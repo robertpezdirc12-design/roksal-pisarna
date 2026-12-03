@@ -12,7 +12,7 @@ const store = {
 };
 
 // ── stanje ───────────────────────────────────────────────────────────────────
-const APP_VERSION = 'v3.96.0';
+const APP_VERSION = 'v3.97.0';
 
 const S = {
   token: store.get('roksal_token') || null,
@@ -841,9 +841,9 @@ function buildShell() {
     </aside>
 
     <div class="main">
-      <div id="offline-bar" class="offline-bar hidden">
-        ${icon('alert', 16)} <b>Ni povezave s pisarno.</b>
-        <span>Sporočilo in evidenco je mogoče shraniti v čakalno vrsto, če lokalna shramba deluje. Zajem in meritve potrebujejo povezavo.</span>
+      <div id="offline-bar" class="offline-bar hidden" role="status" aria-live="polite">
+        ${icon('alert', 16)} <b>Brez povezave s pisarno.</b>
+        <span>Zajem, izmere, sporočila in evidence se shranijo v telefon in pošljejo ob povezavi.</span>
         <span id="offline-q" class="outbox-chip hidden"></span>
         <button id="offline-q-btn" class="btn btn-ghost btn-sm hidden" type="button">${icon('send', 14)} Pošlji zdaj</button>
       </div>
@@ -885,6 +885,15 @@ function buildShell() {
   };
   touchBtn?.addEventListener('click', () => applyTouch(!document.body.classList.contains('touch-big')));
   try { if (localStorage.getItem('roksal.touchbig') === '1') applyTouch(true); } catch (e) { /* nič */ }
+  // Terenska številčna polja: na dotiku decimalna tipkovnica, brez upravitelja gesel
+  document.addEventListener('focusin', (e) => {
+    const el = e.target;
+    if (el && el.matches && el.matches('input[type="number"]')) {
+      if (!el.hasAttribute('inputmode')) el.setAttribute('inputmode', 'decimal');
+      el.setAttribute('autocomplete', 'off');
+      el.setAttribute('spellcheck', 'false');
+    }
+  });
   document.getElementById('side-stanje')?.addEventListener('click', () => openStanjeModal());
   document.getElementById('side-cta')?.addEventListener('click', () => {
     location.hash = '#/quotes';

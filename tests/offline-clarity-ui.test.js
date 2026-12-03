@@ -37,7 +37,7 @@ const BASE = process.env.BASE || 'http://127.0.0.1:3000';
   assert.match(await page.locator('.modal').innerText(), /Čakalna vrsta je prazna/);
   await page.locator('.modal [data-close]').first().click();
   await page.evaluate(() => setConnection(false));
-  assert.match(await page.locator('#offline-bar').innerText(), /Zajem in meritve potrebujejo povezavo/);
+  assert.match(await page.locator('#offline-bar').innerText(), /shranijo v telefon in pošljejo ob povezavi/);
   assert.deepEqual(errors, []);
   await context.close(); await browser.close();
   console.log('✅ Čakalna vrsta: pošteno prazno stanje, lokalna tveganja, potrditev zavržka in opozorilo o povezavi.');

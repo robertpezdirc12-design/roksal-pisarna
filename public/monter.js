@@ -2,7 +2,7 @@
    Vodeni meritev v treh korakih za nekoga, ki ni računalničar:
      1. Izberi sistem (velike kartice)   →   2. Vnesi mere (velika polja +/–)
      3. Preveri (kljukice + »pokaži mi«)  →   natisni / shrani / kopiraj.
-   Vse številke (kosi, palice, pritrdila, masa, cena) se izračunajo sproti iz
+   Vse številke (kosi, palice, pritrdila, masa in količine) se izračunajo sproti iz
    istega modela kot delavniška risba — monter in pisarna imata iste številke.  */
 
 const MO = {

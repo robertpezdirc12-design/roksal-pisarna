@@ -2066,7 +2066,7 @@ function accuracyBadge(pct, checkedAt) {
   return `<span class="acc-badge ${cls}">preverjeno ±${String(v).replace('.', ',')} %</span>`;
 }
 
-// ── količine in cene ────────────────────────────────────────────────────────
+// ── količine (kosovnica) ──────────────────────────────────────────────────────
 // v3.55: količine, ki jih pozna tudi Delavnica (nosilci pri terasi in napušču),
 // se berejo iz ISTEGA modela (`wsCompute`) — ne po svoji formuli. Prej je meritev
 // računala nosilce po globini (9 × 4 m = 36 m), model pa prečno po dolžini

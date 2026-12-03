@@ -1009,7 +1009,7 @@ body.pl-dragging .pl-card { cursor: grabbing; }
 .sk-canvas-card { padding: 0; overflow: hidden; }
 .sk-toolbar { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--line, #e7e5e4); background: #fbfaf9; }
 .sk-tool { display: inline-flex; align-items: center; gap: 6px; padding: 7px 10px; border: 1px solid #e0ddd9; background: #fff; border-radius: 9px;
-  font-size: 12.5px; color: #44403c; cursor: pointer; transition: all .12s; }
+  font-size: 12.5px; color: #44403c; cursor: pointer; transition: background-color .12s, border-color .12s, color .12s, box-shadow .12s; }
 .sk-tool:hover { border-color: #c9c4bd; background: #fffdfb; }
 .sk-tool.on { background: #b45309; border-color: #b45309; color: #fff; box-shadow: 0 2px 6px rgba(180,83,9,.28); }
 .sk-tool .ti { font-size: 14px; line-height: 1; }
@@ -1832,6 +1832,64 @@ body.touch-big .day-outbox { font-size: 15px; padding: 14px 16px; }
 /* v3.56: obvestilo, ko smo staro shranjeno osnovo (obseg) popravili v dolžino */
 .basis-fix { border-color: #fca5a5; background: #fef2f2; color: #7f1d1d; }
 .basis-fix button.link-btn { margin-left: 4px; padding: 0; border: 0; background: none; color: #b91c1c; font: inherit; text-decoration: underline; cursor: pointer; }
+
+/* ── v3.97 · terenski UX: dotik, fokus, jasnost, varni robovi ─────────────────
+   Spremembe so dodane obstoječim pravilom; ne spreminjajo imen razredov ali
+   struktur, zato obstoječi testi (izbire gumbov in polj) ostanejo zeleni. */
+html { color-scheme: light; }
+
+/* Dotik: brez zakasnitve dvojnega povečanja in zamejena barva ob pritisku */
+.btn, .mo-fxbtn, .cap-step, .nav a, .day-btn, .outbox-row, .mo-check, .pwa-bar .btn {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: rgba(180, 83, 9, .16);
+}
+
+/* Vidna sled fokusa za tipkovnico in bralnik zaslona (obstoječi senčni obris vnosov ostane) */
+.btn:focus-visible, .mo-fxbtn:focus-visible, .cap-step:focus-visible, .nav a:focus-visible,
+.mo-check:focus-within, .input:focus-visible, select.input:focus-visible {
+  outline: 2px solid var(--brand-dark);
+  outline-offset: 2px;
+}
+
+/* Modale ne povlečejo ozadja za oknom (scroll chaining) */
+.overlay, .modal-body { overscroll-behavior: contain; }
+
+/* Varni robovi telefona (izrez zaslona, kazalec) */
+.toasts { bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
+.offline-bar { min-height: 46px; padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
+@media (max-width: 520px) {
+  .toasts { bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
+}
+
+/* Cilji na zaslonu na dotik (rokavice, sonce); prostovoljni velik način je še vedno na gumbu */
+@media (pointer: coarse) {
+  .btn { min-height: 44px; }
+  .btn-icon { width: 44px; height: 44px; }
+  .mo-fxbtn { min-height: 54px; }
+  .cap-step { min-height: 42px; }
+  .cap-nav .btn { min-height: 46px; }
+  .nav a { min-height: 44px; }
+}
+
+/* Dolga besedila v vrsticah pritrdil ne lomijo mreže; kartica je berljiva */
+.mo-fxbtn { min-width: 0; }
+.mo-fxbtn .lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mo-fxtext b { color: var(--brand-dark); }
+.mo-fxcard { gap: 12px; }
+
+/* Offline pas: jasen status in dovolj prostora za pritisk na telefonu */
+.offline-bar { font-size: 13.5px; }
+.offline-bar .btn-sm { min-height: 38px; }
+
+/* Uporabnik z zmanjšanim gibanjem: animacije in prehode skoraj izklopimo */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
 
 </style>
 </head>
@@ -7413,7 +7471,7 @@ function accuracyBadge(pct, checkedAt) {
   return `<span class="acc-badge ${cls}">preverjeno ±${String(v).replace('.', ',')} %</span>`;
 }
 
-// ── količine in cene ────────────────────────────────────────────────────────
+// ── količine (kosovnica) ──────────────────────────────────────────────────────
 // v3.55: količine, ki jih pozna tudi Delavnica (nosilci pri terasi in napušču),
 // se berejo iz ISTEGA modela (`wsCompute`) — ne po svoji formuli. Prej je meritev
 // računala nosilce po globini (9 × 4 m = 36 m), model pa prečno po dolžini
@@ -18886,7 +18944,7 @@ const store = {
 };
 
 // ── stanje ───────────────────────────────────────────────────────────────────
-const APP_VERSION = 'v3.96.0';
+const APP_VERSION = 'v3.97.0';
 
 const S = {
   token: store.get('roksal_token') || null,
@@ -19715,9 +19773,9 @@ function buildShell() {
     </aside>
 
     <div class="main">
-      <div id="offline-bar" class="offline-bar hidden">
-        ${icon('alert', 16)} <b>Ni povezave s pisarno.</b>
-        <span>Sporočilo in evidenco je mogoče shraniti v čakalno vrsto, če lokalna shramba deluje. Zajem in meritve potrebujejo povezavo.</span>
+      <div id="offline-bar" class="offline-bar hidden" role="status" aria-live="polite">
+        ${icon('alert', 16)} <b>Brez povezave s pisarno.</b>
+        <span>Zajem, izmere, sporočila in evidence se shranijo v telefon in pošljejo ob povezavi.</span>
         <span id="offline-q" class="outbox-chip hidden"></span>
         <button id="offline-q-btn" class="btn btn-ghost btn-sm hidden" type="button">${icon('send', 14)} Pošlji zdaj</button>
       </div>
@@ -19759,6 +19817,15 @@ function buildShell() {
   };
   touchBtn?.addEventListener('click', () => applyTouch(!document.body.classList.contains('touch-big')));
   try { if (localStorage.getItem('roksal.touchbig') === '1') applyTouch(true); } catch (e) { /* nič */ }
+  // Terenska številčna polja: na dotiku decimalna tipkovnica, brez upravitelja gesel
+  document.addEventListener('focusin', (e) => {
+    const el = e.target;
+    if (el && el.matches && el.matches('input[type="number"]')) {
+      if (!el.hasAttribute('inputmode')) el.setAttribute('inputmode', 'decimal');
+      el.setAttribute('autocomplete', 'off');
+      el.setAttribute('spellcheck', 'false');
+    }
+  });
   document.getElementById('side-stanje')?.addEventListener('click', () => openStanjeModal());
   document.getElementById('side-cta')?.addEventListener('click', () => {
     location.hash = '#/quotes';
@@ -27262,7 +27329,7 @@ skPaintSummary = function () { _skPaintSummary(); skNextPaint(); };
    Vodeni meritev v treh korakih za nekoga, ki ni računalničar:
      1. Izberi sistem (velike kartice)   →   2. Vnesi mere (velika polja +/–)
      3. Preveri (kljukice + »pokaži mi«)  →   natisni / shrani / kopiraj.
-   Vse številke (kosi, palice, pritrdila, masa, cena) se izračunajo sproti iz
+   Vse številke (kosi, palice, pritrdila, masa in količine) se izračunajo sproti iz
    istega modela kot delavniška risba — monter in pisarna imata iste številke.  */
 
 const MO = {

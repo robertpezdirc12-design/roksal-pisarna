@@ -15,6 +15,13 @@ async function api(path, token, method = 'GET', body) {
     const page = await browser.newPage();
     await page.goto(BASE); await page.fill('#email', 'rok@roksal.si'); await page.fill('#password', 'demo123'); await page.click('#login-btn');
     await page.waitForSelector('#sidebar');
+    // Po prijavi se stran še nalaga (resources, risbe). Če modal odpremo medtem,
+    // ga lahko poznejši izris pobriše in test čaka na gumb, ki ga ni več.
+    // Zato počakamo, da je aplikacija pripravljena, preden začnemo skupino.
+    await page.waitForLoadState('networkidle');
+    await page.waitForFunction(() => typeof window.startPurchaseBatch === 'function', null, { timeout: 20000 });
+    const pageErrs = [];
+    page.on('pageerror', (e) => pageErrs.push(String(e.message)));
     // Namerno »izgubljen odgovor«: naročilnica na strežniku NASTANE (route.fetch),
     // odjemalec pa ne dobi uspeha. Prej je test poslal route.abort() po fetch in
     // uganjalo se je po vrstnem redu zahteve — če je brskalnik odgovor že prejel,
@@ -44,6 +51,9 @@ async function api(path, token, method = 'GET', body) {
       const dbg = await page.evaluate(() => ({
         pending: localStorage.getItem('roksal.pendingPurchaseBatch.live.1'),
         modal: ((document.querySelector('#modal-root') || {}).textContent || '').replace(/\s+/g, ' ').slice(0, 240),
+        runBtn: !!document.querySelector('#po-batch-run'),
+        ready: typeof window.startPurchaseBatch === 'function',
+        pageErrs,
       }));
       throw Error(label + ' · ' + JSON.stringify(dbg));
     };

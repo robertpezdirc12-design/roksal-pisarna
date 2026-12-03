@@ -5,6 +5,21 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.91.0 — 29. 11. 2026
+**Največji razmik stebrov: iz preverb (v3.88) izračunana meja razmika — in katera preverba jo določi.**
+
+- **Izhodišče:** v3.88 je povedala »sidro je pri 120 cm na 145 %«. Pisarna pa v resnici vpraša obratno: *koliko smem dati narazen stebre?*
+- **Zdaj:** `TEHNIKA.maxSpacing(d, m, sections, over)` reši isti model po razmiku. Za privzeto ograjo (180 × 110 cm, steber 68×68, letva 45×55) dobi:
+  - letva upogib **220 cm**, letva poves **147 cm**, steber **127 cm**, sidro **83 cm** → meja je najmanjša: **83 cm**, merodajno **sidro**;
+  - naprej preverjanje se ujame: pri 83 cm = **100 %**, pri 95 cm = **114 %**, pri 71 cm = **86 %** (test to zahteva);
+  - če sidro ojačamo (6 → 12 kN), mejo prevzame **steber: 127 cm** — meja ni »pravilo«, ampak rezultat predpostavk.
+- **UI:** pod tabelo piše »Največji razmik stebrov po teh predpostavkah: **83 cm** · načrt ima 120 cm — **145 % meje, preveč** · merodajno: Sidro«, z mejami po posameznih preverbah. Ko je razmik v mejah (npr. 80 cm), piše »v mejah (96 % meje)« in opozorila ni.
+- **Meja ostaja meja:** »ni priporočilo za gradnjo«, »končno odločitev potrdi statik«, ne vpliva na ceno, razrez ali risbo. Za fasado in teraso številke **ni** (isti razlog kot v3.88).
+- **Zapis v paketu:** `inputs/tehnika.json` dobi `max_spacing` (`s_max_cm`, `current_cm`, `governing`, `by_check`, opozorilo). Podpis paketa ostane `RH-1-R2-e50572c3` — meja ni mera.
+- **Popravek ob tem:** sprememba mere v delovnem prostoru (npr. razmika) zdaj osveži tudi tehnični pregled; prej je panel ostal pri starih številkah do menjave načrta.
+- **Popravek testa (ne aplikacije):** `tests/v379.test.js` je imel zapisano revizijo **R17/R18** namesto prebrane iz baze. Na sveži demo bazi (R2) je zato padel; na stari bazi je »uspeval« po naključju. Zdaj revizijo prebere iz baze in preveri, da se v prilogi zapiše **točno tista** — trditev je strožja, ne mehkejša. Enako `tests/v391.test.js`: podpis paketa se prebere pred in po tehničnem listu in primerja.
+- **Opomba o prejšnjih izdajah:** lokalne serije v3.88–v3.90 so tekle na strežniku, ki je še držal staro bazo, zato je bil v3.79 tam zelen po naključju. Ta izdaja je prva po popravku preverjena na **sveži bazi** (`demo-reset` + seme + migracija, revizija R2).
+
 ## v3.90.0 — 29. 11. 2026
 **Filter prilog po vrsti in reviziji: dolg seznam ostane urejen, nič se ne skrije brez sledi.**
 

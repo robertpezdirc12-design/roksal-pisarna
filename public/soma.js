@@ -299,6 +299,22 @@
       applicable: out.applicable,
       applicable_note: out.why || '',
       verdict: { ok: out.ok, worst: out.worst },
+      // v3.91: inverz preverb — največji razmik stebrov in katera preverba ga omeji
+      max_spacing: (() => {
+        const mx = (typeof TEHNIKA !== 'undefined' && TEHNIKA.maxSpacing) ? TEHNIKA.maxSpacing(d, m, sections, over) : null;
+        if (!mx) return null;
+        return {
+          applicable: mx.applicable,
+          applicable_note: mx.why || '',
+          s_max_cm: mx.s_max_cm,
+          current_cm: mx.current_cm,
+          ok: mx.ok,
+          utilization_pct: mx.pct,
+          governing: mx.governing,
+          by_check: mx.rows.map((r) => ({ key: r.key, label: r.label, s_max_cm: r.cm })),
+          note: 'Meja po istem modelu in istih predpostavkah (†). Ni priporočilo za gradnjo; potrdi pri statiku.',
+        };
+      })(),
     };
   }
 
@@ -1890,6 +1906,7 @@
         if (Math.abs(val - Number(d0[key])) < 1e-9) delete W.overrides[key];
         else W.overrides[key] = val;
         paint(true);
+        renderTehnika();   // v3.91: sprememba mere (npr. razmika) mora osvežiti tudi tehnični pregled
       });
     }
 
@@ -1897,6 +1914,7 @@
     if (resetBtn) resetBtn.addEventListener('click', () => {
       W.overrides = {}; W.focus = null;
       paint(true);
+      renderTehnika();
       ok('Nazaj na mere iz načrta.');
     });
 
@@ -2043,12 +2061,14 @@
         rail: sec.rail ? { w: sec.rail.w, h: sec.rail.h } : null,
       };
       const out = (typeof TEHNIKA !== 'undefined') ? TEHNIKA.compute(d, m, sections, TEH) : null;
-      return { d, m, out };
+      // v3.91: inverz — največji razmik stebrov, pri katerem preverbe še zdrže
+      const max = (typeof TEHNIKA !== 'undefined' && TEHNIKA.maxSpacing) ? TEHNIKA.maxSpacing(d, m, sections, TEH) : null;
+      return { d, m, out, max };
     }
 
     function renderTehnika() {
       if (!elTeh) return;
-      const { out } = tehnikaData();
+      const { out, max } = tehnikaData();
       if (!out) { elTeh.innerHTML = '<p class="sub">Tehničnega pregleda ni mogoče izračunati.</p>'; return; }
       const f = (v) => (Math.round(Number(v) * 10) / 10).toString().replace('.', ',');
       elTeh.innerHTML = `
@@ -2074,6 +2094,22 @@
             <td class="num"><span class="badge ${r.ok ? 'b-green' : 'b-amber'}">${r.pct} %</span></td>
           </tr>`).join('')}</tbody>
         </table>
+        ${(max && max.applicable) ? `
+        <div style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px">
+          <div class="sub">Največji razmik stebrov po teh predpostavkah</div>
+          <div style="display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin-top:4px">
+            <b style="font-size:20px">${n(max.s_max_cm)} cm</b>
+            <span class="badge ${max.ok ? 'b-green' : 'b-amber'}">${max.ok
+              ? 'načrt ima ' + n(max.current_cm) + ' cm — v mejah (' + n(max.pct) + ' % meje)'
+              : 'načrt ima ' + n(max.current_cm) + ' cm — ' + n(max.pct) + ' % meje, preveč'}</span>
+            <span class="sub">merodajno: <b>${e(max.governing.label)}</b></span>
+          </div>
+          <div class="sub" style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">
+            ${max.rows.map((r) => `<span class="badge ${r.key === max.governing.key ? 'b-amber' : 'b-gray'}">${e(r.label.split(' — ')[0])} ${n(r.cm)} cm</span>`).join('')}
+          </div>
+          ${max.ok ? '' : `<p class="sub" style="margin-top:6px;color:#92400e">Razmik v načrtu je večji od te meje — bodisi zmanjšaj razmik, ojačaj profil ali predvidi več sider. <b>Končno odločitev potrdi statik.</b></p>`}
+          <p class="sub" style="margin-top:6px">Meja velja ob zapisanih predpostavkah (†) in <b>ni priporočilo za gradnjo</b>; izračunana je po istem modelu kot tabela zgoraj. Ne vpliva na ceno, razrez ali risbo.</p>
+        </div>` : ''}
         <details style="margin-top:10px"><summary class="sub" style="cursor:pointer">Predpostavke († — potrdi pri dobavitelju / statiku)</summary>
           <div class="sub" style="margin-top:6px">${(typeof TEHNIKA !== 'undefined' ? TEHNIKA.assumptions(out.opts) : []).map(([k, v]) => `${e(k)}: <b>${e(v)}</b>`).join(' · ')}</div>
         </details>
@@ -2492,6 +2528,6 @@
   window.SOMA = {
     HANDOFF_SCHEMA, buildHandoff, packageFiles, zip, readSomaJson, compareWithModel, srcInfo,
     somaScene, dxfOf, stlOf, GROUPS, groupOf, meshIslands, clusterBoxes, volumeProfile, heightProfile, shellInfo, compareMesh, polyAreaCentroid, parseStepWire,
-    handoffSignature, fnv8, tehnikaSheet,
+    handoffSignature, fnv8, tehnikaSheet, sectionsOf,
   };
 })();

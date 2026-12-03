@@ -49,6 +49,10 @@ const DB = process.env.TEST_DB_PATH || path.join(process.cwd(), 'data', 'roksal.
     console.log('  prerezi: ' + sec1.replace('Prerez: ', '') + ' (terasa: ' + sec2.replace('Prerez: ', '') + ')');
 
     // ── 2. priloga se shrani k risbi in reviziji ──────────────────────────
+    // revizija se prebere iz baze (seme se lahko spremeni) — test preverja, da se
+    // zapiše TOČNO tista revizija, ne da bi bila v testu zapisana številka
+    db = require('better-sqlite3')(DB);
+    const revNow = Number(db.prepare('SELECT rev FROM drawings WHERE id=1').get().rev) || 1;
     const kosiBefore = (await page.locator('#soma-ws-summary').innerText()).replace(/\s+/g, ' ');
     const stepText = 'ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((\'konzola 68x68\'),\'2;1\');\nENDSEC;\nDATA;\n#1=CARTESIAN_POINT(\'\',(0.,0.,0.));\nENDSEC;\nEND-ISO-10303-21;\n';
     const stepName = 'soma-v379-' + Date.now() + '.step';
@@ -58,7 +62,7 @@ const DB = process.env.TEST_DB_PATH || path.join(process.cwd(), 'data', 'roksal.
     await page.waitForTimeout(1200);
     const fileRow = await page.locator('#soma-files tbody tr').first().innerText();
     assert(/STEP/.test(fileRow), 'priloga je prepoznana kot STEP: ' + fileRow);
-    assert(/R17/.test(fileRow), 'zabeležena je revizija risbe: ' + fileRow);
+    assert(new RegExp('R' + revNow + '\\b').test(fileRow), 'zabeležena je revizija risbe R' + revNow + ': ' + fileRow);
     assert(/Rok/.test(fileRow), 'zabeleženo je, kdo je priložil: ' + fileRow);
     assert(!/nastalo pri/.test(await page.locator('#soma-files').innerText()), 'pri isti reviziji ni opozorila');
 
@@ -85,9 +89,8 @@ const DB = process.env.TEST_DB_PATH || path.join(process.cwd(), 'data', 'roksal.
       'priloga je shranjena (ne le v brskalniku)');
 
     // ── 3. opozorilo, ko je načrt novejši od priloge ──────────────────────
-    db = require('better-sqlite3')(DB);
     drawingRevBefore = db.prepare('SELECT rev FROM drawings WHERE id=1').get().rev;
-    db.prepare('UPDATE drawings SET rev=18 WHERE id=1').run();
+    db.prepare('UPDATE drawings SET rev=? WHERE id=1').run(Number(revNow) + 1);
     await page.reload();
     await page.waitForSelector('#sidebar');
     await page.click('[data-nav="soma"]');
@@ -96,12 +99,12 @@ const DB = process.env.TEST_DB_PATH || path.join(process.cwd(), 'data', 'roksal.
     await page.selectOption('#soma-ws-drawing', '1');
     await page.waitForTimeout(900);
     const warn = await page.locator('#soma-files').innerText();
-    assert(/nastalo pri R17/.test(warn) && /načrt je zdaj R18/.test(warn), 'opozorilo o starejši prilogi: ' + warn.slice(0, 120));
+    assert(new RegExp('nastalo pri R' + revNow + '\\b').test(warn) && new RegExp('načrt je zdaj R' + (revNow + 1) + '\\b').test(warn), 'opozorilo o starejši prilogi: ' + warn.slice(0, 120));
     assert(new RegExp(stepName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).test(warn), 'naša priloga je v seznamu');
     db.prepare('UPDATE drawings SET rev=? WHERE id=1').run(drawingRevBefore);
     db.close();
     db = null;
-    console.log('  revizija: priloga R17 pri načrtu R18 je označena kot starejša');
+    console.log('  revizija: priloga R' + revNow + ' pri načrtu R' + (revNow + 1) + ' je označena kot starejša');
 
     // ── 4. strežnik zavrne, kar ne sodi k načrtu ──────────────────────────
     // (namerno 400/404 — brskalnik jih zapiše v konzolo, zato jih pri končnem

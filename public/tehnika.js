@@ -152,6 +152,66 @@
     };
   }
 
+  /* v3.91: inverz preverjanj — NAJVEČJI razmik stebrov, pri katerem vse štiri
+     preverbe še zdržijo. Izhodišče je isti model kot v compute(); tu ga rešimo
+     po razmiku s. Rezultat je ocena z istimi predpostavkami (†), ne priporočilo
+     za gradnjo — pove, katera preverba je merodajna in kje je meja. */
+  function maxSpacing(d, m, sections, over) {
+    const o = options(over);
+    const app = applicability(d);
+    const sec = sections || {};
+    const post = sec.post || { w: 68, h: 68, assumed: true };
+    const rail = sec.rail || { w: 45, h: 55, assumed: true };
+    const H = num(Number(d && d.height_cm) / 100, 1.1);
+    const q = windPressure(o);                               // [Pa] = [N/m²]
+    const bRail = Math.min(rail.w, rail.h), hRail = Math.max(rail.w, rail.h);
+    const Wrail = (bRail * hRail * hRail) / 6;               // [mm³]
+    const Irail = (bRail * Math.pow(hRail, 3)) / 12;         // [mm⁴]
+    const bPost = Math.min(post.w, post.h), hPost = Math.max(post.w, post.h);
+    const Apost = post.w * post.h;                           // [mm²]
+    const Wpost = (bPost * hPost * hPost) / 6;               // [mm³]
+    const kg = Number(m && m.kg) || 0;
+    const sNow = num(Number(d && d.post_spacing) / 100, 1.2);
+    const posts = Math.max(1, Math.round((num(Number(d && d.length_cm) / 100, 9) / sNow) + 1));
+    const N = ((kg / posts) * 9.81);                         // [N] na steber
+    const cap = (v) => (v > 0 ? v : 0);
+
+    // 1) letva — upogib: σ = M/W, M = (q·H/2)·s²/8  →  s = √(8·σ_dov·W / (q·H/2))
+    const wkN = (q * (H / 2)) / 1000;                        // [kN/m]
+    const sRailSig = wkN > 0 ? Math.sqrt((8 * o.sigmaDov * Wrail) / 1e6 / wkN) : 0;
+    // 2) letva — poves: f = 5wL⁴/(384EI) ≤ L/defl  →  L = ∛(384·E·I / (defl·5·w))
+    const wNmm = (q * (H / 2)) / 1000;                       // [N/mm]
+    const sRailDef = (wNmm > 0 && o.eModul > 0 && Irail > 0)
+      ? Math.cbrt((384 * o.eModul * Irail) / (o.deflLimit * 5 * wNmm)) / 1000 : 0;
+    // 3) steber — σ = M/W + N/A ; M = q·s·H²/2  →  s = (σ_dov − N/A)·2·W / (q·H²·1000)
+    const sPost = q > 0 ? cap(((o.sigmaDov - N / Apost) * 2 * Wpost) / (q * H * H * 1000)) : 0;
+    // 4) sidro — T/sidro = M/(h/2)/n ≤ T_dov  →  s = T_dov·(h/2)·n·2 / (q·H²)
+    const sAnch = q > 0 ? (o.anchorDov * 1000 * (hPost / 2000) * o.anchorsPerPost * 2) / (q * H * H) : 0;
+
+    const rows = [
+      { key: 'letva-upogib', label: 'Letva — upogib', s: sRailSig },
+      { key: 'letva-poves', label: 'Letva — poves', s: sRailDef },
+      { key: 'steber', label: 'Steber — napetost', s: sPost },
+      { key: 'sidro', label: 'Sidro — natezna sila', s: sAnch },
+    ].map((r) => ({ ...r, cm: Math.floor(r.s * 100) }));       // navzdol na cm
+    const worst = rows.reduce((a, b) => (b.s < a.s ? b : a), rows[0]);
+    const sMax = worst.s;
+    return {
+      applicable: app.ok,
+      why: app.why,
+      q: Math.round(q),
+      rows,
+      governing: { key: worst.key, label: worst.label, cm: worst.cm },
+      s_max_m: Math.round(sMax * 1000) / 1000,
+      s_max_cm: worst.cm,
+      current_cm: Math.round(sNow * 100),
+      ok: sNow <= sMax + 1e-9,
+      ratio: sMax > 0 ? sNow / sMax : Infinity,
+      pct: sMax > 0 ? Math.round((sNow / sMax) * 100) : 999,
+      geometry: { height: H, rail: { w: rail.w, h: rail.h }, post: { w: post.w, h: post.h } },
+    };
+  }
+
   function assumptions(o) {
     return [
       ['Referenčna hitrost vetra', o.vRef + ' m/s'],
@@ -164,7 +224,7 @@
     ];
   }
 
-  const API = { DEFAULTS, options, compute, assumptions, windPressure };
+  const API = { DEFAULTS, options, compute, maxSpacing, assumptions, windPressure, applicability };
   if (typeof window !== 'undefined') window.TEHNIKA = API;
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })();

@@ -13722,6 +13722,66 @@ async function wsToQuote(row, model) {
     };
   }
 
+  /* v3.91: inverz preverjanj — NAJVEČJI razmik stebrov, pri katerem vse štiri
+     preverbe še zdržijo. Izhodišče je isti model kot v compute(); tu ga rešimo
+     po razmiku s. Rezultat je ocena z istimi predpostavkami (†), ne priporočilo
+     za gradnjo — pove, katera preverba je merodajna in kje je meja. */
+  function maxSpacing(d, m, sections, over) {
+    const o = options(over);
+    const app = applicability(d);
+    const sec = sections || {};
+    const post = sec.post || { w: 68, h: 68, assumed: true };
+    const rail = sec.rail || { w: 45, h: 55, assumed: true };
+    const H = num(Number(d && d.height_cm) / 100, 1.1);
+    const q = windPressure(o);                               // [Pa] = [N/m²]
+    const bRail = Math.min(rail.w, rail.h), hRail = Math.max(rail.w, rail.h);
+    const Wrail = (bRail * hRail * hRail) / 6;               // [mm³]
+    const Irail = (bRail * Math.pow(hRail, 3)) / 12;         // [mm⁴]
+    const bPost = Math.min(post.w, post.h), hPost = Math.max(post.w, post.h);
+    const Apost = post.w * post.h;                           // [mm²]
+    const Wpost = (bPost * hPost * hPost) / 6;               // [mm³]
+    const kg = Number(m && m.kg) || 0;
+    const sNow = num(Number(d && d.post_spacing) / 100, 1.2);
+    const posts = Math.max(1, Math.round((num(Number(d && d.length_cm) / 100, 9) / sNow) + 1));
+    const N = ((kg / posts) * 9.81);                         // [N] na steber
+    const cap = (v) => (v > 0 ? v : 0);
+
+    // 1) letva — upogib: σ = M/W, M = (q·H/2)·s²/8  →  s = √(8·σ_dov·W / (q·H/2))
+    const wkN = (q * (H / 2)) / 1000;                        // [kN/m]
+    const sRailSig = wkN > 0 ? Math.sqrt((8 * o.sigmaDov * Wrail) / 1e6 / wkN) : 0;
+    // 2) letva — poves: f = 5wL⁴/(384EI) ≤ L/defl  →  L = ∛(384·E·I / (defl·5·w))
+    const wNmm = (q * (H / 2)) / 1000;                       // [N/mm]
+    const sRailDef = (wNmm > 0 && o.eModul > 0 && Irail > 0)
+      ? Math.cbrt((384 * o.eModul * Irail) / (o.deflLimit * 5 * wNmm)) / 1000 : 0;
+    // 3) steber — σ = M/W + N/A ; M = q·s·H²/2  →  s = (σ_dov − N/A)·2·W / (q·H²·1000)
+    const sPost = q > 0 ? cap(((o.sigmaDov - N / Apost) * 2 * Wpost) / (q * H * H * 1000)) : 0;
+    // 4) sidro — T/sidro = M/(h/2)/n ≤ T_dov  →  s = T_dov·(h/2)·n·2 / (q·H²)
+    const sAnch = q > 0 ? (o.anchorDov * 1000 * (hPost / 2000) * o.anchorsPerPost * 2) / (q * H * H) : 0;
+
+    const rows = [
+      { key: 'letva-upogib', label: 'Letva — upogib', s: sRailSig },
+      { key: 'letva-poves', label: 'Letva — poves', s: sRailDef },
+      { key: 'steber', label: 'Steber — napetost', s: sPost },
+      { key: 'sidro', label: 'Sidro — natezna sila', s: sAnch },
+    ].map((r) => ({ ...r, cm: Math.floor(r.s * 100) }));       // navzdol na cm
+    const worst = rows.reduce((a, b) => (b.s < a.s ? b : a), rows[0]);
+    const sMax = worst.s;
+    return {
+      applicable: app.ok,
+      why: app.why,
+      q: Math.round(q),
+      rows,
+      governing: { key: worst.key, label: worst.label, cm: worst.cm },
+      s_max_m: Math.round(sMax * 1000) / 1000,
+      s_max_cm: worst.cm,
+      current_cm: Math.round(sNow * 100),
+      ok: sNow <= sMax + 1e-9,
+      ratio: sMax > 0 ? sNow / sMax : Infinity,
+      pct: sMax > 0 ? Math.round((sNow / sMax) * 100) : 999,
+      geometry: { height: H, rail: { w: rail.w, h: rail.h }, post: { w: post.w, h: post.h } },
+    };
+  }
+
   function assumptions(o) {
     return [
       ['Referenčna hitrost vetra', o.vRef + ' m/s'],
@@ -13734,7 +13794,7 @@ async function wsToQuote(row, model) {
     ];
   }
 
-  const API = { DEFAULTS, options, compute, assumptions, windPressure };
+  const API = { DEFAULTS, options, compute, maxSpacing, assumptions, windPressure, applicability };
   if (typeof window !== 'undefined') window.TEHNIKA = API;
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })();
@@ -14040,6 +14100,22 @@ async function wsToQuote(row, model) {
       applicable: out.applicable,
       applicable_note: out.why || '',
       verdict: { ok: out.ok, worst: out.worst },
+      // v3.91: inverz preverb — največji razmik stebrov in katera preverba ga omeji
+      max_spacing: (() => {
+        const mx = (typeof TEHNIKA !== 'undefined' && TEHNIKA.maxSpacing) ? TEHNIKA.maxSpacing(d, m, sections, over) : null;
+        if (!mx) return null;
+        return {
+          applicable: mx.applicable,
+          applicable_note: mx.why || '',
+          s_max_cm: mx.s_max_cm,
+          current_cm: mx.current_cm,
+          ok: mx.ok,
+          utilization_pct: mx.pct,
+          governing: mx.governing,
+          by_check: mx.rows.map((r) => ({ key: r.key, label: r.label, s_max_cm: r.cm })),
+          note: 'Meja po istem modelu in istih predpostavkah (†). Ni priporočilo za gradnjo; potrdi pri statiku.',
+        };
+      })(),
     };
   }
 
@@ -15631,6 +15707,7 @@ async function wsToQuote(row, model) {
         if (Math.abs(val - Number(d0[key])) < 1e-9) delete W.overrides[key];
         else W.overrides[key] = val;
         paint(true);
+        renderTehnika();   // v3.91: sprememba mere (npr. razmika) mora osvežiti tudi tehnični pregled
       });
     }
 
@@ -15638,6 +15715,7 @@ async function wsToQuote(row, model) {
     if (resetBtn) resetBtn.addEventListener('click', () => {
       W.overrides = {}; W.focus = null;
       paint(true);
+      renderTehnika();
       ok('Nazaj na mere iz načrta.');
     });
 
@@ -15784,12 +15862,14 @@ async function wsToQuote(row, model) {
         rail: sec.rail ? { w: sec.rail.w, h: sec.rail.h } : null,
       };
       const out = (typeof TEHNIKA !== 'undefined') ? TEHNIKA.compute(d, m, sections, TEH) : null;
-      return { d, m, out };
+      // v3.91: inverz — največji razmik stebrov, pri katerem preverbe še zdrže
+      const max = (typeof TEHNIKA !== 'undefined' && TEHNIKA.maxSpacing) ? TEHNIKA.maxSpacing(d, m, sections, TEH) : null;
+      return { d, m, out, max };
     }
 
     function renderTehnika() {
       if (!elTeh) return;
-      const { out } = tehnikaData();
+      const { out, max } = tehnikaData();
       if (!out) { elTeh.innerHTML = '<p class="sub">Tehničnega pregleda ni mogoče izračunati.</p>'; return; }
       const f = (v) => (Math.round(Number(v) * 10) / 10).toString().replace('.', ',');
       elTeh.innerHTML = `
@@ -15815,6 +15895,22 @@ async function wsToQuote(row, model) {
             <td class="num"><span class="badge ${r.ok ? 'b-green' : 'b-amber'}">${r.pct} %</span></td>
           </tr>`).join('')}</tbody>
         </table>
+        ${(max && max.applicable) ? `
+        <div style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px">
+          <div class="sub">Največji razmik stebrov po teh predpostavkah</div>
+          <div style="display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin-top:4px">
+            <b style="font-size:20px">${n(max.s_max_cm)} cm</b>
+            <span class="badge ${max.ok ? 'b-green' : 'b-amber'}">${max.ok
+              ? 'načrt ima ' + n(max.current_cm) + ' cm — v mejah (' + n(max.pct) + ' % meje)'
+              : 'načrt ima ' + n(max.current_cm) + ' cm — ' + n(max.pct) + ' % meje, preveč'}</span>
+            <span class="sub">merodajno: <b>${e(max.governing.label)}</b></span>
+          </div>
+          <div class="sub" style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">
+            ${max.rows.map((r) => `<span class="badge ${r.key === max.governing.key ? 'b-amber' : 'b-gray'}">${e(r.label.split(' — ')[0])} ${n(r.cm)} cm</span>`).join('')}
+          </div>
+          ${max.ok ? '' : `<p class="sub" style="margin-top:6px;color:#92400e">Razmik v načrtu je večji od te meje — bodisi zmanjšaj razmik, ojačaj profil ali predvidi več sider. <b>Končno odločitev potrdi statik.</b></p>`}
+          <p class="sub" style="margin-top:6px">Meja velja ob zapisanih predpostavkah (†) in <b>ni priporočilo za gradnjo</b>; izračunana je po istem modelu kot tabela zgoraj. Ne vpliva na ceno, razrez ali risbo.</p>
+        </div>` : ''}
         <details style="margin-top:10px"><summary class="sub" style="cursor:pointer">Predpostavke († — potrdi pri dobavitelju / statiku)</summary>
           <div class="sub" style="margin-top:6px">${(typeof TEHNIKA !== 'undefined' ? TEHNIKA.assumptions(out.opts) : []).map(([k, v]) => `${e(k)}: <b>${e(v)}</b>`).join(' · ')}</div>
         </details>
@@ -16233,7 +16329,7 @@ async function wsToQuote(row, model) {
   window.SOMA = {
     HANDOFF_SCHEMA, buildHandoff, packageFiles, zip, readSomaJson, compareWithModel, srcInfo,
     somaScene, dxfOf, stlOf, GROUPS, groupOf, meshIslands, clusterBoxes, volumeProfile, heightProfile, shellInfo, compareMesh, polyAreaCentroid, parseStepWire,
-    handoffSignature, fnv8, tehnikaSheet,
+    handoffSignature, fnv8, tehnikaSheet, sectionsOf,
   };
 })();
 
@@ -18076,7 +18172,7 @@ const store = {
 };
 
 // ── stanje ───────────────────────────────────────────────────────────────────
-const APP_VERSION = 'v3.90.0';
+const APP_VERSION = 'v3.91.0';
 
 const S = {
   token: store.get('roksal_token') || null,

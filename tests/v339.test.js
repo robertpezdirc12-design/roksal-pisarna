@@ -11,6 +11,7 @@ const assert = require('assert');
 const crypto = require('crypto');
 const jsQR = require('jsqr');
 const { PNG } = require('pngjs');
+const path = require('path');
 const BASE = process.env.BASE || 'http://127.0.0.1:3000';
 
 async function call(path, token, method = 'GET', body) {
@@ -107,6 +108,16 @@ let browser = null;
     assert.equal(decoded.znesek, decoded.papir, 'znesek v kodi se ujema z zneskom na papirju');
 
     // opomin: natisnjen dokument ima UPN QR z istim zneskom in sklicem
+    // Rok v semenu je zapisan fiksno (2026-11-19), zato stopnja opomina sčasoma
+    // zdrsne iz »prvega opomina« v »drugo opozorilo« — test bi prenehal veljati
+    // brez spremembe v aplikaciji. Zato termin nastavimo glede na današnji dan:
+    // 5 dni čez rok + en že poslan opomin = stopnja 2 (»Prvi opomin«).
+    const dbDun = require('better-sqlite3')(process.env.TEST_DB_PATH || path.join(process.cwd(), 'data', 'roksal.db'));
+    const dueBefore = dbDun.prepare("select due_date, reminder_level from invoices where number='RAČ-2026-070'").get();
+    const dueTest = new Date(Date.now() - 5 * 86400000).toISOString().slice(0, 10);
+    if (dueBefore) dbDun.prepare("update invoices set due_date=?, reminder_level=1 where number='RAČ-2026-070'").run(dueTest);
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.waitForTimeout(900);
     const invRow = page.locator('tbody tr', { hasText: 'RAČ-2026-070' }).first();
     if (await invRow.count()) {
       await invRow.locator('[data-inv-remind]').click();
@@ -133,6 +144,8 @@ let browser = null;
       await page.keyboard.press('Escape');
       await page.waitForTimeout(500);
     }
+    if (dueBefore) dbDun.prepare("update invoices set due_date=?, reminder_level=? where number='RAČ-2026-070'").run(dueBefore.due_date, dueBefore.reminder_level);
+    dbDun.close();
 
     // ── 2. pripravljenost za izdelavo ───────────────────────────────────────
     const client = (await call('/clients', token, 'POST', {

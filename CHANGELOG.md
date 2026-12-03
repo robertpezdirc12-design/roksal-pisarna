@@ -5,6 +5,20 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.93.0 — 3. 12. 2026
+**Fasada ni več »ni merodajno«: dobi svoj model — sesanje vetra na oblogo, pritrditev in sidra v podlago.**
+
+- **Izhodišče:** v3.88 je fasado zavestno izločila (»veter prevzame objekt«), ker je prostostoječi steber dal nesmiselnih 797 %. A pisarna za fasado vseeno potrebuje odgovor — le z **drugim modelom**.
+- **Zdaj:** `TEHNIKA.compute()` prepozna sistem in za fasado uporabi model obloge:
+  - veter **813 Pa** × koeficient sesanja 1,2 → **sesanje 975 Pa** na oblogo;
+  - **obloga** kot pas med podkonstrukcijo (50 cm): σ **0,05 MPa** (0 %), poves **0,0 mm** od L/300 = 1,7 mm — obloga ni merodajna;
+  - **pritrditev obloge**: 975 / 4 vijaka na m² = **0,24 kN/vijak** (30 % od 0,8 kN);
+  - **sidro podkonstrukcije v podlago**: 975 / 2 sidra na m² = **0,49 kN/sidro** (33 % od 1,5 kN) — **merodajno**.
+- **Meja modela je zapisana v UI in v paketu:** »Robnih con (vogali, robovi stavbe) tu ne računamo — tam je sesanje lahko do dvakrat večje; preveri jih statik.«
+- **Ograja se ne spremeni:** 83 cm meje in 145 % ostaneta; **terasa ostane brez številke** (Roksal zanjo še nima modela) — zavestno, z razlogom.
+- **Kar fasada NE dobi:** meje razmika stebrov in variant »kaj pomaga« — tam merodajna ni geometrija stebrov, ampak pritrditev.
+- **Cena, razrez in podpis paketa se ne spremenijo** (test to zahteva); v `inputs/tehnika.json` so štiri preverbe obloge in tlak sesanja.
+
 ## v3.92.0 — 3. 12. 2026
 **»Kaj pomaga«: pri razmiku, ki ne zdrži, variante z eno spremembo — in poštena sodba, kaj ne pomaga.**
 

@@ -81,12 +81,13 @@ const TERASA = '2';
     assert(Number(opacity) < 0.8, 'tabela je vizualno postavljena v ozadje (opacity ' + opacity + ')');
     console.log('  ✓ terasa: »ni merodajno za ta sistem« z razlogom, tabela oslabljena');
 
-    // ── 5) fasada: pritrjena na objekt
+    // ── 5) fasada: od v3.93 ima SVOJ model (sesanje na oblogo), ne več »ni merodajno«
     await page.selectOption('#soma-ws-drawing', '3');
     await page.waitForTimeout(1000);
     const t4 = await teh();
-    assert(/ni merodajno za ta sistem/.test(t4) && /Fasada je pritrjena na objekt/.test(t4), 'fasada: pojasnilo, da veter prevzame objekt: ' + t4.slice(0, 220));
-    console.log('  ✓ fasada: ocena označena kot nemerodajna (veter prevzame objekt)');
+    assert(!/ni merodajno za ta sistem/.test(t4), 'fasada od v3.93 ni več »ni merodajno«: ' + t4.slice(0, 220));
+    assert(/sesanje na oblogo/.test(t4) && /Pritrditev obloge/.test(t4), 'fasada: model obloge (sesanje, pritrditev): ' + t4.slice(0, 260));
+    console.log('  ✓ fasada: od v3.93 svoj model (sesanje na oblogo, pritrditev), ne prostostoječi steber');
 
     // ── 6) tehnični list gre v paket (inputs/tehnika.json)
     const sheet = await page.evaluate(() => {

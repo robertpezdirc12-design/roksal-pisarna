@@ -92,14 +92,19 @@ const BASE = process.env.BASE || 'http://127.0.0.1:3000';
     console.log('  ✓ 80 cm: ' + (t2.match(/načrt ima 80 cm — v mejah \(\d+ % meje\)/) || [''])[0]);
 
     // ── 3) za fasado in teraso meje ni — namesto številke razlog
-    for (const [id, label] of [['3', 'fasada'], ['2', 'terasa']]) {
-      await page.selectOption('#soma-ws-drawing', id);
-      await page.waitForTimeout(800);
-      const t = await teh();
-      assert(/ni merodajno za ta sistem/.test(t), label + ': ocena ni merodajna: ' + t.slice(0, 200));
-      assert(!/Največji razmik stebrov po teh predpostavkah/.test(t), label + ': meje NE izpisujemo: ' + t.slice(0, 260));
-    }
-    console.log('  ✓ fasada in terasa: brez številke, z razlogom (ni merodajno)');
+    // terasa: model ne velja → brez številke, z razlogom
+    await page.selectOption('#soma-ws-drawing', '2');
+    await page.waitForTimeout(800);
+    const tT = await teh();
+    assert(/ni merodajno za ta sistem/.test(tT), 'terasa: ocena ni merodajna: ' + tT.slice(0, 200));
+    assert(!/Največji razmik stebrov po teh predpostavkah/.test(tT), 'terasa: meje NE izpisujemo: ' + tT.slice(0, 260));
+    // fasada: ima svoj model (v3.93), zato tudi meje razmika stebrov tu ni
+    await page.selectOption('#soma-ws-drawing', '3');
+    await page.waitForTimeout(800);
+    const tF = await teh();
+    assert(!/ni merodajno za ta sistem/.test(tF), 'fasada od v3.93 ni nemerodajna: ' + tF.slice(0, 200));
+    assert(!/Največji razmik stebrov po teh predpostavkah/.test(tF), 'fasada: meje razmika stebrov ni (drug model): ' + tF.slice(0, 260));
+    console.log('  ✓ terasa: ni merodajno · fasada: drug model, brez meje razmika stebrov');
 
     // ── 4) meja gre v paket kot zapis, a ne spremeni izračuna ne podpisa
     await page.selectOption('#soma-ws-drawing', '1');

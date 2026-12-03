@@ -85,12 +85,16 @@ const BASE = process.env.BASE || 'http://127.0.0.1:3000';
     await page.waitForTimeout(700);
     console.log('  ✓ 80 cm: bloka variant ni; nazaj na 120 cm se vrne');
 
-    // ── 3) fasada: brez številke in brez variant
+    // ── 3) fasada: svoj model obloge (v3.93), a brez variant razmika stebrov
     await page.selectOption('#soma-ws-drawing', '3');
     await page.waitForTimeout(800);
     const t3 = await teh();
-    assert(/ni merodajno za ta sistem/.test(t3), 'fasada: ni merodajno');
+    assert(/sesanje na oblogo/.test(t3), 'fasada: model obloge: ' + t3.slice(0, 240));
     assert(!/Kaj pomaga/.test(t3) && !/Največji razmik stebrov/.test(t3), 'fasada: brez razmika in brez variant');
+    // terasa ostane brez številke (njen model Roksal še nima)
+    await page.selectOption('#soma-ws-drawing', '2');
+    await page.waitForTimeout(800);
+    assert(/ni merodajno za ta sistem/.test(await teh()), 'terasa: še vedno ni merodajno');
     await page.selectOption('#soma-ws-drawing', '1');
     await page.waitForTimeout(800);
     console.log('  ✓ fasada: brez meje in brez variant (z razlogom)');

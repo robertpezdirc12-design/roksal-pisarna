@@ -27,6 +27,12 @@
     deflLimit: 300,    // poves ≤ L/300
     anchorDov: 6,      // kN — † dovoljena natezna sila enega sidra
     anchorsPerPost: 2, // † število sider na steber (podnožje)
+    // v3.93: obloga na fasadi — sesanje, ki ga prevzame pritrditev, ne steber
+    cSuction: 1.2,       // † koeficient sesanja za oblogo (cona B; robne cone do 2,0)
+    fixPerM2: 4,         // † število vijakov obloge na m²
+    fixDov: 0.8,         // kN — † izpulna nosilnost enega vijaka v podkonstrukcijo
+    wallAnchorPerM2: 2,  // † število sider podkonstrukcije v podlago na m²
+    wallAnchorDov: 1.5,  // kN — † izpulna nosilnost sidra podkonstrukcije v podlago
   };
 
   const num = (v, d) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : d);
@@ -53,12 +59,11 @@
   // namesto da bi kazali številko, ki ne velja (npr. fasada je pritrjena na objekt).
   function applicability(d) {
     const sys = String((d && d.system) || '');
-    if (sys === 'ograja' || sys === 'napusc') return { ok: true, why: '' };
+    if (sys === 'ograja' || sys === 'napusc') return { ok: true, model: 'post', why: '' };
     if (sys === 'fasada' || sys === 'zid') {
-      return {
-        ok: false,
-        why: 'Fasada je pritrjena na objekt: veter prevzame objekt in podkonstrukcija. Ocena na prostostoječem stebru tu ni merodajna in je ne izpisujemo kot sodbo.',
-      };
+      // v3.93: fasada NI prostostoječi steber — zanjo velja drug model (sesanje na
+      // oblogo, pritrditev in sidra v podlago). Prej smo zato rekli »ni merodajno«.
+      return { ok: true, model: 'cladding', why: '' };
     }
     if (sys === 'terasa') {
       return {
@@ -70,8 +75,9 @@
   }
 
   function compute(d, m, sections, over) {
-    const o = options(over);
     const app = applicability(d);
+    if (app.model === 'cladding') return computeCladding(d, m, sections, over);
+    const o = options(over);
     const sec = sections || {};
     const post = sec.post || { w: 68, h: 68, assumed: true };
     const rail = sec.rail || { w: 45, h: 55, assumed: true };
@@ -152,11 +158,87 @@
     };
   }
 
+  /* v3.93: F ASADA — model za oblogo na objektu. Veter tu ne deluje na steber,
+     ampak kot SESANJE na oblogo; silo prevzameta pritrditev obloge in sidra
+     podkonstrukcije v podlago. Zato iste preverbe kot pri ograji ne veljajo —
+     te veljajo za oblogo. Robnih con (vogali, robovi stavbe) tu NE računamo in
+     to povemo; tam je sesanje lahko do dvakrat večje. */
+  function computeCladding(d, m, sections, over) {
+    const o = options(over);
+    const sec = sections || {};
+    const board = sec.board || sec.rail || { w: 140, h: 25, assumed: true };  // deska obloge iz knjižnice
+    const q = windPressure(o);                       // [Pa] tlak vetra
+    const p = q * o.cSuction;                        // [Pa] sesanje na oblogo
+    const spc = num(Number(d && d.post_spacing) / 100, 0.5);   // podkonstrukcija [m]
+    const bw = num(Number(d && d.board_w), 140) / 1000;        // širina deske [m]
+    const vertical = String((d && d.board_dir) || '') === 'pokoncno';
+
+    // deska kot pas med podkonstrukcijo: razpon = razmik podkonstrukcije,
+    // nosi pas lastne širine (pokončna deska visi med navpičnicami)
+    const L = spc * 1000;                            // [mm]
+    const wNmm = (p * bw) / 1000;                    // [N/mm] na pas širine deske
+    // veter deluje pravokotno na ŠIROKO ploskev deske: širina je b, debelina je h
+    // (deska se upogiba po debelini, ne po širini)
+    const bB = board.w, hB = board.h;
+    const WB = (bB * hB * hB) / 6;                   // [mm³]
+    const IB = (bB * Math.pow(hB, 3)) / 12;          // [mm⁴]
+    const M = (wNmm * L * L) / 8;                    // [N·mm]
+    const sigmaB = WB > 0 ? M / WB : 0;              // [MPa]
+    const fB = (5 * wNmm * Math.pow(L, 4)) / (384 * o.eModul * IB);
+    const fLim = L / o.deflLimit;
+
+    // pritrditev obloge in sidra podkonstrukcije: sila na kos = p / število na m²
+    const fFix = p / 1000 / o.fixPerM2;              // [kN] na vijak
+    const fWall = p / 1000 / o.wallAnchorPerM2;      // [kN] na sidro v podlago
+
+    const c = (v, dg) => String((dg === 2 ? r2(v) : r1(v))).replace('.', ',');   // decimalna vejica
+    const rows = [
+      {
+        key: 'obloga-upogib', label: 'Obloga — upogib', unit: 'MPa',
+        value: r2(sigmaB), limit: o.sigmaDov, ratio: sigmaB / o.sigmaDov,
+        formula: `pas ${c(bw * 1000)} mm med podkonstrukcijo ${c(spc * 100)} cm: M = w·L²/8, σ = M/W`,
+      },
+      {
+        key: 'obloga-poves', label: 'Obloga — poves', unit: 'mm',
+        value: r2(fB), limit: r1(fLim), ratio: fB / fLim,
+        formula: `f = 5wL⁴/(384EI) = ${c(fB, 2)} mm · meja L/${o.deflLimit} = ${c(fLim)} mm`,
+      },
+      {
+        key: 'pritrditev', label: 'Pritrditev obloge — vlek', unit: 'kN',
+        value: r2(fFix), limit: o.fixDov, ratio: fFix / o.fixDov,
+        formula: `p/${o.fixPerM2} vijaka na m² = ${c(fFix, 2)} kN na vijak`,
+      },
+      {
+        key: 'sidro-podkonstrukcije', label: 'Sidro podkonstrukcije — vlek', unit: 'kN',
+        value: r2(fWall), limit: o.wallAnchorDov, ratio: fWall / o.wallAnchorDov,
+        formula: `p/${o.wallAnchorPerM2} sidra na m² = ${c(fWall, 2)} kN na sidro`,
+      },
+    ];
+    rows.forEach((r) => { r.ok = r.ratio <= 1; r.pct = Math.round(r.ratio * 100); });
+    const worst = rows.reduce((a, b) => (b.ratio > a.ratio ? b : a), rows[0]);
+    return {
+      model: 'cladding',
+      opts: o,
+      applicable: true,
+      why: '',
+      q: Math.round(q),
+      pressure: Math.round(p),
+      rows,
+      worst: { key: worst.key, label: worst.label, pct: worst.pct, ok: worst.ok },
+      ok: rows.every((r) => r.ok),
+      geometry: { spacing: spc, height: num(Number(d && d.height_cm) / 100, 4), board: { w: board.w, h: board.h }, rail: null, post: null },
+      assumed: { sections: !!board.assumed, note: 'koeficienti so predpostavke (†)' },
+      note: 'Robnih con (vogali, robovi stavbe) tu ne računamo — tam je sesanje lahko do dvakrat večje; preveri jih statik.',
+    };
+  }
+
   /* v3.91: inverz preverjanj — NAJVEČJI razmik stebrov, pri katerem vse štiri
      preverbe še zdržijo. Izhodišče je isti model kot v compute(); tu ga rešimo
      po razmiku s. Rezultat je ocena z istimi predpostavkami (†), ne priporočilo
      za gradnjo — pove, katera preverba je merodajna in kje je meja. */
   function maxSpacing(d, m, sections, over) {
+    const app0 = applicability(d);
+    if (app0.model === 'cladding') return { applicable: false, model: 'cladding', why: 'Pri fasadi razmik stebrov ni merodajen — merodajna je pritrditev obloge in sidranje podkonstrukcije.' };
     const o = options(over);
     const app = applicability(d);
     const sec = sections || {};
@@ -216,6 +298,8 @@
      »145 % meje« vpraša: kaj naj naredim, da 120 cm zdrži? Variante so računske,
      ne ponudba: cena ostane v ponudbi, tu je le meja in katera preverba jo da. */
   function variants(d, m, sections, over) {
+    const app0 = applicability(d);
+    if (app0.model === 'cladding') return { applicable: false, model: 'cladding', why: 'Za fasado variante razmika stebrov ne veljajo.', items: [], fixes: [], anyFix: false, current_cm: 0 };
     const sec = sections || {};
     const post = sec.post || { w: 68, h: 68 };
     const rail = sec.rail || { w: 45, h: 55 };
@@ -249,6 +333,9 @@
       ['Modul elastičnosti', o.eModul + ' MPa'],
       ['Meja povesa', 'L/' + o.deflLimit],
       ['Dovoljena sila sidra', o.anchorDov + ' kN × ' + o.anchorsPerPost],
+      ['Sesanje na oblogo (c)', String(o.cSuction)],
+      ['Vijaki obloge', o.fixPerM2 + ' /m² × ' + o.fixDov + ' kN'],
+      ['Sidra podkonstrukcije', o.wallAnchorPerM2 + ' /m² × ' + o.wallAnchorDov + ' kN'],
     ];
   }
 

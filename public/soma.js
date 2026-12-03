@@ -281,6 +281,7 @@
     const sections = {
       post: sec.post ? { w: sec.post.w, h: sec.post.h } : null,
       rail: sec.rail ? { w: sec.rail.w, h: sec.rail.h } : null,
+      board: sec.board ? { w: sec.board.w, h: sec.board.h } : null,
     };
     if (typeof TEHNIKA === 'undefined') return { schema: 'roksal.tehnika/1', error: 'modul tehnike ni naložen' };
     const out = TEHNIKA.compute(d, m, sections, over);
@@ -311,7 +312,7 @@
           ok: mx.ok,
           utilization_pct: mx.pct,
           governing: mx.governing,
-          by_check: mx.rows.map((r) => ({ key: r.key, label: r.label, s_max_cm: r.cm })),
+          by_check: (mx.rows || []).map((r) => ({ key: r.key, label: r.label, s_max_cm: r.cm })),
           note: 'Meja po istem modelu in istih predpostavkah (†). Ni priporočilo za gradnjo; potrdi pri statiku.',
         };
       })(),
@@ -322,8 +323,8 @@
         return {
           applicable: vr.applicable,
           current_cm: vr.current_cm,
-          any_fix: vr.anyFix,
-          items: vr.items.map((i) => ({ key: i.key, label: i.label, changes: i.changes, s_max_cm: i.s_max_cm, governing: i.governing, ok: i.ok })),
+          any_fix: !!vr.anyFix,
+          items: (vr.items || []).map((i) => ({ key: i.key, label: i.label, changes: i.changes, s_max_cm: i.s_max_cm, governing: i.governing, ok: i.ok })),
           note: 'Računske variante, ne ponudba: cena in dobavljivost se tu ne izračunata.',
         };
       })(),
@@ -1694,7 +1695,7 @@
 
       <div class="card" id="soma-tehnika">
         <div class="card-head"><h3>Tehnični pregled</h3>
-          <span class="sub">veter · upogib · poves · steber · sidra — ocena z zapisanimi predpostavkami</span></div>
+          <span class="sub" id="soma-teh-sub">veter · upogib · poves · steber · sidra — ocena z zapisanimi predpostavkami</span></div>
         <div id="soma-tehnika-body"><p class="sub">Računam …</p></div>
       </div>
 
@@ -2071,6 +2072,7 @@
       const sections = {
         post: sec.post ? { w: sec.post.w, h: sec.post.h } : null,
         rail: sec.rail ? { w: sec.rail.w, h: sec.rail.h } : null,
+        board: sec.board ? { w: sec.board.w, h: sec.board.h } : null,
       };
       const out = (typeof TEHNIKA !== 'undefined') ? TEHNIKA.compute(d, m, sections, TEH) : null;
       // v3.91: inverz — največji razmik stebrov, pri katerem preverbe še zdrže
@@ -2085,6 +2087,11 @@
       const { out, max, vars } = tehnikaData();
       if (!out) { elTeh.innerHTML = '<p class="sub">Tehničnega pregleda ni mogoče izračunati.</p>'; return; }
       const f = (v) => (Math.round(Number(v) * 10) / 10).toString().replace('.', ',');
+      const fv = (v) => (Math.abs(Number(v)) < 1 ? (Math.round(Number(v) * 100) / 100).toString().replace('.', ',') : f(v));
+      const tehSub = document.getElementById('soma-teh-sub');
+      if (tehSub) tehSub.textContent = out.model === 'cladding'
+        ? 'veter · sesanje na oblogo · pritrditev · sidra v podlago — ocena z zapisanimi predpostavkami'
+        : 'veter · upogib · poves · steber · sidra — ocena z zapisanimi predpostavkami';
       elTeh.innerHTML = `
         <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px">
           ${[['vRef', 'Veter', 'm/s'], ['sigmaDov', 'Dovoljeno σ', 'MPa'], ['eModul', 'E', 'MPa']]
@@ -2095,7 +2102,9 @@
           <span class="badge ${!out.applicable ? 'b-gray' : out.ok ? 'b-green' : 'b-amber'}">${!out.applicable
             ? 'ni merodajno za ta sistem'
             : out.ok ? 'v mejah predpostavk' : 'presega predpostavke (' + e(out.worst.label) + ' ' + out.worst.pct + ' %)'}</span>
-          <span class="sub">vetrni tlak <b>${n(out.q)} Pa</b> · razmik ${f(out.geometry.spacing)} m · višina ${f(out.geometry.height)} m</span>
+          <span class="sub">${out.model === 'cladding'
+            ? 'veter <b>' + n(out.q) + ' Pa</b> → sesanje na oblogo <b>' + n(out.pressure) + ' Pa</b> · podkonstrukcija ' + f(out.geometry.spacing) + ' m · višina ' + f(out.geometry.height) + ' m'
+            : 'vetrni tlak <b>' + n(out.q) + ' Pa</b> · razmik ' + f(out.geometry.spacing) + ' m · višina ' + f(out.geometry.height) + ' m'}</span>
         </div>
         ${out.applicable ? '' : `<div class="notice" style="margin-bottom:10px;border-left:3px solid #b45309"><div><b>Ta ocena za izbrani sistem ni merodajna.</b>
           ${e(out.why)} Številke spodaj so prikazane le kot <b>informacija</b>, ne kot sodba o varnosti.</div></div>`}
@@ -2103,8 +2112,8 @@
           <thead><tr><th>Kaj</th><th class="num">Izračun</th><th class="num">Meja</th><th class="num">Izkoristek</th></tr></thead>
           <tbody>${out.rows.map((r) => `<tr>
             <td><b>${e(r.label)}</b><div class="sub">${e(r.formula)}</div></td>
-            <td class="num"><b>${f(r.value)}</b> ${e(r.unit)}</td>
-            <td class="num sub">${f(r.limit)} ${e(r.unit)}</td>
+            <td class="num"><b>${fv(r.value)}</b> ${e(r.unit)}</td>
+            <td class="num sub">${fv(r.limit)} ${e(r.unit)}</td>
             <td class="num"><span class="badge ${r.ok ? 'b-green' : 'b-amber'}">${r.pct} %</span></td>
           </tr>`).join('')}</tbody>
         </table>
@@ -2140,6 +2149,7 @@
             : `<p class="sub" style="margin-top:6px;color:#92400e">Nobena od teh računskih variant ne doseže razmika iz načrta — <b>zmanjšaj razmik</b> ali poišči drugo rešitev s statikom.</p>`}
           <p class="sub" style="margin-top:6px">Variante so <b>računske</b> in ne ponudba: cena, dobavljivost in razrez se tu ne izračunajo. Material in pritrdila potrdi dobavitelj (†), rešitev statik.</p>
         </div>` : ''}
+        ${out.note ? `<p class="sub" style="margin-top:10px;color:#92400e"><b>Meja tega modela:</b> ${e(out.note)}</p>` : ''}
         <details style="margin-top:10px"><summary class="sub" style="cursor:pointer">Predpostavke († — potrdi pri dobavitelju / statiku)</summary>
           <div class="sub" style="margin-top:6px">${(typeof TEHNIKA !== 'undefined' ? TEHNIKA.assumptions(out.opts) : []).map(([k, v]) => `${e(k)}: <b>${e(v)}</b>`).join(' · ')}</div>
         </details>

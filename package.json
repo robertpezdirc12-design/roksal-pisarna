@@ -1,6 +1,6 @@
 {
   "name": "roksal-balkonske-ograj",
-  "version": "3.93.0",
+  "version": "3.94.0",
   "description": "Roksal – montaža balkonskih ograj WPC | Kranj",
   "main": "server.js",
   "scripts": {
@@ -8,6 +8,7 @@
     "dev": "node server.js",
     "test:offline": "node tests/offline-queue.test.js",
     "test:demo": "node tests/demo-vloge.test.js",
+    "test:iter1": "node tests/iter1-tolerance.test.js && node tests/iter1-chain.test.js && node tests/iter1-diagonal.test.js && node tests/iter1-laser.test.js && node tests/iter1-history.test.js",
     "cad:migrate": "node scripts/cad-migrate.js"
   },
   "dependencies": {

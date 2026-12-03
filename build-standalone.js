@@ -12,7 +12,9 @@ const read = (f) => readRaw(f)
 const css = read('styles.css');
 const localApi = read('local-api.js');
 const qrjs = read('vendor-qr.js');
+const qjs = read('measure-quality.js');
 const measurejs = read('measure.js');
+const laserjs = read('laser.js');
 const fieldpack = read('fieldpack.js');
 const workshop = read('workshop.js');
 const tehnikajs = read('tehnika.js');
@@ -60,7 +62,9 @@ ${localApi}
 ${qrjs}
   </script>
   <script>
+${qjs}
 ${measurejs}
+${laserjs}
   </script>
   <script>
 ${fieldpack}

@@ -76,6 +76,18 @@ const cmOf = (s, scale, st) => {
 const fotoCmOf = (s, scale) => (scale > 0 ? dist2(s) / scale : 0);
 const fmtCm = (cm) => (cm >= 100 ? `${(cm / 100).toFixed(2).replace('.', ',')} m` : `${Math.round(cm)} cm`);
 
+// ── Iteracija 1: vir, toleranca in razred mere (US-1) ────────────────────────
+// Delegera na javni modul MQ (pure testne funkcije); tukaj so le ovoji, ki
+// vežejo vir na trenutno stanje urejevalnika.
+const segSource = (s, st) => (typeof MQ !== 'undefined' ? MQ.inferSource(s, st) : '');
+const segTol = (s, st, cm) => (typeof MQ !== 'undefined' ? MQ.segTolMm(s, st, cm) : 0);
+const segCls = (s, st, cm) => (typeof MQ !== 'undefined' ? MQ.segClass(s, st, cm) : 'C');
+const SEG_CLASS_CLS = { A: 'mq-a', B: 'mq-b', C: 'mq-c' };
+const SEG_SOURCE_LABEL = { laser: 'laser', meter: 'meter', persp: 'foto·persp.', foto: 'foto', derived: 'izpeljano' };
+// Ključne mere za razrez: dolžina, višina, razmiki (polja verige) — kontrolna
+// mera (role=check) ni ključna, ker je samo preverba kalibracije.
+const isKeySeg = (s) => !s.ref && s.role !== 'check' && (!!s.chain || !!(s.label || '').match(/Polje|M\d|razmik|dolžin|višin/i));
+
 // ── seznam izmer ────────────────────────────────────────────────────────────
 async function renderMeasure() {
   const view = document.getElementById('view');
@@ -354,6 +366,9 @@ function openMeasureEditor(sheet) {
               </select></div>
             <div class="field" style="margin-bottom:0"><label>Opombe</label>
               <textarea class="input" id="m-notes" placeholder="Dostop, material, barva …">${esc(st.notes)}</textarea></div>
+            <div class="field" id="measure-exc-field" style="display:none;margin-bottom:0"><label>Utemeljitev izjeme za grobo (C) mero</label>
+              <textarea class="input" id="measure-exc" placeholder="Napiši, kdo, kdaj in zakaj sprejemaš grobo mero brez preverbe na terenu (vsaj 5 znakov)."></textarea>
+              <div class="hint">Brez te utemeljitve ključna C mera ne more v delavnico (razrez).</div></div>
           </div>
         </div>
 
@@ -363,6 +378,7 @@ function openMeasureEditor(sheet) {
             <div id="outline-info"></div>
             <div id="basis-box" class="basis-box"></div>
             <div id="check-box" class="check-box"></div>
+            <div id="chain-box" class="check-box"></div>
             <div id="segs-list"></div>
           </div>
         </div>
@@ -374,6 +390,7 @@ function openMeasureEditor(sheet) {
           <div class="right">
             <button class="btn btn-ghost btn-sm" id="print-svg">${icon('file', 13)} Natisni / PDF</button>
             <button class="btn btn-ghost btn-sm" id="export-svg">${icon('arrow', 13)} Prenesi SVG</button>
+            <button class="btn btn-ghost btn-sm" id="export-csv" title="Seznam mer z virom, toleranco in razredom">CSV mere</button>
           </div>
         </div>
         <div class="card-body" id="drawing-box"></div>
@@ -736,26 +753,44 @@ function openMeasureEditor(sheet) {
     return { x: best.x / k, y: best.y / k };
   }
 
-  // ── zgodovina (razveljavi / ponovi)
+  // ── zgodovina (razveljavi / ponovi) ─────────────────────────────────────────
+  // Iteracija 1 (US-5): posnetek zajame celotno kalibracijo (skala, referenca,
+  // perspektiva, višina, razmik, vrsta, nagib, smer desk) — undo po spremembi
+  // perspektive ne pomeša starega merila z novim orisom.
   function snapshot() {
-    st.hist.push(JSON.stringify({ outline: st.outline, segments: st.segments }));
+    st.hist.push((typeof MQ !== 'undefined' ? MQ.snapshotCapture : JSON.stringify)({
+      outline: st.outline, segments: st.segments, scale: st.scale, refCm: st.refCm,
+      persp: st.persp, perspPts: st.perspPts, height: st.height, spacing: st.spacing,
+      kind: st.kind, pad: st.pad, boardDir: st.boardDir, lengthBasis: st.lengthBasis, lengthCm: st.lengthCm,
+    }));
     if (st.hist.length > 50) st.hist.shift();
     st.redoHist = [];
   }
   function applyHistory(json) {
-    const v = JSON.parse(json);
-    st.outline = v.outline; st.segments = v.segments;
-    st.pending = null; st.chain = []; st.hover = null;
+    if (typeof MQ !== 'undefined') MQ.applySnapshot(st, json);
+    else {
+      const v = JSON.parse(json);
+      st.outline = v.outline; st.segments = v.segments;
+      st.pending = null; st.chain = []; st.hover = null;
+    }
     paint(); renderOutlineInfo(); renderSegments(); renderDrawing(); updateScaleInfo();
   }
   function undo() {
     if (!st.hist.length) return toast('Ni potez za razveljavitev.');
-    st.redoHist.push(JSON.stringify({ outline: st.outline, segments: st.segments }));
+    st.redoHist.push((typeof MQ !== 'undefined' ? MQ.snapshotCapture : JSON.stringify)({
+      outline: st.outline, segments: st.segments, scale: st.scale, refCm: st.refCm,
+      persp: st.persp, perspPts: st.perspPts, height: st.height, spacing: st.spacing,
+      kind: st.kind, pad: st.pad, boardDir: st.boardDir, lengthBasis: st.lengthBasis, lengthCm: st.lengthCm,
+    }));
     applyHistory(st.hist.pop());
   }
   function redo() {
     if (!st.redoHist.length) return toast('Ni potez za ponovitev.');
-    st.hist.push(JSON.stringify({ outline: st.outline, segments: st.segments }));
+    st.hist.push((typeof MQ !== 'undefined' ? MQ.snapshotCapture : JSON.stringify)({
+      outline: st.outline, segments: st.segments, scale: st.scale, refCm: st.refCm,
+      persp: st.persp, perspPts: st.perspPts, height: st.height, spacing: st.spacing,
+      kind: st.kind, pad: st.pad, boardDir: st.boardDir, lengthBasis: st.lengthBasis, lengthCm: st.lengthCm,
+    }));
     applyHistory(st.redoHist.pop());
   }
 
@@ -1032,6 +1067,7 @@ function openMeasureEditor(sheet) {
     });
     renderBasis();
     renderCheck();
+    renderChain();
   }
 
   // ── v3.13: osnova količin (obseg A+B+C … ali najdaljša stranica)
@@ -1112,6 +1148,46 @@ function openMeasureEditor(sheet) {
     }));
   }
 
+  // ── US-2: veriga razmikov — vsota polj proti celotni dolžini
+  function renderChain() {
+    const box = m.querySelector('#chain-box');
+    if (!box || typeof MQ === 'undefined') return;
+    const gaps = st.segments.filter((s) => !s.ref && s.chain)
+      .map((s) => Number(cmOf(s, st.scale, st)) || 0).filter((v) => v > 0);
+    if (gaps.length < 2) { box.innerHTML = ''; return; }
+    const geo = measureGeo(st);
+    const total = geo ? (geo.maxSideCm || geo.perimCm || 0) : 0;
+    const maxS = Number(st.spacing) || (st.kind === 'ograja' ? 145 : 120);
+    const r = MQ.chainCheck(gaps, total, maxS);
+    const cls = r.within ? 'ok' : 'warn';
+    let html = `<div class="check-inner"><div class="check-title">Veriga polj (razmiki stebrov)</div>
+      <div class="check-state ${cls}">Vsota ${fmtCm(r.sumCm)} · celota ${fmtCm(r.totalCm)} ·
+      odstop ${r.deltaMm} mm (meja ${r.thresholdMm} mm) — ${r.within ? 'veriga se zapira.' : 'veriga se NE zapira.'}</div>`;
+    if (r.suggestion) {
+      html += `<div class="check-state warn">${esc(r.suggestion.text)}</div>`;
+      if (r.suggestion.type === 'shrink') {
+        html += `<button type="button" class="btn btn-sm btn-ghost" data-chain-even>Enakomerno porazdeli ${r.suggestion.adjCm.toFixed(1).replace('.', ',')} cm na polje</button>`;
+      }
+    }
+    if (geo && geo.diag) {
+      const d = geo.diag;
+      html += `<div class="check-state ${d.within ? 'ok' : 'warn'}">Diagonali: ${fmtCm(d.d1Cm)} × ${fmtCm(d.d2Cm)} ·
+        razlika ${d.diffMm} mm (meja 10 mm) · največji odstop kota ${d.worstDev}° — ${d.within ? 'pravokotnik ustreza.' : 'deska ne bo legala — preveri vogale.'}</div>`;
+    }
+    html += '</div>';
+    box.innerHTML = html;
+    const even = box.querySelector('[data-chain-even]');
+    if (even) even.addEventListener('click', () => {
+      snapshot();
+      const fixed = MQ.chainEven(gaps, r.totalCm);
+      st.segments.filter((s) => !s.ref && s.chain).forEach((s, i) => {
+        s.cm = fixed[i]; s.source = 'meter'; s.tolMm = 10;
+      });
+      toast('Razmiki so enakomerno porazdeljeni po celotni dolžini.');
+      paint(); renderSegments(); renderDrawing(); renderOutlineInfo();
+    });
+  }
+
   function renderSegments() {
     const box = m.querySelector('#segs-list');
     const real = st.segments.filter((s) => !s.ref);
@@ -1130,11 +1206,29 @@ function openMeasureEditor(sheet) {
         <input class="input" data-seg-label="${i}" value="${esc(s.label)}" />
         <input class="input seg-cm-input" type="number" min="1" step="0.5" data-seg-cm="${i}"
                value="${Math.round(exact ? Number(s.cm) : foto)}" title="Vnesite točno mero s terena (meter, laser)" />
+        <span class="seg-badge" data-seg-badge="${i}"></span>
         <span class="seg-src ${exact ? 'terrain' : ''}" data-seg-src="${i}"
               title="${exact ? 'Vrednost s terena — klikni za vrnitev na izračun iz fotografije' : 'Izračun iz fotografije — klikni za vnos s terena'}">
           ${exact ? 'teren' : 'foto'}</span>
+        <button class="btn btn-ghost btn-sm seg-laser" data-seg-laser="${i}"
+                title="Dolžina iz laserskega merilnika prek USB (Chromium/Edge)">laser</button>
         <button class="btn btn-ghost btn-icon" data-seg-del="${i}" style="color:var(--red)">${icon('trash', 13)}</button>
       </div>`; }).join('');
+    // oznaka vira, tolerance in razreda (US-1)
+    real.forEach((s, i) => {
+      const cm = cmOf(s, st.scale, st);
+      const src = segSource(s, st);
+      const tol = segTol(s, st, cm);
+      const cls = segCls(s, st, cm);
+      const b = box.querySelector(`[data-seg-badge="${i}"]`);
+      if (b) {
+        b.textContent = `${SEG_SOURCE_LABEL[src] || src || '—'} ±${tol} mm · ${cls}`;
+        b.className = `seg-badge ${SEG_CLASS_CLS[cls] || 'mq-c'}`;
+        b.title = cls === 'C' && isKeySeg(s)
+          ? 'Groba foto mera za ključno dimenzijo — pred razrezom preveri z metrom ali laserjem.'
+          : 'Vir mere in pričakovana negotovost.';
+      }
+    });
     box.querySelectorAll('[data-seg-row]').forEach((row) => {
       row.addEventListener('mouseenter', () => { st.hoverSeg = Number(row.dataset.segRow); paint(); });
       row.addEventListener('mouseleave', () => { st.hoverSeg = null; paint(); });
@@ -1149,24 +1243,71 @@ function openMeasureEditor(sheet) {
     box.querySelectorAll('[data-seg-cm]').forEach((inp) => inp.addEventListener('input', () => {
       const idx = Number(inp.dataset.segCm);
       const v = Number(inp.value);
-      real[idx].cm = v > 0 ? v : null;
+      if (v > 0) {
+        real[idx].cm = v;
+        if (real[idx].source !== 'laser') { real[idx].source = 'meter'; real[idx].tolMm = 10; }
+      } else {
+        real[idx].cm = null;
+        delete real[idx].source; delete real[idx].tolMm; delete real[idx].raw;
+      }
       const badge = box.querySelector(`[data-seg-src="${idx}"]`);
       if (badge) {
         badge.textContent = v > 0 ? 'teren' : 'foto';
         badge.classList.toggle('terrain', v > 0);
       }
+      renderSegmentsBadges();
       paint(); renderDrawing(); renderOutlineInfo();
     }));
     box.querySelectorAll('[data-seg-src]').forEach((b) => b.addEventListener('click', () => {
       const idx = Number(b.dataset.segSrc);
-      real[idx].cm = Number(real[idx].cm) > 0 ? null : Math.round(st.persp ? cmBetween(st, { x: real[idx].x1, y: real[idx].y1 }, { x: real[idx].x2, y: real[idx].y2 }) : fotoCmOf(real[idx], st.scale));
+      const had = Number(real[idx].cm) > 0;
+      real[idx].cm = had ? null : Math.round(st.persp ? cmBetween(st, { x: real[idx].x1, y: real[idx].y1 }, { x: real[idx].x2, y: real[idx].y2 }) : fotoCmOf(real[idx], st.scale));
+      if (had) { delete real[idx].source; delete real[idx].tolMm; delete real[idx].raw; }
       paint(); renderSegments(); renderDrawing(); renderOutlineInfo();
+    }));
+    // US-4: prevzem dolžine iz laserja (Web Serial); ročni vnos ostaja rezerva
+    box.querySelectorAll('[data-seg-laser]').forEach((b) => b.addEventListener('click', async () => {
+      const idx = Number(b.dataset.segLaser);
+      if (typeof LaserMeter === 'undefined' || !LaserMeter.supported()) {
+        return toast('Ta brskalnik ne podpira laserja prek USB — vnesi mero ročno.', 'err');
+      }
+      b.disabled = true; b.textContent = '…';
+      const r = await LaserMeter.readInto(real[idx], (res) => {
+        if (!res.ok && res.reason) toast(res.reason, 'err');
+      });
+      b.disabled = false; b.textContent = 'laser';
+      if (r.ok) {
+        toast(`Laser: ${r.cm} cm (${r.raw || r.unit})`);
+        paint(); renderSegments(); renderDrawing(); renderOutlineInfo(); renderChain();
+      }
     }));
     box.querySelectorAll('[data-seg-del]').forEach((b) => b.addEventListener('click', () => {
       const idx = Number(b.dataset.segDel);
       st.segments = st.segments.filter((x) => x !== real[idx]);
-      paint(); renderSegments(); renderDrawing();
+      paint(); renderSegments(); renderDrawing(); renderChain();
     }));
+    renderChain();
+    // polje za izjemo se prikaže samo, kadar je kakšna mera C
+    const excField = m.querySelector('#measure-exc-field');
+    if (excField) {
+      const hasC = st.segments.some((s) => !s.ref && segCls(s, st, cmOf(s, st.scale, st)) === 'C');
+      excField.style.display = hasC ? '' : 'none';
+    }
+  }
+
+  // osveži samo oznake kakovosti (med tipkanjem mere ne prerisuj celega seznama)
+  function renderSegmentsBadges() {
+    const box = m.querySelector('#segs-list');
+    if (!box) return;
+    const real = st.segments.filter((s) => !s.ref);
+    real.forEach((s, i) => {
+      const b = box.querySelector(`[data-seg-badge="${i}"]`);
+      if (!b) return;
+      const cm = cmOf(s, st.scale, st);
+      const src = segSource(s, st); const tol = segTol(s, st, cm); const cls = segCls(s, st, cm);
+      b.textContent = `${SEG_SOURCE_LABEL[src] || src || '—'} ±${tol} mm · ${cls}`;
+      b.className = `seg-badge ${SEG_CLASS_CLS[cls] || 'mq-c'}`;
+    });
   }
 
   function updateScaleInfo() {
@@ -1323,6 +1464,21 @@ function openMeasureEditor(sheet) {
       toast('Meritveni list izvožen v SVG.');
     } catch (e) { toast('Izvoz ni mogoč v tem predogledu — uporabite Natisni.', 'err'); }
   });
+  // US-6: CSV mer — stolpci vir, toleranca (mm), razred
+  m.querySelector('#export-csv').addEventListener('click', () => {
+    try {
+      const cmOfSeg = (s) => cmOf(s, st.scale, st);
+      const csv = typeof MQ !== 'undefined'
+        ? MQ.segmentsCsv(st, cmOfSeg)
+        : 'oznaka,dolzina_cm,vir,toleranca_mm,razred,opomba';
+      const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = (st.title || 'izmera').replace(/[^\w\-čšžČŠŽ ]+/g, '').trim().replace(/\s+/g, '-') + '-mere.csv';
+      document.body.appendChild(a); a.click(); a.remove();
+      toast('CSV mer izvožen (vir, toleranca, razred).');
+    } catch (e) { toast('CSV izvoz ni mogoč v tem predogledu.', 'err'); }
+  });
   m.querySelector('#print-svg').addEventListener('click', () => {
     const svg = buildSheetSvg(st);
     const w = window.open('', '_blank');
@@ -1344,6 +1500,15 @@ function openMeasureEditor(sheet) {
   m.querySelector('#to-workshop').addEventListener('click', () => {
     const geo = measureGeo(st);
     if (!geo) return toast('Najprej obrišite obris ali označite mere — brez mer ni risbe za delavnico.', 'err');
+    // US-1 (C2–C4): ključna mera razreda C ne gre v razrez brez utemeljene izjeme
+    if (typeof MQ !== 'undefined') {
+      const q = MQ.qualitySummary(st.segments.filter((s) => !s.ref), (s) => cmOf(s, st.scale, st));
+      const exc = (m.querySelector('#measure-exc')?.value || '').trim();
+      if (q.worst === 'C' && exc.length < 5) {
+        const names = q.rows.filter((r) => r.cls === 'C').map((r) => r.seg.label || 'mera').join(', ');
+        return toast(`Groba foto mera (C): ${names} — preveri z metrom ali laserjem, ali vpiši utemeljitev izjeme (vsaj 5 znakov) pod Opombami.`, 'err');
+      }
+    }
     const run = st.kind === 'ograja' ? fenceRun(st, geo) : null;
     // v3.55: za teraso/napušč/fasado/pregradno je dolžina ŠIRINA orisa, globina
     // pa višina orisa (prej se je vzela najdaljša stranica, kar je pri L-obrisu
@@ -1444,6 +1609,21 @@ function openMeasureEditor(sheet) {
       accuracy_pct: (() => { const cs = checkStat(st); return cs && cs.ok ? cs.devPct : 0; })(),
       checked_at: (() => { const cs = checkStat(st); return cs && cs.ok ? todayStamp() : ''; })(),
       notes: m.querySelector('#m-notes').value,
+      // Iteracija 1 (US-1/2/3/6): kakovost mer kot en strojno berljiv zapis
+      measure_meta: JSON.stringify((() => {
+        const cmOfSeg = (s) => cmOf(s, st.scale, st);
+        const q = typeof MQ !== 'undefined' ? MQ.qualitySummary(st.segments.filter((s) => !s.ref), cmOfSeg) : null;
+        const gaps = st.segments.filter((s) => !s.ref && s.chain).map(cmOfSeg).filter((v) => v > 0);
+        const g2 = measureGeo(st);
+        return {
+          exception: (m.querySelector('#measure-exc')?.value || '').trim(),
+          bySource: q ? q.bySource : {},
+          byClass: q ? q.byClass : {},
+          chain: (typeof MQ !== 'undefined' && gaps.length >= 2)
+            ? MQ.chainCheck(gaps, g2 ? (g2.maxSideCm || g2.perimCm || 0) : 0, Number(st.spacing) || 145) : null,
+          diag: g2 && g2.diag ? g2.diag : null,
+        };
+      })()),
     };
     const btn = m.querySelector('#save-measure');
     btn.disabled = true; btn.textContent = 'Shranjujem …';
@@ -1557,12 +1737,14 @@ function measureGeo(st) {
       // notranji kot pri koncu te stranice
       angle: angles[i],
     }));
+    const diag = (typeof MQ !== 'undefined') ? MQ.diagonalCheck(cm) : null;
     return {
       cm, sides, sidesInfo, areaCm2: area, areaM2: area / 10000,
       widthCm: maxX - minX, heightCm: maxY - minY,
       minX, minY, maxX, maxY, perimCm,
       maxSideCm: Math.max(...sides),
       widthCmBbox: maxX - minX, depthCmBbox: maxY - minY,
+      diag,
       source: 'outline',
     };
   }
@@ -2225,7 +2407,16 @@ function buildSheetSvg(st) {
     el += `<text x="${right.x + 10}" y="${y}" ${F} font-size="9.5" fill="${MUT}">${k}</text>`;
     el += `<text x="${right.x + 118}" y="${y}" ${F} font-size="9.5" font-weight="600" fill="${INK}">${esc(String(v))}</text>`;
   });
-  // noga lista je pod levim stolpcem, da ne seka naslovnega bloka (v3.55)
+  // noga lista: viri mer, najslabši razred, veriga in diagonale (US-6)
+  let qFoot = '';
+  if (typeof MQ !== 'undefined') {
+    const gaps = st.segments.filter((s) => !s.ref && s.chain)
+      .map((s) => cmOf(s, st.scale, st)).filter((v) => v > 0);
+    const chainMeta = gaps.length >= 2
+      ? MQ.chainCheck(gaps, geo ? (geo.maxSideCm || geo.perimCm || 0) : 0, Number(st.spacing) || 145) : null;
+    qFoot = MQ.sheetFooterText(st, (s) => cmOf(s, st.scale, st), chainMeta, geo && geo.diag);
+  }
+  if (qFoot) el += `<text x="34" y="${H - 36}" ${F} font-size="8.5" fill="#78716c">${esc(qFoot)}</text>`;
   el += `<text x="34" y="${H - 24}" ${F} font-size="8.5" fill="#a8a29a">Mere v cm · risba ni v merilu · izdelano v Roksal prodajni pisarni</text>`;
 
   return `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Meritveni list ${esc(st.title || '')}">

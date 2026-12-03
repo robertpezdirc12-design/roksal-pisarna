@@ -513,7 +513,9 @@ table.tbl tbody tr:hover .row-actions { opacity: 1; }
   .modal.full { width: 97vw; }
 }
 @media (max-width: 640px) {
-  .seg-row { grid-template-columns: 1fr auto; }
+  .seg-row { grid-template-columns: 22px minmax(0, 1fr) 76px auto; }
+  .seg-row .seg-badge { grid-column: 2 / -1; }
+  .seg-row .seg-src { grid-column: 4; }
   .seg-row [data-seg-del] { grid-column: 1 / -1; justify-self: end; }
   .mat-grid { grid-template-columns: 1fr; }
 }
@@ -574,8 +576,15 @@ table.tbl tbody tr:hover .row-actions { opacity: 1; }
 .seg-num { flex: 0 0 20px; }
 .seg-cm-input { flex: 0 0 70px; width: 70px; }
 .seg-row .btn-icon { flex: 0 0 auto; }
-/* seznam meritev: številka · naziv · točna mera · vir · brisanje */
-.seg-row { display: grid !important; grid-template-columns: 20px minmax(0, 1fr) 78px auto 30px; align-items: center; gap: 8px; }
+/* seznam meritev: številka · naziv · točna mera · kakovost · vir · laser · brisanje */
+.seg-row { display: grid !important; grid-template-columns: 20px minmax(0, 1fr) 78px 128px auto 52px 30px; align-items: center; gap: 8px; }
+.seg-badge { font-size: 10px; font-weight: 700; letter-spacing: .02em; padding: 2px 7px; border-radius: 999px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.seg-badge.mq-a { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+.seg-badge.mq-b { background: #fffbeb; color: #92400e; border: 1px solid #fde68a; }
+.seg-badge.mq-c { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
+.seg-laser { font-size: 11px; padding: 4px 8px !important; }
+.seg-laser:disabled { opacity: .55; }
+#measure-exc-field textarea { min-height: 56px; }
 
 /* ── Delavnica (v2.0): predogled risbe + izračun v živo ────────────────────── */
 /* obrazec levo, predogled z izračunom desno (na ozkem zaslonu eden pod drugim) */

@@ -453,6 +453,9 @@ try {
   [['accuracy_pct', 'REAL DEFAULT 0'], ['checked_at', "TEXT DEFAULT ''"], ['length_basis', "TEXT DEFAULT 'obseg'"]].forEach(([name, type]) => {
     if (!cols.includes(name)) db.exec(`ALTER TABLE measurements ADD COLUMN ${name} ${type}`);
   });
+  // Iteracija 1 (zaupanja vredna mera): kakovost mer — viri, razredi, veriga,
+  // diagonale, utemeljitev izjeme. Vse kot en JSON, brez novih tabel.
+  if (!cols.includes('measure_meta')) db.exec("ALTER TABLE measurements ADD COLUMN measure_meta TEXT DEFAULT '{}'");
 } catch (e) { console.error('migracija measurements:', e.message); }
 
 // migracija v3.13: odseki (A/B/C) pri delavniški risbi

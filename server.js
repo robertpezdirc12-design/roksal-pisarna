@@ -6,6 +6,9 @@ const path = require('path');
 const crypto = require('crypto');
 const db = require('./store');
 const settings = require('./settings');
+// Iteracija 1: čista logika kakovosti mer (enaka v brskalniku in na strežniku)
+let MQ = null;
+try { MQ = require('./public/measure-quality.js'); } catch (e) { MQ = null; }
 
 // ── dostop do baze (počaka — deluje enako s SQLite in s PostgreSQL/Neon) ────
 const dbq = {
@@ -97,8 +100,8 @@ function normalize(field, value) {
   if (NUM_FIELDS.includes(field)) return Number(value) || 0;
   if (field === 'items' || field === 'segments' || field === 'outline' || field === 'persp' ||
       field === 'checklist' || field === 'photos_before' || field === 'photos_after' || field === 'rev_log' ||
-      field === 'elements' || field === 'setup') {
-    return typeof value === 'string' ? value : JSON.stringify(value || []);
+      field === 'elements' || field === 'setup' || field === 'measure_meta') {
+    return typeof value === 'string' ? value : JSON.stringify(value || {});
   }
   return value === undefined || value === null ? '' : value;
 }
@@ -128,7 +131,8 @@ function withComputed(table, rows, opts = {}) {
       return { ...r, rev_log: JSON.parse(r.rev_log || '[]'), outline: JSON.parse(r.outline || '[]') };
     }
     if (table === 'measurements') {
-      return { ...r, segments: JSON.parse(r.segments || '[]'), outline: JSON.parse(r.outline || '[]'), persp: JSON.parse(r.persp || 'null') };
+      return { ...r, segments: JSON.parse(r.segments || '[]'), outline: JSON.parse(r.outline || '[]'),
+        persp: JSON.parse(r.persp || 'null'), measure_meta: JSON.parse(r.measure_meta || '{}') };
     }
     if (table === 'sketches') {
       return { ...r, elements: JSON.parse(r.elements || '[]'), setup: JSON.parse(r.setup || '{}') };
@@ -730,7 +734,7 @@ const RESOURCES = {
     table: 'measurements',
     fields: ['project_id', 'title', 'image', 'scale', 'segments', 'kind', 'outline', 'board_dir', 'height_cm', 'post_spacing',
       'persp', 'notes', 'length_cm', 'system', 'substrate', 'payload', 'status', 'created_by', 'drawing_id', 'quote_id',
-      'length_basis', 'accuracy_pct', 'checked_at', 'pad_pct'],
+      'length_basis', 'accuracy_pct', 'checked_at', 'pad_pct', 'measure_meta'],
     required: ['title'],
     label: 'izmero',
     join: `SELECT m.*, p.title AS project_title FROM measurements m LEFT JOIN projects p ON p.id=m.project_id`,
@@ -2185,7 +2189,29 @@ app.get('/api/public/drawing/:token', async (req, res) => {
 // v3.39: »pripravljeno za izdelavo« — kontrolni seznam pred razrezom.
 // Odjemalec pošlje le izjeme (točke, ki jih ne more izpolniti) z razlogom; strežnik
 // preveri, da ima vsaka izjema razlog, zabeleži kdo/kdaj in to zapiše v dejavnost.
-const READY_KEYS = ['mere', 'pravila', 'kosi', 'narocilo', 'izmera', 'odseki', 'izdaja'];
+// Iteracija 1: strežnik preveri kakovost mer povezne izmere, preden se načrt
+// označi za pripravljen za razrez (mere C, ne zaprta veriga, neenake diagonale).
+function measurementBlockers(mm) {
+  if (!mm || !MQ) return [];
+  let segments = [];
+  try { segments = JSON.parse(mm.segments || '[]'); } catch (e) { segments = []; }
+  let meta = {};
+  try { meta = JSON.parse(mm.measure_meta || '{}'); } catch (e) { meta = {}; }
+  const out = [];
+  const real = segments.filter((s) => s && !s.ref && s.role !== 'check');
+  const badC = real.filter((s) => {
+    const cm = Number(s.cm) || 0;
+    const src = MQ.inferSource(s, {});
+    const tol = MQ.segTolMm(s, {}, cm);
+    return cm > 0 && MQ.classOf(src, tol, cm) === 'C';
+  });
+  const exception = String(meta.exception || '').trim();
+  if (badC.length && exception.length < 5) out.push('mere');
+  if (meta.chain && meta.chain.n >= 2 && meta.chain.within === false) out.push('veriga');
+  if (meta.diag && meta.diag.within === false) out.push('diagonali');
+  return out;
+}
+const READY_KEYS = ['mere', 'pravila', 'kosi', 'narocilo', 'izmera', 'odseki', 'izdaja', 'veriga', 'diagonali'];
 app.post('/api/drawings/:id/ready', auth, guard('drawings', 'write'), async (req, res) => {
   const d = await dbq.get('SELECT * FROM drawings WHERE id=?', req.params.id);
   if (!d) return res.status(404).json({ error: 'Načrt ni najden.' });
@@ -2204,6 +2230,16 @@ app.post('/api/drawings/:id/ready', auth, guard('drawings', 'write'), async (req
   // delavnico bere POSNETEK, ne živih podatkov — sicer bi delavnica po spremembi cene
   // dobila drugačno listo kot pisarna. Izračun nastane v brskalniku (strežnik ne pozna
   // modela rezov), zato strežnik preveri le obliko in velikost ter zabeleži kdo/kdaj.
+  // Iteracija 1: mere zaupanja vredne, veriga zaprta, diagonale enake
+  // (blokirajo razrez, dokler ni popravljeno ali podana utemeljena izjema)
+  const mm = d.measurement_id ? await dbq.get('SELECT segments, measure_meta FROM measurements WHERE id=?', Number(d.measurement_id)) : null;
+  const blockers = measurementBlockers(mm).filter((k) => !clean[k]);
+  if (blockers.length) {
+    return res.status(400).json({
+      error: 'Pred potrditvijo za izdelavo manjkajo preverbe: ' + blockers.join(', ') + '. Popravi mere na terenu ali dodaj izjemo z razlogom (vsaj 5 znakov).',
+      blockers,
+    });
+  }
   const snapIn = body.snapshot && typeof body.snapshot === 'object' ? body.snapshot : null;
   let snapshotJson = '';
   if (snapIn) {

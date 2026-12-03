@@ -248,7 +248,8 @@ function capConfidence() {
   const src = CAP.sources || {};
   const need = CAP_SYS[CAP.system] && CAP_SYS[CAP.system].kind === 'fence' ? ['length_cm', 'height_cm'] : ['length_cm', 'height_cm'];
   need.forEach((k) => {
-    if (src[k] === 'foto') { score -= 4; reasons.push(`${k === 'length_cm' ? 'Dolžina' : 'Višina'} je odčitana s fotografije — preveri z metrom.`); }
+    if (src[k] === 'laser') { /* laserska mera je najvišji vir — brez odbitka */ }
+    else if (src[k] === 'foto') { score -= 4; reasons.push(`${k === 'length_cm' ? 'Dolžina' : 'Višina'} je odčitana s fotografije — preveri z metrom.`); }
     else if (src[k] !== 'rocno') { score -= 15; reasons.push(`${k === 'length_cm' ? 'Dolžina' : 'Višina'}: vir ni potrjen — preveri z metrom.`); }
   });
   if (!CAP.quad || CAP.quad.length !== 4) { score -= 6; reasons.push('Površina ni označena na fotografiji — plan je shematski.'); }
@@ -519,8 +520,8 @@ function capStepDims(dims, model, conf) {
   const sys = CAP_SYS[CAP.system] || CAP_SYS.ograja;
   const srcChip = (k) => {
     const s = CAP.sources[k];
-    const label = s === 'foto' ? 's fotografije' : s === 'rocno' ? 'ročni vnos' : CAP.id ? 'vir ni potrjen' : 'primer — preveri';
-    return `<span class="cap-src ${s === 'rocno' ? 'rocno' : 'privzeto'}">${label}</span>`;
+    const label = s === 'laser' ? 'laser' : s === 'foto' ? 's fotografije' : s === 'rocno' ? 'ročni vnos' : CAP.id ? 'vir ni potrjen' : 'primer — preveri';
+    return `<span class="cap-src ${s === 'rocno' || s === 'laser' ? 'rocno' : 'privzeto'}">${label}</span>`;
   };
   return `<div class="card">
     <div class="card-head"><h3>2 · Mere</h3><span class="cap-conf srednje">Preveri mere</span></div>

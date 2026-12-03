@@ -5,6 +5,19 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.94.0 — 3. 12. 2026
+**Iteracija 1 · zaupanja vredna mera: vir, toleranca in razred A/B/C, veriga razmikov, diagonale, laser (Web Serial), celotna zgodovina, CSV.**
+
+- **Izhodišče:** izmerjena dolžina je bila številka brez izvora: foto mera (±2–3 cm) in merilna vrv (±1 cm) se nista ločevali; ključna groba mera je lahko šla naravnost v razrez. Undo je hranil le oris in odseke, ne pa skale/perspektive.
+- **Vir in toleranca (US-1):** vsaka mera dobi vir (`laser` ±2 mm, `meter` ±10 mm, `foto·persp.` 30 mm/m, `foto` 20 mm/m) in razred **A / B / C**. Na seznamu meritev je oznaka z vrednostjo tolerance; ključna mera razreda **C** blokira Delavniško risbo, razen z utemeljeno izjemo (vsaj 5 znakov). Strežnik pri potrditvi »pripravljeno za izdelavo« preveri enake pravile in vrne 400 z naštevnim seznamom pomanjkljivih preverb.
+- **Veriga razmikov (US-2):** vsota polj se primerja s celoto (prag `max(10 mm, 1 %)`); zeleno/rdeče sporočilo, predlog enakomernega skrčenja (gumb porazdeli odstop) ali dodatnega stebra po meji profila (ROMB 145 cm).
+- **Diagonale (US-3):** pri orisu s štirimi vogali se izračunata diagonali (meja 10 mm) in odstopi notranjih kotov od 90°; slika rdeče, če deska ne bo legala.
+- **Laser (US-4):** gumb `laser` pri meri prek **Web Serial** (Chromium/Edge, 9600 baud); parser sprejema `1.215 m`, `1215` (mm), `121,5 cm`, `2.45`; napaka ali brez naprave pusti ročni vnos neomejeno. Web Bluetooth ostaja naslednja iteracija.
+- **Zgodovina (US-5):** posnetek obdrži skalo, referenco, perspektivo, višino, razmik, vrsto, nagib in smer desk — undo po nastavitvi perspektive ne pomeša starega merila.
+- **List in CSV (US-6):** noga meritvenega lista izpiše vire, najslabši razred, stanje verige in diagonali; gumb `CSV mere` izvozi stolpce oznaka, dolžina_cm, vir, toleranca_mm, razred, opomba.
+- **Podatki:** nov stolpec `measure_meta` (JSON: viri, razredi, veriga, diagonale, izjema); segmenti hranijo `source`, `tolMm`, `raw`. Knjigovodskih cen in pravic se spremembe ne dotikajo; monter tudi v tej različici ne vidi cen.
+- **Testi:** `tests/iter1-{tolerance,chain,diagonal,laser,history}.test.js` (5 datotek, čisti Node, brez brskalnika); obstoječi e2e (način Monter, brez signala, v3.93 fasada, zajem, pritrdila) ostanejo zeleni.
+
 ## v3.93.0 — 3. 12. 2026
 **Fasada ni več »ni merodajno«: dobi svoj model — sesanje vetra na oblogo, pritrditev in sidra v podlago.**
 

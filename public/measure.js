@@ -1634,7 +1634,15 @@ function openMeasureEditor(sheet) {
         if (i >= 0) S.data.measurements[i] = { ...S.data.measurements[i], ...updated };
         toast('Izmera je posodobljena.');
       } else {
-        await api('/measurements', { method: 'POST', body: payload });
+        const key = st.client_key || (st.client_key = (typeof OQR !== 'undefined' ? OQR.clientKey('izmera') : 'izmera-' + Date.now()));
+        const created = await api('/measurements', { method: 'POST', body: payload, clientKey: key, offlineLabel: 'Izmera s terena' });
+        // brez signala: izmera čaka v telefonu (B08), ne zapiramo obrazca
+        if (created && created.queued) {
+          toast('Ni signala — izmera je shranjena v telefonu in se pošlje ob povezavi.', 'ok');
+          btn.disabled = false; btn.textContent = isEdit ? 'Shrani spremembe' : 'Shrani izmero';
+          return;
+        }
+        st.client_key = '';
         S.data.measurements = null;
         toast('Izmera je shranjena.');
       }

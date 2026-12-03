@@ -40,6 +40,9 @@ const garancijejs = read('garancije.js');
 const obvestilajs = read('obvestila.js');
 const dayjs = read('day.js');
 const offlineq = read('offline-queue.js');
+const offrules = read('offline-rules.js');
+const evphoto = read('evidence-photo.js');
+const fieldchecks = read('field-checks.js');
 
 const html = `<!DOCTYPE html>
 <html lang="sl">
@@ -95,6 +98,8 @@ ${notifyjs}
 ${marginsjs}
 ${ordersjs}
 ${accountingjs}
+${evphoto}
+${fieldchecks}
 ${capturejs}
 ${sketchjs}
 ${monterjs}
@@ -106,6 +111,7 @@ ${garancijejs}
 ${obvestilajs}
   </script>
   <script>
+${offrules}
 ${offlineq}
 ${dayjs}
   </script>

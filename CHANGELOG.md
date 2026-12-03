@@ -5,6 +5,16 @@ Vse pomembne spremembe po posameznih izdajah. Podrobnosti so v ločenih dokument
 
 ---
 
+## v3.95.0 — 3. 12. 2026
+**Iteracija 2 · brez signala: čakalna vrsta za zajeme in izmere, dokazna fotografija z žigom, kontrolne meje montaže (B08–B11).**
+
+- **B08 · vrsta brez signala:** pravila `offline-rules.js` določajo, kaj gre v telefon ob nedosegu strežnika — sporočila s terena, evidence montaže, zajemi in nove izmere (`POST /measurements`). Vsak vnos dobi edinstven `client_key`, da ponovni klik (npr. brez signala) ne ustvari dvojnika; oznaka v vrsti pokaže vrsto (sporocilo / evidenca / zajem). Po povezavi se vnosi pošljejo samodejno, popravki obstoječih zapisov (PUT) ostanejo zahtevani po povezavi.
+- **B09 · dokazna fotografija:** `evidence-photo.js` vsaki sliki doda temni dokazni pas: čas zajema, avtor (monter), kontrolno točko, naslov, GPS (če ga brskalnik dovoli) in kratek odtis (hash) vsebine. Metapodatki (`photo_meta`) se hranijo ob zajemu; žig je risan na platnu pred stiskanjem JPEG.
+- **B10 · kontrolne meje montaže:** `field-checks.js` preverja trde meje — razmik stebrov/nosilcev (ograja ≤ 150 cm, terasa ≤ 40 cm, fasada ≤ 60 cm, pregradna ≤ 120 cm) in režo med deskami pri terasi (5–8 mm); kršitev **blokira oddajo** v pisarno. Mehka opozorila (foto vir mere, podlaga v zemlji, manjkajoča fotografija) oddajo le opozorijo. V 4. koraku zajema je seznam kontrol z dejanskimi vrednostmi.
+- **B11 · paketi brez povezave:** zajem in izmera brez signala ostaneta odprta v obrazcu, z jasnim sporočilom »shranjeno v telefonu«; izpolnjene mere in slike niso izgubljene ob obisku brez omrežja.
+- **Testi:** `tests/iter2-queue.test.js` (pravila vrste, ključ, oznaka), `tests/iter2-photo.test.js` (odtis, metapodatki, besedilo žiga), `tests/iter2-checks.test.js` (trde meje in mehka opozorila); stari Iteracija-1 testi in obstoječi e2e ostanejo zeleni.
+- **Podrobnosti:** brez novih podatkovnih stolpcev (meta podatki na sliki in kontrolah se vozijo znotraj obstoječega `payload` JSON); sestavljena samostojna datoteka (`build-standalone.js`) vključuje nove module.
+
 ## v3.94.0 — 3. 12. 2026
 **Iteracija 1 · zaupanja vredna mera: vir, toleranca in razred A/B/C, veriga razmikov, diagonale, laser (Web Serial), celotna zgodovina, CSV.**
 

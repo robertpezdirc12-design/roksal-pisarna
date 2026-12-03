@@ -652,6 +652,11 @@ function capStepMount(dims, model, fixings) {
     <h4 class="cap-h">Vzemi s sabo</h4>
     <div class="cap-chips">${cons.tools.map((t) => `<span class="cap-chip">${esc(t)}</span>`).join('')}</div>
 
+    <h4 class="cap-h">Kontrolne mere in meje (Iteracija 2)</h4>
+    ${typeof FCK !== 'undefined' ? (() => {
+      const c = FCK.runChecks({ system: CAP.system, post_spacing: dims.post_spacing, board_gap: CAP.board_gap, substrate: CAP.substrate, sources: CAP.sources, photo: !!CAP.photo });
+      return `<ul class="cap-check">${c.items.map((it) => `<li style="${it.ok ? '' : 'color:#b91c1c;font-weight:600'}">${icon(it.ok ? 'check' : 'alert', 13)} ${esc(it.note)}</li>`).join('')}</ul>`;
+    })() : ''}
     <h4 class="cap-h">Kontrolni seznam pred odhodom</h4>
     <ul class="cap-check">
       <li>Mere sem preveril z metrom (ne le s fotografije).</li>
@@ -731,7 +736,25 @@ function capBind() {
         const k = Math.min(1, max / Math.max(img.width, img.height));
         const c = document.createElement('canvas');
         c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
-        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        const ctx = c.getContext('2d');
+        ctx.drawImage(img, 0, 0, c.width, c.height);
+        // Iteracija 2 (B09): dokazni žig na fotografiji (ura, avtor, točka, odtis)
+        if (typeof EVP !== 'undefined') {
+          const meta = {
+            author: (S.user && S.user.name) || '',
+            point: 'pred montažo', title: CAP.title || '', source: 'foto',
+            dimensions: { width: c.width, height: c.height },
+          };
+          EVP.drawStamp(c, EVP.stampLines(meta));
+          CAP.photo_meta = EVP.buildMeta(meta);
+          if (navigator.geolocation && navigator.geolocation.getCurrentPosition) {
+            navigator.geolocation.getCurrentPosition(
+              (pos) => { CAP.photo_meta = EVP.buildMeta({ ...CAP.photo_meta, gps: { lat: pos.coords.latitude, lng: pos.coords.longitude } }); },
+              () => { /* lokacija ni dovoljena — žig ostane brez GPS */ },
+              { timeout: 4000, maximumAge: 600000 },
+            );
+          }
+        }
         CAP.photo = c.toDataURL('image/jpeg', 0.82);
         CAP.quad = [];
         capPaint();
@@ -866,6 +889,11 @@ function capPayload(dims, model, fixings) {
     sensitivity: capSensitivity(dims, model),
     sources: { ...CAP.sources },
     quad: CAP.quad,
+    photo_meta: CAP.photo_meta || null,
+    checks: (typeof FCK !== 'undefined' ? FCK.runChecks({
+      system: CAP.system, post_spacing: dims.post_spacing, board_gap: CAP.board_gap,
+      substrate: CAP.substrate, sources: CAP.sources, photo: !!CAP.photo,
+    }).items : []),
     saved_at: new Date().toISOString(),
   };
 }
@@ -876,6 +904,14 @@ async function capSave(status) {
   const model = capModel(dims);
   if (!model) return toast('Izračun ni uspel — preveri mere.', 'err');
   const fixings = capFixings(dims, model);
+  // Iteracija 2 (B10): trde meje montaže (razmik, reža) blokirajo oddajo
+  const checks = typeof FCK !== 'undefined' ? FCK.runChecks({
+    system: CAP.system, post_spacing: dims.post_spacing, board_gap: CAP.board_gap,
+    substrate: CAP.substrate, sources: CAP.sources, photo: !!CAP.photo,
+  }) : { items: [], blockers: [] };
+  if (checks.blockers.length) {
+    return toast(checks.blockers.map((b) => b.note).join(' ') + ' — popravi mere pred oddajo.', 'err');
+  }
   const title = CAP.title.trim() || `${(CAP_SYS[CAP.system] || {}).label} ${num(dims.length_cm)} × ${num(dims.height_cm)} cm`;
   const body = {
     title,
@@ -888,6 +924,7 @@ async function capSave(status) {
     post_spacing: dims.post_spacing,
     board_dir: CAP.board_dir,
     image: CAP.photo || '',
+    photo_meta: CAP.photo_meta || null,
     notes: CAP.notes || '',
     status: status || 'osnutek',
     created_by: (S.user && S.user.name) || '',
@@ -897,8 +934,16 @@ async function capSave(status) {
   };
   try {
     let row;
+    const key = CAP.client_key || (CAP.client_key = (typeof OQR !== 'undefined' ? OQR.clientKey('zajem') : 'zajem-' + Date.now()));
     if (CAP.id) row = await api('/measurements/' + CAP.id, { method: 'PUT', body });
-    else row = await api('/measurements', { method: 'POST', body });
+    else row = await api('/measurements', { method: 'POST', body, clientKey: key, offlineLabel: 'Zajem s terena' });
+    // brez signala: zapis čaka v telefonu (B08), identifikator pride ob pošiljanju
+    if (row && row.queued) {
+      toast('Ni signala — zajem je shranjen v telefonu in se pošlje ob povezavi.', 'ok');
+      capPaint();
+      return;
+    }
+    CAP.client_key = '';
     CAP.id = row.id;
     S.data.measurements = [row, ...(S.data.measurements || []).filter((m) => m.id !== row.id)];
     toast(status === 'oddano' ? 'Zajem shranjen in oddan v pisarno.' : 'Zajem shranjen.');

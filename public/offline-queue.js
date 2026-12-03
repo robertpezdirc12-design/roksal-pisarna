@@ -66,12 +66,27 @@ const OQ = (() => {
   }
 
   // ── dodaj v vrsto ─────────────────────────────────────────────────────────
+  // client_key prepreči dvojnik ob ponovnem kliku (mreža je izpadla, gumb pa
+  // je ostal aktiven). kind: sporocilo | evidenca | zajem.
+  async function findByKey(clientKey) {
+    if (!clientKey) return null;
+    const rows = await all();
+    return rows.find((r) => r.client_key === clientKey) || null;
+  }
+
   async function add(item) {
+    if (item.client_key) {
+      const existing = await findByKey(item.client_key);
+      if (existing) return existing;
+    }
     const row = {
       path: item.path,
       method: item.method || 'POST',
       body: item.body === undefined ? null : item.body,
       label: item.label || item.path,
+      kind: item.kind || '',
+      client_key: item.client_key || '',
+      status: 'queued',
       who: item.who || '',
       owner_id: item.owner_id == null ? '' : String(item.owner_id),
       ts: Date.now(),
@@ -219,5 +234,5 @@ const OQ = (() => {
     return { sent, failed, left, rejected: lost, blocked };
   }
 
-  return { add, all, count, remove, update, clear, flush, emit };
+  return { add, all, count, remove, update, clear, flush, emit, findByKey };
 })();

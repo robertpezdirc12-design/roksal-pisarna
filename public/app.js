@@ -12,7 +12,7 @@ const store = {
 };
 
 // ── stanje ───────────────────────────────────────────────────────────────────
-const APP_VERSION = 'v3.94.0';
+const APP_VERSION = 'v3.95.0';
 
 const S = {
   token: store.get('roksal_token') || null,
@@ -185,16 +185,17 @@ function slPlural(n, one, two, few, many) {
   return many;
 }
 
-// ── v3.4: čakalna vrsta za brez signala ────────────────────────────────────
-// Samo vnosi, ki jih strežnik ne rabi potrditi z id-jem (sporočilo s terena,
-// evidenca montaže). Zajem/meritve id potrebujejo, zato tam ostane pošteno
-// opozorilo »ni shranjeno«.
+// ── v3.4 / Iteracija 2: čakalna vrsta za brez signala ───────────────────────
+// Vrsta sprejema sporočila, evidence montaže ter zajeme/izmere (B08). Vsak vnos
+// dobi ključ client_key, da ponovni klik ne ustvari dvojnika.
 function offlineQueueable(path, method = 'POST') {
+  if (typeof OQR !== 'undefined') return OQR.canQueue(path, method);
   if (!path || method === 'GET' || method === 'DELETE') return false;
   if (path.startsWith('/auth/')) return false;
   if (method === 'POST' && path === '/field_messages') return true;
   if (path === '/field_reports') return true;
   if (method === 'PUT' && /^\/field_reports\/\d+$/.test(path)) return true;
+  if (method === 'POST' && path === '/measurements') return true;
   return false;
 }
 
@@ -236,7 +237,7 @@ async function flushOutbox(manual = false) {
     await updateOutboxUI();
     if (r.sent) {
       // osveži tisto, kar je monter pravkar videl
-      if (S.data) { S.data.field_messages = null; S.data.field_reports = null; }
+      if (S.data) { S.data.field_messages = null; S.data.field_reports = null; S.data.measurements = null; }
       S.dashboard = null;
       toast(r.sent === 1 ? 'Vnos je poslan v pisarno.'
         : r.sent + ' ' + slPlural(r.sent, 'vnos', 'vnosa', 'vnosi', 'vnosov') + ' ' +
@@ -244,6 +245,7 @@ async function flushOutbox(manual = false) {
       const key = currentRoute();
       if (key === 'dan' && typeof renderDay === 'function') renderDay();
       else if (key === 'dashboard' && typeof renderDashboard === 'function') renderDashboard();
+      else if (key === 'measure' && typeof renderMeasure === 'function') renderMeasure();
     } else if (r.left && manual && !r.blocked && !r.rejected) {
       toast('Vnosi ostanejo v telefonu. Preverite povezavo ali čakalno vrsto.', 'err');
     }
@@ -272,7 +274,7 @@ async function openOutbox() {
         <div class="outbox-row">
           <div class="outbox-main">
             <b>${esc(r.label || r.path)}</b>
-            <span class="muted">${esc(fmt(r.ts))}${r.who ? ' · ' + esc(r.who) : ''}${r.tries ? ' · poskusi: ' + r.tries : ''}</span>
+            <span class="muted">${esc(fmt(r.ts))}${r.who ? ' · ' + esc(r.who) : ''}${r.kind && typeof OQR !== 'undefined' && OQR.KIND_LABEL[r.kind] ? ' · ' + OQR.KIND_LABEL[r.kind] : ''}${r.tries ? ' · poskusi: ' + r.tries : ''}</span>
             ${r.error ? `<span class="outbox-err">${icon('alert', 13)} ${esc(r.error)}</span>` : !r.owner_id ? `<span class="outbox-err">${icon('alert', 13)} Starega vnosa brez potrjenega avtorja ni mogoče samodejno poslati.</span>` : !mayManage(r) ? `<span class="outbox-err">${icon('alert', 13)} Prijavite se kot avtor vnosa.</span>` : `<span class="outbox-wait">${icon('clock', 13)} čaka na pošiljanje</span>`}
           </div>
           ${mayManage(r) ? `<button class="btn btn-ghost" data-export="${esc(r.id)}">Izvozi</button>
@@ -332,7 +334,7 @@ function setConnection(ok) {
   }
   if (bar.classList.contains('hidden')) {
     bar.classList.remove('hidden');
-    toast('Ni povezave. V čakalno vrsto se lahko shranijo le sporočila in evidence; zajem in meritve potrebujejo povezavo.', 'err');
+    toast('Ni povezave. Sporočila, evidence, zajemi in izmere se shranijo v telefon in pošljejo ob povezavi.', 'err');
     updateOutboxUI();
   }
 }
@@ -380,12 +382,16 @@ async function api(path, opts = {}) {
       // v3.4: vnose, ki ne potrebujejo odgovora strežnika, shranimo v telefon in
       // jih pošljemo, ko se povezava vrne (monterju ni treba ničesar prepisovati)
       if (offlineQueueable(path, init.method)) {
+        const rule = typeof OQR !== 'undefined' ? OQR.ruleFor(path, init.method) : null;
         const row = await OQ.add({
           path, method: init.method, body: opts.body,
-          label: opts.offlineLabel || path, who: (S.user && S.user.name) || '', owner_id: S.user && S.user.id,
+          label: opts.offlineLabel || (rule ? OQR.queueLabel(opts.body, rule) : path),
+          kind: rule ? rule.kind : '',
+          client_key: opts.clientKey || '',
+          who: (S.user && S.user.name) || '', owner_id: S.user && S.user.id,
         });
         updateOutboxUI();
-        return { queued: true, offline: true, queue_id: row && row.id, label: opts.offlineLabel || '' };
+        return { queued: true, offline: true, queue_id: row && row.id, client_key: row.client_key, kind: row.kind, label: opts.offlineLabel || '' };
       }
       throw new Error('Ni povezave s pisarno. Vnos ni bil shranjen — poskusi znova, ko boš imel signal.');
     }
